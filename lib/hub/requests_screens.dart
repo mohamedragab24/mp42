@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../data/categories_tree.dart';
 import '../services/gender_rules.dart';
 import '../theme/app_theme.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/identity_gate.dart';
@@ -398,6 +399,8 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   bool _saving = false;
   String? _existingId;
   bool _loaded = false;
+  // بند ٣.٢: المفتاح بيفتح على اللي اختاره المستفهم، والمفهم يغيّره براحته
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
 
   @override
   void initState() {
@@ -407,6 +410,10 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
 
   Future<void> _loadExisting() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    try {
+      final req = await _istifhams.doc(widget.requestId).get();
+      _desktopPolicy = playbackPolicyFrom((req.data()?['desktop_playback'] ?? '').toString());
+    } catch (_) {}
     if (uid != null) {
       final q = await _istifhams.doc(widget.requestId).collection('offers').where('mufhemId', isEqualTo: uid).limit(1).get();
       if (q.docs.isNotEmpty) {
@@ -437,7 +444,11 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
         return;
       }
       final col = _istifhams.doc(widget.requestId).collection('offers');
-      final base = {'readyAt': webDateTime(_readyAt!), 'details': _details.text.trim()};
+      final base = {
+        'readyAt': webDateTime(_readyAt!),
+        'details': _details.text.trim(),
+        'desktop_playback': playbackPolicyValue(_desktopPolicy),
+      };
       if (_existingId != null) {
         await col.doc(_existingId).update(base);
       } else {
@@ -488,6 +499,12 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                 },
               ),
               const SizedBox(height: 16),
+              DesktopPlaybackKey(
+                scope: DesktopKeyScope.offer,
+                value: _desktopPolicy,
+                onChanged: (v) => setState(() => _desktopPolicy = v),
+              ),
+              const SizedBox(height: 16),
               const Text('موعد جاهزيتك للجلسة', style: TextStyle(fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
               OutlinedButton.icon(
@@ -524,6 +541,8 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   DateTime? _when;
   bool _saving = false;
   final _price = TextEditingController(text: '50');
+  // بند ٣.١: سطح التشغيل — افتراضي موبايل وتابلت
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
 
   Future<void> _submit() async {
     final price = double.tryParse(_price.text.trim().replaceAll(',', '.'));
@@ -551,6 +570,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         'status': 'pending_approval',
         'mustafhemId': user.uid,
         'mustafhemName': user.displayName ?? 'مستخدم',
+        'desktop_playback': playbackPolicyValue(_desktopPolicy),
         'createdAt': DateTime.now().toIso8601String(),
       });
       if (!mounted) return;
@@ -577,6 +597,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         TextField(controller: _price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الذي ستدفعه (ج.م) — لا يقل عن 50', helperText: '80% للمفهم و20% للمنصة')),
         const SizedBox(height: 12),
         CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
+        DesktopPlaybackKey(
+          scope: DesktopKeyScope.request,
+          value: _desktopPolicy,
+          onChanged: (v) => setState(() => _desktopPolicy = v),
+        ),
+        const SizedBox(height: 12),
         const Text('الموعد المقترح للمحاضرة', style: TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         OutlinedButton.icon(
