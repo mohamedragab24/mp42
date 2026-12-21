@@ -11,6 +11,7 @@ import '../services/api_functions.dart';
 import '../services/r2_upload.dart';
 import '../theme/app_theme.dart';
 import '../widgets/category_picker.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/identity_gate.dart';
 
 class _LessonDraft {
@@ -33,6 +34,8 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
   final _desc = TextEditingController();
   final _price = TextEditingController(text: '0');
   bool _lifetime = true;
+  // بند ٣.٣: سطح التشغيل — افتراضي موبايل وتابلت، والقيمة بتتحفظ مع الكورس
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
   final _validityValue = TextEditingController(text: '6');
   String _validityUnit = 'month';
   CategoryChoice _choice = const CategoryChoice();
@@ -139,6 +142,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         'ownerUid': user.uid,
         'instructorName': user.displayName ?? '',
         'lessonsCount': lessonDocs.length,
+        'desktop_playback': playbackPolicyValue(_desktopPolicy),
         'status': 'pending',
         'createdAt': DateTime.now().toIso8601String(),
       });
@@ -185,6 +189,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                 TextField(controller: _desc, maxLines: 4, decoration: const InputDecoration(labelText: 'وصف الكورس')),
                 const SizedBox(height: 12),
                 TextField(controller: _price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر (ج.م) — 0 للمجاني')),
+                const SizedBox(height: 12),
+                DesktopPlaybackKey(
+                  scope: DesktopKeyScope.course,
+                  value: _desktopPolicy,
+                  onChanged: (v) => setState(() => _desktopPolicy = v),
+                ),
                 const SizedBox(height: 12),
                 SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('صلاحية الكورس مدى الحياة'), value: _lifetime, onChanged: (v) => setState(() => _lifetime = v)),
                 if (!_lifetime)
