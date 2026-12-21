@@ -15,6 +15,7 @@ import '../widgets/user_avatar.dart';
 import '../widgets/public_id_card.dart';
 import '../hub/hub_common.dart';
 import 'edit_profile_screen.dart';
+import 'wallet_screen.dart';
 import 'instructor_dashboard_screen.dart';
 
 class _InfoPage extends StatelessWidget {
@@ -91,6 +92,13 @@ class AccountTab extends StatelessWidget {
               const _OwnerNameTile(),
               // فحص التحديث يدويًا: بيشتغل حتى لو المستخدم كان «تخطى» التحديث قبل كده.
               const _CheckUpdateTile(),
+              ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('محفظتي'),
+                subtitle: const Text('الرصيد المتاح وسجل المعاملات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
+              ),
               if (isMofahhem)
                 ListTile(
                   leading: const Icon(Icons.dashboard_outlined),
