@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/public_id_card.dart';
 import 'edit_profile_screen.dart';
+import 'wallet_screen.dart';
 import 'instructor_dashboard_screen.dart';
 
 class _InfoPage extends StatelessWidget {
@@ -65,6 +66,13 @@ class AccountTab extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
                 child: Text('الحساب والأمان', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('محفظتي'),
+                subtitle: const Text('الرصيد المتاح وسجل المعاملات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
               ),
               if (isMofahhem)
                 ListTile(

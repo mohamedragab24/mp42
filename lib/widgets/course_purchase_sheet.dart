@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../models/course.dart';
 import '../services/api_functions.dart';
+import '../services/wallet_service.dart';
 
 /// نافذة شراء كورس (نفس منطق المنصة): الدفع من رصيد المحفظة، أو بطرق الدفع الخارجية
 /// (يكتب المستخدم الرقم الذي دفع منه، ويُفعَّل الكورس بعد التحقق من العملية).
@@ -55,10 +56,10 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
       _methods = ms.docs.map((d) => {'id': d.id, ...d.data()}).toList();
     } catch (_) {}
     if (uid != null) {
+      // نفس ترتيب المنصة: wallets ← users.balance ← سجل الحركات.
+      // قبل كده كان بيقرأ wallets بس، ولو القراءة اترفضت الرصيد يظهر صفر فيمنع الشراء.
       try {
-        final w = await db.collection('wallets').doc(uid).get();
-        final b = w.data()?['balance'];
-        if (b is num) _balance = b.toDouble();
+        _balance = await WalletService(db: db).balance(uid);
       } catch (_) {}
     }
     if (mounted) setState(() => _loading = false);
@@ -95,6 +96,11 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
         'source': 'app',
       });
       final pending = res.data['pending'] == true;
+      // الرصيد اتغيّر بعد الشراء: نقرأه تاني قبل ما نقفل النافذة
+      try {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null) _balance = await WalletService().balance(uid);
+      } catch (_) {}
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pending ? 'تم استلام طلبك، سيُفعَّل الكورس بعد التحقق من الدفع' : 'تم شراء الكورس بنجاح')));
       Navigator.pop(context, true);

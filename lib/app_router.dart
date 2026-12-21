@@ -1,4 +1,5 @@
 import 'screens/identity_verification_screen.dart';
+import 'screens/wallet_screen.dart';
 import 'screens/device_locked_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -92,6 +93,7 @@ GoRouter buildRouter() {
       GoRoute(path: '/portfolio/:id', builder: (context, state) => PortfolioDetailScreen(workId: state.pathParameters['id']!)),
       GoRoute(path: '/groups', builder: (context, state) => const GroupsTab()),
       GoRoute(path: '/account', builder: (context, state) => Scaffold(appBar: AppBar(title: const Text('حسابي')), body: const AccountTab())),
+      GoRoute(path: '/wallet', builder: (context, state) => const WalletScreen()),
       GoRoute(path: '/favorites', builder: (context, state) => const FavoritesTab()),
       GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
