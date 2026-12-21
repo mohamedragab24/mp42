@@ -14,6 +14,7 @@ import '../services/r2_upload.dart';
 import '../theme/app_theme.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/quiz_editor.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/identity_gate.dart';
 
 class _LessonDraft {
@@ -52,6 +53,8 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
   final _title = TextEditingController();
   final _desc = TextEditingController();
   final _price = TextEditingController(text: '0');
+  // بند ٣.٣: سطح التشغيل — افتراضي موبايل وتابلت، والقيمة بتتحفظ مع الكورس
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
   final _validityValue = TextEditingController(text: '6');
   bool _ipAccepted = false;
   CategoryChoice _choice = const CategoryChoice();
@@ -271,6 +274,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         'ownerUid': user.uid,
         'instructorName': user.displayName ?? '',
         'lessonsCount': lessonDocs.length,
+        'desktop_playback': playbackPolicyValue(_desktopPolicy),
         'status': 'pending',
         'createdAt': DateTime.now().toIso8601String(),
       });
@@ -402,6 +406,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   ],
                   const SizedBox(height: 8),
                 ],
+                DesktopPlaybackKey(
+                  scope: DesktopKeyScope.course,
+                  value: _desktopPolicy,
+                  onChanged: (v) => setState(() => _desktopPolicy = v),
+                ),
+                const SizedBox(height: 12),
                 TextField(controller: _price, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'السعر (ج.م)', helperText: _tier == null ? 'اختر سعة الكورس أولا' : _tier!.floorLine)),
                 const SizedBox(height: 12),
                 TextField(
