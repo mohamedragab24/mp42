@@ -12,6 +12,7 @@ import '../services/offers_service.dart';
 import '../services/pricing_service.dart';
 import '../widgets/session_choice_fields.dart';
 import '../theme/app_theme.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/rating_prompt_card.dart';
@@ -483,6 +484,8 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   int? _duration;
 
   static String _money(num v) => moneyText(v);
+  // بند ٣.٢: المفتاح بيفتح على اللي اختاره المستفهم، والمفهم يغيّره براحته
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
 
   @override
   void initState() {
@@ -548,6 +551,10 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
 
   Future<void> _loadExisting() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    try {
+      final req = await _istifhams.doc(widget.requestId).get();
+      _desktopPolicy = playbackPolicyFrom((req.data()?['desktop_playback'] ?? '').toString());
+    } catch (_) {}
     if (uid != null) {
       final q = await _istifhams.doc(widget.requestId).collection('offers').where('mufhemId', isEqualTo: uid).limit(1).get();
       if (q.docs.isNotEmpty) {
@@ -624,6 +631,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
         sessionDuration: sessionDuration,
         readyAt: webDateTime(_readyAt!),
         details: _details.text.trim(),
+        desktopPlayback: playbackPolicyValue(_desktopPolicy),
       );
       if (!mounted) return;
       _snack(res.updated ? 'تم تحديث عرضك بنجاح' : 'تم إرسال عرضك بنجاح');
@@ -886,6 +894,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         'status': 'pending_approval',
         'mustafhemId': user.uid,
         'mustafhemName': user.displayName ?? 'مستخدم',
+        'desktop_playback': playbackPolicyValue(_desktopPolicy),
         'createdAt': DateTime.now().toIso8601String(),
     };
     try {
@@ -960,6 +969,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         ),
         const SizedBox(height: 12),
         CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
+        DesktopPlaybackKey(
+          scope: DesktopKeyScope.request,
+          value: _desktopPolicy,
+          onChanged: (v) => setState(() => _desktopPolicy = v),
+        ),
+        const SizedBox(height: 12),
         const Text('الموعد المقترح للمحاضرة', style: TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         OutlinedButton.icon(

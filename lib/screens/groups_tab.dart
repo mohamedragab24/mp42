@@ -1,5 +1,6 @@
 import '../widgets/notifications_bell.dart';
 import '../widgets/public_id_card.dart';
+import '../widgets/desktop_playback_key.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -72,6 +73,8 @@ class _GroupsTabState extends State<GroupsTab> {
     final nameC = TextEditingController();
     final descC = TextEditingController();
     var choice = const CategoryChoice();
+    // بند ٣.٤: سطح التشغيل — افتراضي موبايل وتابلت
+    var desktopPolicy = PlaybackPolicy.mobileTablet;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -81,6 +84,12 @@ class _GroupsTabState extends State<GroupsTab> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(controller: nameC, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
               TextField(controller: descC, maxLength: 500, maxLines: 2, decoration: const InputDecoration(labelText: 'وصف (اختياري)')),
+              const SizedBox(height: 8),
+              DesktopPlaybackKey(
+                scope: DesktopKeyScope.group,
+                value: desktopPolicy,
+                onChanged: (v) => setS(() => desktopPolicy = v),
+              ),
               const SizedBox(height: 8),
               CategoryPicker(value: choice, onChanged: (c) => setS(() => choice = c)),
             ]),
@@ -122,6 +131,14 @@ class _GroupsTabState extends State<GroupsTab> {
           .httpsCallable('createGroup')
           .call<Map<String, dynamic>>({'name': nameC.text.trim(), 'description': descC.text.trim(), ...choice.toFields(), if (planId != null) 'planId': planId});
       final id = (r.data['groupId'] ?? '').toString();
+      // بند ٣.٤: نحفظ الاختيار على المجموعة بعد الإنشاء (نفس دالة سياسة التشغيل)
+      if (id.isNotEmpty) {
+        try {
+          await FirebaseFunctions.instanceFor(region: 'us-central1')
+              .httpsCallable('setPlaybackPolicy')
+              .call<Map<String, dynamic>>({'kind': 'group', 'id': id, 'policy': playbackPolicyValue(desktopPolicy), 'surface': 'app'});
+        } catch (_) {}
+      }
       if (mounted && id.isNotEmpty) context.push('/group/$id');
     } catch (e) {
       if (mounted && await showIdentityRequiredIfNeeded(context, e)) return;
