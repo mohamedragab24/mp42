@@ -63,10 +63,26 @@ jobs:
         run: |
           choco install visualstudio2022buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --includeRecommended --quiet"
 
-      - name: Flutter doctor (Visual Studio section)
+      # Flutter (3.29/3.35) بيولّد بـ Visual Studio 16 2019 والصورة فيها VS 2026 (18)
+      # وVS2022 BuildTools. بنبدّل اسم المولّد في أدوات Flutter ونجبر الأداة تتبني من
+      # السورس تاني، فيبقى v143 اللي مكتبات Firebase C++ محتاجاه.
+      - name: Force the VS2022 generator in flutter_tools
         shell: pwsh
         run: |
-          flutter doctor -v 2>&1 | Select-String -Pattern "Visual Studio|Windows Version|cmake" -Context 0,6
+          $root = $env:FLUTTER_ROOT
+          $changed = 0
+          foreach ($f in Get-ChildItem -Path "$root\packages\flutter_tools\lib\src" -Recurse -Filter *.dart) {
+            $t = Get-Content $f.FullName -Raw
+            if ($t -match 'Visual Studio 16 2019') {
+              $t = $t -replace 'Visual Studio 16 2019', 'Visual Studio 17 2022'
+              Set-Content -Path $f.FullName -Value $t -NoNewline
+              $changed++
+            }
+          }
+          Write-Host "patched files: $changed"
+          Remove-Item "$root\bin\cache\flutter_tools.snapshot" -Force -ErrorAction SilentlyContinue
+          Remove-Item "$root\bin\cache\flutter_tools.stamp" -Force -ErrorAction SilentlyContinue
+          flutter --version
 
       - name: Pub get
         run: flutter pub get
