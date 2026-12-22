@@ -111,6 +111,9 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # النسخة بتتقرا من pubspec.yaml (version: 1.1.117+3117) مش من رقم التشغيل،
+      # لأن رقم التشغيل بيرجع لصفر مع أي workflow جديد، وطلع APK برقم أقدم من
+      # 1.1.115 (3115) فمستحيل يتثبّت فوقها.
       - name: Build release APK (retry on network errors)
         run: |
           # إعادة المحاولة عند أخطاء الشبكة المؤقتة أثناء تنزيل التبعيات
@@ -118,9 +121,7 @@ jobs:
             echo "=== Build attempt $i ==="
             if flutter build apk --release --no-shrink --split-per-abi \
                  --target-platform android-arm,android-arm64 \
-                 --obfuscate --split-debug-info=build/symbols \
-                 --build-number "$(( 100 + ${{ github.run_number }} ))" \
-                 --build-name "1.1.${{ github.run_number }}"; then
+                 --obfuscate --split-debug-info=build/symbols; then
               exit 0
             fi
             echo "Attempt $i failed; waiting before retry..."
@@ -132,9 +133,7 @@ jobs:
         continue-on-error: true
         run: |
           flutter build appbundle --release --no-shrink \
-            --obfuscate --split-debug-info=build/symbols-aab \
-            --build-number "$(( 100 + ${{ github.run_number }} ))" \
-            --build-name "1.1.${{ github.run_number }}"
+            --obfuscate --split-debug-info=build/symbols-aab
           cp build/app/outputs/bundle/release/app-release.aab build/app-release.aab
 
       - name: Verify APK
