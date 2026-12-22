@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:win32/win32.dart';
 
 /// فهمت — تطبيق سطح المكتب (ملف ٣ §6.1)
@@ -46,7 +47,7 @@ String? _machineGuid() {
       HKEY_LOCAL_MACHINE,
       TEXT(r'SOFTWARE\Microsoft\Cryptography'),
       TEXT('MachineGuid'),
-      RRF_RT_REG_SZ | RRF_RT_REG_WOW64_KEY_64KEY,
+      RRF_RT_REG_SZ | RRF_RT_REG_WOW64_64KEY,
       nullptr,
       buffer,
       size,
@@ -80,7 +81,7 @@ String _appGuid() {
     );
     if (created == ERROR_SUCCESS) {
       final data = TEXT(generated);
-      RegSetValueEx(key.value, TEXT('DeviceGuid'), 0, REG_SZ, data, (generated.length + 1) * 2);
+      RegSetValueEx(key.value, TEXT('DeviceGuid'), 0, REG_SZ, data.cast<Uint8>(), (generated.length + 1) * 2);
       RegCloseKey(key.value);
     }
     free(key);
