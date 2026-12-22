@@ -70,12 +70,10 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      # Flutter يطلب مولّد Visual Studio 2019، وصورة windows-latest مابقالش فيها 2019.
-      - name: Install Visual Studio 2019 Build Tools
-        shell: pwsh
-        run: |
-          choco install visualstudio2019buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
-
+      # مكتبات Firebase C++ الجاهزة اتبنت بـ STL أحدث من v142 (بتستخدم رموز
+      # __std_find_trivial_* و__std_init_once_link_alternate_names_and_abort)،
+      # فتثبيت VS2019 كان بيخلي Flutter يختار v142 واللينك بيفشل. بنسيب
+      # المولّد ياخد VS 2022 الموجود في الصورة.
       # سطح المكتب مشيل الجلسات أصلًا (قرار المنتج): الجلسات في تطبيق الموبايل بس.
       # بنشيل بلجن agora من بناء ويندوز عشان SDK بتاعه ما ينزّلش وما يتفكش من symlink.
       - name: Exclude Agora native plugin from the Windows build
