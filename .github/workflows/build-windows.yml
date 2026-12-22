@@ -26,6 +26,27 @@ jobs:
       - name: Enable Windows desktop
         run: flutter config --enable-windows-desktop
 
+      # §2: الريبو أصلاً أندرويد بس، فمجلد windows/ بيتولّد هنا على أول بناء.
+      - name: Generate Windows platform folder
+        run: flutter create --platforms=windows .
+
+      # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
+      # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
+      - name: Wire Fahemt native sources into the runner build
+        shell: pwsh
+        run: |
+          $cmake = "windows/runner/CMakeLists.txt"
+          $names = @("display_affinity.cpp", "session_recorder.cpp")
+          $present = @()
+          foreach ($f in $names) {
+            if (Test-Path "windows/runner/$f") { $present += "`"$f`"" }
+          }
+          if ($present.Count -gt 0) {
+            Add-Content $cmake ''
+            Add-Content $cmake ('target_sources(${BINARY_NAME} PRIVATE ' + ($present -join ' ') + ')')
+            Get-Content $cmake | Select-Object -Last 3
+          }
+
       - name: Pub get
         run: flutter pub get
 
