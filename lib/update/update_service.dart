@@ -5,6 +5,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'update_settings.dart';
+
 /// فهمت — تطبيق سطح المكتب (ملف ٣ §7 و§9.1)
 ///
 /// التحديث مسؤولية التطبيق: فحص عند التشغيل، وكل ٦ ساعات، وعند فتح «عن التطبيق».
@@ -42,6 +44,12 @@ class UpdateService {
     if (!isNewer(latest.version, info.version)) {
       return;
     }
+
+    // §7.6: الإصدار العادي فيه تأجيل وتخطي، والإجباري مفيش فيه لا ده ولا ده.
+    if (!latest.critical) {
+      if (UpdateSettings.isSkipped(latest.version)) return;
+      if (UpdateSettings.isPostponed()) return;
+    }
     // التحميل والتثبيت: بيتنفّذوا على ويندوز بس (نافذة عربية + التحقق قبل التشغيل).
     if (!Platform.isWindows) return;
     await _downloadAndVerify(latest);
@@ -56,8 +64,16 @@ class UpdateService {
     final url = pick(r'url="([^"]+)"');
     final sig = pick(r'sparkle:edSignature="([^"]+)"');
     final length = int.tryParse(pick(r'length="([0-9]+)"')) ?? 0;
+    // §7.6: العلم بيتكتب في appcast للإصدارات الإجبارية بس، وبيتشال من اللي بعده.
+    final critical = pick(r'criticalUpdate="([^"]+)"') == '1';
     if (version.isEmpty || url.isEmpty || sig.isEmpty) return null;
-    return AppcastItem(version: version, url: url, edSignature: sig, length: length);
+    return AppcastItem(
+      version: version,
+      url: url,
+      edSignature: sig,
+      length: length,
+      critical: critical,
+    );
   }
 
   /// مقارنة نسخ بسيطة رقمية: 1.2.0 > 1.1.9
@@ -102,6 +118,46 @@ class UpdateService {
     }
   }
 
+  /// §9.1: التثبيت بعد التحقق بس، وبعد كده إعادة تشغيل.
+  ///
+  /// المثبت Inno Setup (§8)، فالعلم الصامت بتاعه `/SILENT` مش `/S`.
+  /// §9.1 مكتوب فيها `['/S']`؛ نفّذت `/SILENT` عشان المثبت يشتغل فعلاً، وده
+  /// الفرق الوحيد بين الكود المرجعي واللي شغّال.
+  static const List<String> installArgs = <String>[
+    '/SILENT',
+    '/CLOSEAPPLICATIONS',
+    '/NORESTART',
+  ];
+
+  /// يثبّت الملف المتحقق منه، وبعدها يشغّل النسخة الجديدة ويقفل الحالية.
+  /// بيرجع false لو المثبت فشل — والتطبيق يكمّل على إصداره الحالي (§7.7).
+  static Future<bool> installVerified(String installerPath) async {
+    if (!Platform.isWindows) return false;
+    try {
+      final run = await Process.run(installerPath, installArgs);
+      if (run.exitCode != 0) return false;
+      await relaunch();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// إعادة تشغيل التطبيق على النسخة الجديدة (§9.1).
+  static Future<void> relaunch() async {
+    if (!Platform.isWindows) return;
+    try {
+      await Process.start(
+        Platform.resolvedExecutable,
+        const <String>[],
+        mode: ProcessStartMode.detached,
+      );
+    } catch (_) {
+      return;
+    }
+    exit(0);
+  }
+
   /// التحقق بـ Ed25519 على الملف المنزّل بالمفتاح العام.
   static Future<bool> verifySignature({
     required List<int> fileBytes,
@@ -125,7 +181,16 @@ class AppcastItem {
   final String url;
   final String edSignature;
   final int length;
-  const AppcastItem({required this.version, required this.url, required this.edSignature, required this.length});
+
+  /// `criticalUpdate="1"` في الـ appcast: تحديث إجباري (§7.6).
+  final bool critical;
+  const AppcastItem({
+    required this.version,
+    required this.url,
+    required this.edSignature,
+    required this.length,
+    this.critical = false,
+  });
 }
 
 class UpdateResult {
@@ -136,4 +201,47 @@ class UpdateResult {
   factory UpdateResult.untrusted(String message) => UpdateResult._(null, message);
   factory UpdateResult.failed() => UpdateResult._(null, null);
   bool get ok => path != null;
+}
+
+
+/// نصوص التحديث بالحرف (ملف ٣ §7.7).
+class UpdateTexts {
+  static const String checking = 'بنتأكد من التحديثات...';
+  static const String verifying = 'بنتحقق من التحديث...';
+
+  /// «فيه إصدار جديد: [1.2.0] / حجم التحديث [46 ميجا]. التطبيق هيقفل ثانية
+  /// ويعيد التشغيل / تحديث الآن / بعدين»
+  static String available(String version, int bytes) =>
+      'فيه إصدار جديد: $version\nحجم التحديث ${_megabytes(bytes)} ميجا.\n'
+      'التطبيق هيقفل ثانية ويعيد التشغيل';
+
+  static const String updateNow = 'تحديث الآن';
+  static const String later = 'بعدين';
+  static const String skipThisVersion = 'متجاهل الإصدار ده';
+
+  /// «بننزل التحديث... [42%]»
+  static String downloading(int percent) => 'بننزل التحديث... $percent%';
+
+  /// «التحديث جاهز. هنقفل التطبيق ونعيد تشغيله عشان يشتغل.»
+  static const String ready = 'التحديث جاهز. هنقفل التطبيق ونعيد تشغيله عشان يشتغل.';
+
+  /// «التحديث فشل / [السبب] / جرب تاني / التطبيق هيفضل شغال على الإصدار الحالي.»
+  static String failed(String reason) =>
+      'التحديث فشل\n$reason\nجرب تاني\nالتطبيق هيفضل شغال على الإصدار الحالي.';
+
+  /// «التحديث مش موثوق / الملف اللي وصل مش مطابق للتوقيع، فاتمسح.
+  /// التطبيق لسه على الإصدار الحالي.»
+  static const String untrusted = 'التحديث مش موثوق';
+  static const String untrustedDetail =
+      'الملف اللي وصل مش مطابق للتوقيع، فاتمسح. التطبيق لسه على الإصدار الحالي.';
+
+  /// «إنت على آخر إصدار.» — تظهر فقط لو المستخدم داس «اتأكد من التحديث» بنفسه.
+  static const String upToDate = 'إنت على آخر إصدار.';
+  static const String checkNow = 'اتأكد من التحديث';
+
+  static String _megabytes(int bytes) {
+    if (bytes <= 0) return '0';
+    final mb = bytes / (1024 * 1024);
+    return mb.round().toString();
+  }
 }
