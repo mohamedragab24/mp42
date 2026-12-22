@@ -140,7 +140,11 @@ class AppUpdateService {
           }
         }
       }
-      final anyMandatory = newer.any((d) => d.data()['mandatory'] == true);
+      // بوابة الحد الأدنى: أي نسخة أقدم من minVersionCode تتفرض عليها الترقية، من غير
+      // ما نفرضها على النسخ الحديثة (mandatory على مستند واحد بيفرض على كل اللي تحته).
+      final minCode = int.tryParse((top['minVersionCode'] ?? '0').toString().trim()) ?? 0;
+      final belowMin = minCode > 0 && current < minCode;
+      final anyMandatory = belowMin || newer.any((d) => d.data()['mandatory'] == true);
       return AppUpdateInfo(
         id: newer.first.id,
         versionName: (top['versionName'] ?? '').toString(),
