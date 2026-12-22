@@ -38,6 +38,9 @@ class HttpsCallable {
   /// يُضبط من ErrorCenter.install(): أي خطأ تقني (له سبب/حل) يظهر فورًا للمستخدم.
   static void Function(FirebaseFunctionsException e)? onTechnicalError;
 
+  /// ملف ٢ §5.3: أي نداء بيرجع DEVICE_MISMATCH بيوّدي لشاشة المنع، من أي مكان في التطبيق.
+  static void Function(Map<String, dynamic>? details)? onDeviceMismatch;
+
   // الدومين النهائي المعتمد للمنصة؛ لا نستخدم رابط Preview حتى لو وُجد dart-define قديم.
   static String get baseUrl => 'https://www.fahemt.online';
 
@@ -196,6 +199,11 @@ class HttpsCallable {
       // «unauthenticated» بدون مستخدم مسجّل (مثل لحظة تسجيل الخروج) ليس عطلًا: لا نعرضه
       final loggedOutNoise = code == 'unauthenticated' && FirebaseAuth.instance.currentUser == null;
       if (!loggedOutNoise && (cause != null || fix != null)) onTechnicalError?.call(ex);
+      if (code == 'DEVICE_MISMATCH') {
+        try {
+          onDeviceMismatch?.call(ex.details is Map ? Map<String, dynamic>.from(ex.details as Map) : null);
+        } catch (_) {}
+      }
       throw ex;
     }
 
