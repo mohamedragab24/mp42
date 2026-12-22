@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../widgets/post_session_prompt.dart';
 import '../widgets/moving_watermark.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import '../widgets/smart_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -160,6 +161,8 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   @override
   void initState() {
     super.initState();
+    // سطح المكتب مشيل الجلسات، فمفيش أي تهيئة لـ Agora هنا.
+    if (Platform.isWindows) return;
     _initialize();
     _watchSession();
     if (widget.requestId != null) WidgetsBinding.instance.addPostFrameCallback((_) => _istifhamRecordingNotice());
@@ -1039,6 +1042,31 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   // ===================== الواجهة =====================
   @override
   Widget build(BuildContext context) {
+    // سطح المكتب مشيل الجلسات: الجلسات بتتعمل من تطبيق الموبايل والتابلت بس.
+    if (Platform.isWindows) {
+      return Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const <Widget>[
+                  Icon(Icons.videocam_off, size: 56),
+                  SizedBox(height: 16),
+                  Text(
+                    'الجلسات بتتعمل من تطبيق الموبايل والتابلت بس.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final engine = _engine;
     return Scaffold(
       backgroundColor: const Color(0xFF101318),
