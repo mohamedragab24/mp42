@@ -50,6 +50,12 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
+      # Flutter يطلب مولّد Visual Studio 2019، وصورة windows-latest مابقالش فيها 2019.
+      - name: Install Visual Studio 2019 Build Tools
+        shell: pwsh
+        run: |
+          choco install visualstudio2019buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
+
       - name: Build Windows release
         shell: pwsh
         run: |
