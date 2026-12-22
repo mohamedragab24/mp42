@@ -1,0 +1,74 @@
+name: Build Fahemt Desktop (Windows)
+
+# ملف ٣ §2 و§7.4 و§11: بناء ويندوز من نفس كود Flutter + تغليف Inno Setup.
+# التوقيع (signtool) والتوقيع EdDSA بيحصلوا بس لو الأسرار موجودة — مفيش توقيع تلقائي.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+
+      # §2: الريبو أصلاً أندرويد بس، فمجلد windows/ بيتولّد هنا على أول بناء.
+      - name: Generate Windows platform folder
+        run: flutter create --platforms=windows .
+
+      # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
+      # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
+      - name: Wire Fahemt native sources into the runner build
+        shell: pwsh
+        run: |
+          $cmake = "windows/runner/CMakeLists.txt"
+          $names = @("display_affinity.cpp", "session_recorder.cpp")
+          $present = @()
+          foreach ($f in $names) {
+            if (Test-Path "windows/runner/$f") { $present += "`"$f`"" }
+          }
+          if ($present.Count -gt 0) {
+            Add-Content $cmake ''
+            Add-Content $cmake ('target_sources(${BINARY_NAME} PRIVATE ' + ($present -join ' ') + ')')
+            Get-Content $cmake | Select-Object -Last 3
+          }
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          $pubkey = "${{ secrets.UPDATE_PUBKEY_B64 }}"
+          if ([string]::IsNullOrWhiteSpace($pubkey)) {
+            flutter build windows --release
+          } else {
+            flutter build windows --release --dart-define=UPDATE_PUBKEY="$pubkey"
+          }
+
+      - name: Package with Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer.iss
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FahemtSetup-windows
+          path: windows/Output/FahemtSetup-*.exe
+          if-no-files-found: error
