@@ -56,26 +56,37 @@ jobs:
         run: |
           choco install visualstudio2019buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
 
-      # بلجن agora بينزّل Iris SDK ويفك ضغطه بـ CMake، وCMake على ويندوز
-      # بيرفض يفك ضغط من خلال symlink .plugin_symlinks. بنستبدل اللينك بنسخة حقيقية.
-      - name: Replace plugin symlinks with real copies
+      # سطح المكتب مشيل الجلسات أصلًا (قرار المنتج): الجلسات في تطبيق الموبايل بس.
+      # بنشيل بلجن agora من بناء ويندوز عشان SDK بتاعه ما ينزّلش وما يتفكش من symlink.
+      - name: Exclude Agora native plugin from the Windows build
         shell: pwsh
         run: |
-          $root = "windows/flutter/ephemeral/.plugin_symlinks"
-          if (-not (Test-Path $root)) { Write-Host "no symlink dir"; exit 0 }
-          Get-ChildItem $root | ForEach-Object {
-            $item = $_
-            if ($item.LinkType) {
-              $target = $item.Target
-              if ($target -is [array]) { $target = $target[0] }
-              if (-not (Test-Path $target)) { Write-Host "skip $($item.Name): target missing"; return }
-              Remove-Item $item.FullName -Force
-              Copy-Item -Recurse -Force $target $item.FullName
-              Write-Host "materialised $($item.Name)"
-            } else {
-              Write-Host "already real: $($item.Name)"
-            }
-          }
+          @'
+          import glob, os
+          base = os.path.join(os.environ["LOCALAPPDATA"], "Pub", "Cache", "hosted", "pub.dev")
+          for d in glob.glob(os.path.join(base, "agora_rtc_engine-*")):
+              p = os.path.join(d, "pubspec.yaml")
+              lines = open(p, encoding="utf-8").read().splitlines()
+              out, i, changed = [], 0, False
+              while i < len(lines):
+                  line = lines[i]
+                  if line.strip() == "windows:" and line.startswith("      "):
+                      i += 1
+                      while i < len(lines) and (lines[i].strip() == "" or lines[i].startswith("        ")):
+                          i += 1
+                      changed = True
+                      continue
+                  out.append(line); i += 1
+              if changed:
+                  open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
+                  print("patched", os.path.basename(d))
+              else:
+                  print("no windows block", os.path.basename(d))
+          '@ | Set-Content -Path patch_agora.py -Encoding UTF8
+          python patch_agora.py
+
+      - name: Refresh plugin resolution
+        run: flutter pub get
 
       - name: Build Windows release
         shell: pwsh
