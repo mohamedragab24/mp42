@@ -20,7 +20,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.1'
+          flutter-version: '3.29.3'
           channel: stable
 
       - name: Enable Windows desktop
@@ -46,6 +46,22 @@ jobs:
             Add-Content $cmake ('target_sources(${BINARY_NAME} PRIVATE ' + ($present -join ' ') + ')')
             Get-Content $cmake | Select-Object -Last 3
           }
+
+      - name: Diagnose Visual Studio
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            Write-Host "== all installs =="
+            & $vswhere -all -products * -format value -property installationVersion
+            Write-Host "== with VCTools =="
+            & $vswhere -all -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format value -property installationVersion
+          } else { Write-Host "vswhere not found" }
+
+      - name: Install Visual Studio 2022 Build Tools (v143 toolset)
+        shell: pwsh
+        run: |
+          choco install visualstudio2022buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
 
       - name: Pub get
         run: flutter pub get
