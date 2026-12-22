@@ -74,8 +74,9 @@ class AppUpdateService {
   /// الترقيم الحالي في الـ CI: versionCode = 3000 + رقم التشغيل (3067 مثلًا).
   /// الأرقام الأقدم كانت بإزاحة split (1000/2000/3000 + رقم البناء) فنحوّلها لرقم البناء.
   static int normalizeVersionCode(int code) {
-    if (code >= 3000) return code;
-    if (code >= 1000 && code ~/ 1000 <= 4) return code % 1000;
+    // Flutter بيضيف إزاحة المعمارية على رقم الإصدار في بناء --split-per-abi
+    // (v7a +1000، arm64 +2000، x86 +3000)، فنرجّع أي رقم ≥1000 لرقم الـ build.
+    if (code >= 1000) return code % 1000;
     return code;
   }
 
@@ -151,7 +152,7 @@ class AppUpdateService {
       }
       if (bestAsset == null || bestRel == null) return null;
 
-      final code = 3000 + bestN;
+      final code = bestN;
       if (code <= current) return null;
       final url = (bestAsset['browser_download_url'] ?? '').toString();
       if (url.isEmpty) return null;
@@ -201,7 +202,24 @@ class AppUpdateService {
           if (a is Map && a['size'] is num) { size = (a['size'] as num).toInt(); break; }
         }
       }
-      final anyMandatory = newer.any((d) => d.data()['mandatory'] == true);
+      // رابط التنزيل من المستند نفسه، مش من دالة Firebase (اللي مش منشورة)،
+      // ومعاه احتياطي: رابط ملف المعمارية جوه apks.
+      var direct = (top['directUrl'] ?? top['apkUrl'] ?? '').toString().trim();
+      if (direct.isEmpty && apks is Map) {
+        for (final abi in [...await _abis(), 'universal']) {
+          final a = apks[abi];
+          if (a is Map) {
+            final u = (a['url'] ?? '').toString().trim();
+            if (u.isNotEmpty) { direct = u; break; }
+          }
+        }
+      }
+      // بوابة الحد الأدنى: أي نسخة أقدم من minVersionCode تتفرض عليها الترقية، من غير
+      // ما نفرضها على النسخ الحديثة (mandatory على مستند واحد بيفرض على كل اللي تحته).
+      final minCode = normalizeVersionCode(
+          int.tryParse((top['minVersionCode'] ?? '0').toString().trim()) ?? 0);
+      final belowMin = minCode > 0 && current < minCode;
+      final anyMandatory = belowMin || newer.any((d) => d.data()['mandatory'] == true);
       return AppUpdateInfo(
         id: newer.first.id,
         versionName: (top['versionName'] ?? '').toString(),
@@ -211,6 +229,7 @@ class AppUpdateService {
         mandatory: anyMandatory,
         apkSize: size,
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
+        directUrl: direct,
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه
