@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'device_fingerprint.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -85,13 +86,16 @@ class HttpsCallable {
     return _remoteBase ?? baseUrl;
   }
 
-  Future<http.Response> _post(String base, String? token, dynamic parameters) {
+  Future<http.Response> _post(String base, String? token, dynamic parameters) async {
+    final deviceHeaders = await DeviceFingerprint.headers();
     return http
         .post(
           Uri.parse('$base/api/fn/${Uri.encodeComponent(name)}'),
           headers: {
             'Content-Type': 'application/json',
             if (token != null) 'Authorization': 'Bearer $token',
+            // ملف ٢ §5: بصمة الجهاز مع كل نداء — السيرفر بيرفض الجهاز التاني بـ DEVICE_MISMATCH
+            ...deviceHeaders,
           },
           body: jsonEncode({'data': parameters ?? <String, dynamic>{}}),
         )
@@ -247,7 +251,8 @@ class HttpsCallable {
         technical: (map['technical'] ?? 'HTTP ${response.statusCode} /api/fn/$name').toString(),
         link: map['link']?.toString(),
         functionName: name,
-        details: map['details'],
+        // ملف ٢ §5.3: بيانات الجهاز المربوط بتيجي مع خطأ DEVICE_MISMATCH عشان الشاشة تقول هو مربوط بإيه ومن امتى
+        details: map['details'] ?? (map['boundDevice'] != null ? {'boundDevice': map['boundDevice'], 'cta': map['cta']} : null),
       );
       // الأخطاء التقنية (لها سبب/حل) تظهر فورًا؛ أخطاء المنطق العادية يعرضها المستدعي
       // «unauthenticated» بدون مستخدم مسجّل (مثل لحظة تسجيل الخروج) ليس عطلًا: لا نعرضه

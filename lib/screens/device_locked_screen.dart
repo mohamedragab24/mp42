@@ -8,6 +8,11 @@ import '../services/device_lock_service.dart';
 /// وبعد الموافقة يضغط «تحقق الآن» فيدخل بجهازه الجديد.
 class DeviceLockedScreen extends StatefulWidget {
   const DeviceLockedScreen({super.key});
+
+  /// بيانات الجهاز المربوط اللي بتيجي مع خطأ DEVICE_MISMATCH من السيرفر (بند ٥.٣).
+  /// اللي بيوجّه للشاشة بيحطها هنا قبل الانتقال.
+  static ({String label, String boundAt})? boundDevice;
+
   @override
   State<DeviceLockedScreen> createState() => _DeviceLockedScreenState();
 }
@@ -68,19 +73,24 @@ class _DeviceLockedScreenState extends State<DeviceLockedScreen> {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الحساب مسجّل على جهاز آخر'), automaticallyImplyLeading: false),
+        appBar: AppBar(title: const Text('الحساب مربوط بجهاز تاني'), automaticallyImplyLeading: false),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             const Icon(Icons.phonelink_lock, size: 56),
             const SizedBox(height: 12),
-            const Text('هذا الحساب مرتبط بجهاز آخر، ولا يمكن استخدامه على أكثر من جهاز. لو غيّرت هاتفك أو فقدته أرسل طلبًا لاعتماد هذا الجهاز وستراجعه الإدارة.', style: TextStyle(height: 1.6)),
+            Text(
+              DeviceLockedScreen.boundDevice == null
+                  ? 'حسابك مربوط بجهاز تاني. مش مسموح يفتح على الجهاز ده قبل ما يتغيّر الجهاز المسجل.'
+                  : 'حسابك مربوط بـ ${DeviceLockedScreen.boundDevice!.label} من يوم ${DeviceLockedScreen.boundDevice!.boundAt}. مش مسموح يفتح على الجهاز ده قبل ما يتغيّر الجهاز المسجل.',
+              style: const TextStyle(height: 1.6),
+            ),
             const SizedBox(height: 16),
-            if (pending) const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('طلبك قيد المراجعة. اضغط «تحقق الآن» بعد الموافقة.', style: TextStyle(fontWeight: FontWeight.w700))))
+            if (pending) const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('طلبك لتغيير الجهاز قيد المراجعة. هنبلغك أول ما يتراجع.', style: TextStyle(fontWeight: FontWeight.w700))))
             else ...[
-              TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: const InputDecoration(labelText: 'سبب طلب تغيير الجهاز (مثلًا: فقدت الهاتف / غيّرت الهاتف)')),
+              TextField(controller: _reason, maxLines: 3, maxLength: 500, decoration: const InputDecoration(labelText: 'سبب التغيير (اختياري)')),
               const SizedBox(height: 8),
-              FilledButton(onPressed: _busy ? null : _send, child: const Text('إرسال الطلب للإدارة')),
+              FilledButton(onPressed: _busy ? null : _send, child: const Text('قدّم طلب تغيير الجهاز')),
             ],
             const SizedBox(height: 10),
             OutlinedButton(onPressed: _busy ? null : _check, child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('تحقق الآن')),
