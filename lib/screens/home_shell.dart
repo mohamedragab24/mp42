@@ -29,11 +29,11 @@ class _HomeShellState extends State<HomeShell> {
     SessionRecorder.uploadPending(); // استكمال رفع تسجيلات لم تكتمل (انقطاع نت/إغلاق التطبيق)
   }
 
-  /// جلسة محفوظة على جهاز غير الجهاز المسجّل: شاشة طلب اعتماد الجهاز.
+  /// ملف ٢ §5.5: مفيش مستخدم بيتقفل. أول نداء للسيرفر بيربط الجهاز الحالي بصمت،
+  /// ولو الجهاز اتغيّر السيرفر بيرد DEVICE_MISMATCH والـ api_functions بيوّدي لشاشة المنع.
+  /// الفحص القديم (claimDeviceSession) متوقف عشان مايقفلش حد بسبب ربط قديم.
   Future<void> _checkDeviceLock() async {
-    final lock = await DeviceLockService.claim();
-    if (!lock.locked || !mounted) return;
-    context.go('/device-locked');
+    // لا شيء عن قصد — الفحص بقى على السيرفر مع كل نداء.
   }
 
   final List<Widget> _tabs = const [
