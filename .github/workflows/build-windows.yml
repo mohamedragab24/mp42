@@ -56,6 +56,27 @@ jobs:
         run: |
           choco install visualstudio2019buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
 
+      # بلجن agora بينزّل Iris SDK ويفك ضغطه بـ CMake، وCMake على ويندوز
+      # بيرفض يفك ضغط من خلال symlink .plugin_symlinks. بنستبدل اللينك بنسخة حقيقية.
+      - name: Replace plugin symlinks with real copies
+        shell: pwsh
+        run: |
+          $root = "windows/flutter/ephemeral/.plugin_symlinks"
+          if (-not (Test-Path $root)) { Write-Host "no symlink dir"; exit 0 }
+          Get-ChildItem $root | ForEach-Object {
+            $item = $_
+            if ($item.LinkType) {
+              $target = $item.Target
+              if ($target -is [array]) { $target = $target[0] }
+              if (-not (Test-Path $target)) { Write-Host "skip $($item.Name): target missing"; return }
+              Remove-Item $item.FullName -Force
+              Copy-Item -Recurse -Force $target $item.FullName
+              Write-Host "materialised $($item.Name)"
+            } else {
+              Write-Host "already real: $($item.Name)"
+            }
+          }
+
       - name: Build Windows release
         shell: pwsh
         run: |
