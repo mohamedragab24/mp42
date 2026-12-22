@@ -35,6 +35,17 @@ class _NotificationsTabState extends State<NotificationsTab> with SingleTickerPr
   void initState() {
     super.initState();
     _refreshUpdateState();
+    // فتح شاشة الإشعارات = قراءتها؛ من غير كده العدّاد بيفضل ظاهر بعد الفتح.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _markAllOnOpen());
+  }
+
+  Future<void> _markAllOnOpen() async {
+    if (FirebaseAuth.instance.currentUser == null) return;
+    try {
+      await NotificationsService.instance.markRead();
+    } catch (_) {
+      // مشكلة شبكة: الشاشة شغالة عادي، والعدّاد هيتظبط في المرة الجاية.
+    }
   }
 
   @override
