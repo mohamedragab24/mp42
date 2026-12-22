@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/api_functions.dart';
+import '../services/device_fingerprint.dart';
 import '../services/device_lock_service.dart';
 
 /// الحساب مرتبط بجهاز آخر: المستخدم يرسل طلبًا رسميًا (مع السبب) فتراجعه الإدارة،
@@ -43,7 +48,39 @@ class _DeviceLockedScreenState extends State<DeviceLockedScreen> {
 
   Future<void> _send() async {
     setState(() { _busy = true; _msg = null; });
-    final err = await DeviceLockService.requestChange(_reason.text.trim());
+    // بند ٥.٤: الطلب بيروح لطابور الإدارة على نفس مسار الويب، بالبصمة الحالية والجهاز الجديد
+    String? err;
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final token = await user?.getIdToken();
+      final fp = await DeviceFingerprint.get();
+      final res = await http
+          .post(
+            Uri.parse('${HttpsCallable.baseUrl}/api/devices/change-request'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null) 'Authorization': 'Bearer $token',
+              ...await DeviceFingerprint.headers(),
+            },
+            body: jsonEncode({
+              'newFingerprint': fp.fingerprint,
+              'newDeviceLabel': fp.label,
+              'newPlatform': 'android',
+              'reason': _reason.text.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 300) {
+        final body = jsonDecode(utf8.decode(res.bodyBytes));
+        final code = (body is Map ? body['error'] : null)?.toString() ?? '';
+        err = code == 'CHANGE_LIMIT'
+            ? 'مش مسموح بتغيير الجهاز غير مرة كل ٦٠ يوم. كلّم الدعم لو عندك ظرف خاص.'
+            : (body is Map ? (body['message'] ?? '').toString() : '');
+        if (err.isEmpty) err = 'تعذر إرسال الطلب';
+      }
+    } catch (_) {
+      err = 'تعذر إرسال الطلب';
+    }
     if (!mounted) return;
     setState(() { _busy = false; _msg = err ?? 'تم إرسال طلبك، سنراجعه قريبًا.'; });
     if (err == null) _refresh();

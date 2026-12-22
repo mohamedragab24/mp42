@@ -47,16 +47,20 @@ import 'screens/groups_tab.dart';
 import 'screens/account_tab.dart';
 import 'screens/favorites_tab.dart';
 import 'services/app_navigator.dart';
+import 'services/api_functions.dart';
 import 'services/firebase_bootstrap.dart';
 import 'services/connectivity_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'hub/requests_screens.dart';
 import 'hub/mufhems_screens.dart';
 
+/// مفتاح التنقل العام: بيلزم عشان أي خطأ DEVICE_MISMATCH من أي شاشة يوّدي لشاشة المنع (بند ٥.٣).
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 GoRouter buildRouter() {
   final firebaseBootstrap = FirebaseBootstrap.instance;
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: appNavigatorKey,
     initialLocation: '/',
     refreshListenable: Listenable.merge([firebaseBootstrap.ready, ConnectivityService.instance.offline]),
@@ -204,4 +208,17 @@ GoRouter buildRouter() {
       ),
     ],
   );
+
+  HttpsCallable.onDeviceMismatch = (details) {
+    final bd = details?['boundDevice'];
+    if (bd is Map) {
+      DeviceLockedScreen.boundDevice = (
+        label: (bd['label'] ?? 'جهاز').toString(),
+        boundAt: (bd['boundAt'] ?? '').toString(),
+      );
+    }
+    appNavigatorKey.currentState?.push('/device-locked');
+  };
+
+  return router;
 }

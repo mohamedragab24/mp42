@@ -62,6 +62,8 @@ class HttpsCallable {
 
   /// يُضبط من VerificationGate.install(): أي خدمة اتوقفت بسبب توثيق ناقص توجّه المستخدم للتوثيق.
   static void Function(FirebaseFunctionsException e)? onVerificationRequired;
+  /// ملف ٢ §5.3: أي نداء بيرجع DEVICE_MISMATCH بيوّدي لشاشة المنع، من أي مكان في التطبيق.
+  static void Function(Map<String, dynamic>? details)? onDeviceMismatch;
 
   // الدومين النهائي المعتمد للمنصة؛ لا نستخدم رابط Preview حتى لو وُجد dart-define قديم.
   static String get baseUrl => 'https://www.fahemt.online';
@@ -260,6 +262,11 @@ class HttpsCallable {
       if (!loggedOutNoise && (cause != null || fix != null)) onTechnicalError?.call(ex);
       // بوابة التحقق قبل أي معالجة تانية: العملية بتتوقف والمستخدم بيتوجّه للتوثيق.
       if (!loggedOutNoise && verificationGateKind(ex) != null) onVerificationRequired?.call(ex);
+      if (code == 'DEVICE_MISMATCH') {
+        try {
+          onDeviceMismatch?.call(ex.details is Map ? Map<String, dynamic>.from(ex.details as Map) : null);
+        } catch (_) {}
+      }
       throw ex;
     }
 
