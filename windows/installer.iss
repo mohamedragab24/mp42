@@ -3,7 +3,11 @@
 ; ملاحظة: التوقيع (signtool) اختياري ومش بيتم من غير قرار صريح.
 
 #define AppName "فهمت"
-#define AppVersion "1.2.0"
+; الإصدار بييجي من pubspec.yaml وقت البناء (/DAppVersion=1.1.118)، والرقم الافتراضي
+; ده احتياطي لو حد شغّل السكربت لوحده — عشان يبقى فيه رقم إصدار واحد للتطبيق والمثبّت.
+#ifndef AppVersion
+  #define AppVersion "1.1.118"
+#endif
 #define AppPublisher "Fahemt"
 #define AppExeName "fahemt.exe"
 

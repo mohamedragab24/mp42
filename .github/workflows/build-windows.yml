@@ -138,7 +138,10 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows\installer.iss
+          # رقم المثبّت من نفس رقم نسخة التطبيق في pubspec.yaml مش رقم منفصل.
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+').Matches[0].Groups[1].Value)
+          Write-Host "installer version: $ver"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" windows\installer.iss
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
