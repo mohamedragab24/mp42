@@ -149,7 +149,7 @@ GoRouter buildRouter() {
         boundAt: (bd['boundAt'] ?? '').toString(),
       );
     }
-    appNavigatorKey.currentState?.push('/device-locked');
+    appNavigatorKey.currentState?.pushNamed('/device-locked');
   };
 
   return router;
