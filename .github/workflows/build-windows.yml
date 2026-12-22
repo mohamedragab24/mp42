@@ -20,7 +20,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.3'
+          flutter-version: '3.35.1'
           channel: stable
 
       - name: Enable Windows desktop
@@ -62,30 +62,6 @@ jobs:
         shell: pwsh
         run: |
           choco install visualstudio2022buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
-
-      # Flutter 3.29.3 بيطلب مولّد Visual Studio 16 2019 بشكل ثابت، والصورة فيها
-      # VS 18 وVS2022 اللي بنسطّبه. غلاف cmake بيبدّل المولّد لـ VS2022 (v143).
-      - name: Shim cmake to the VS2022 generator
-        shell: pwsh
-        run: |
-          $dir = "$env:RUNNER_TEMP\cmakeshim"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $real = (Get-Command cmake.exe -ErrorAction SilentlyContinue).Source
-          if (-not $real) { $real = "C:\Program Files\CMake\bin\cmake.exe" }
-          $py = @"
-          import subprocess, sys
-          real = r'''$real'''
-          args, out, i = sys.argv[1:], [], 0
-          while i < len(args):
-              if args[i] == "-G" and i + 1 < len(args):
-                  out += ["-G", "Visual Studio 17 2022"]; i += 2; continue
-              out.append(args[i]); i += 1
-          sys.exit(subprocess.call([real] + out))
-          "@
-          Set-Content -Path "$dir\cmake_shim.py" -Value $py -Encoding ASCII
-          Set-Content -Path "$dir\cmake.bat" -Value "@python `"%~dp0cmake_shim.py`" %*" -Encoding ASCII
-          "$dir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          Write-Host "shim ready at $dir (real cmake: $real)"
 
       - name: Pub get
         run: flutter pub get
