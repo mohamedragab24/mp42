@@ -1,0 +1,38 @@
+; فهمت — تطبيق سطح المكتب (ملف ٣ §8/§11)
+; Inno Setup script. بيبني FahemtSetup-<version>.exe من مخرجات flutter build windows --release.
+; ملاحظة: التوقيع (signtool) اختياري ومش بيتم من غير قرار صريح.
+
+#define AppName "فهمت"
+#define AppVersion "1.2.0"
+#define AppPublisher "Fahemt"
+#define AppExeName "fahemt.exe"
+
+[Setup]
+AppId={{8B1C7E42-FAHMT-4C1D-9A0E-2B6F5D7C1A33}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
+DefaultDirName={autopf}\Fahemt
+DefaultGroupName={#AppName}
+OutputBaseFilename=FahemtSetup-{#AppVersion}
+ArchitecturesInstallIn64BitMode=x64compatible
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+DisableProgramGroupPage=yes
+; بيانات التطبيق بتتخزن في %LOCALAPPDATA%\Fahemt (المثبت مش بيمسحها عند إلغاء التثبيت)
+UninstallDisplayName={#AppName}
+
+[Files]
+; ملفات flutter build كاملة + VC++ runtime لو محتاجة
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Flags: nowait postinstall skipifsilent
