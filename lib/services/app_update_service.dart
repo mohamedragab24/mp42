@@ -58,7 +58,9 @@ class AppUpdateService {
     try {
       final info = await PackageInfo.fromPlatform();
       var current = int.tryParse(info.buildNumber) ?? 0;
-      if (current >= 1000 && current ~/ 1000 <= 4) current = current % 1000;
+      // Flutter بيضيف إزاحة للمعمارية على رقم الإصدار (v7a +1000، arm64 +2000، x86 +3000)،
+      // فأي رقم ≥1000 بنرجعه لرقم الـ build الأصلي قبل المقارنة.
+      if (current >= 1000) current = current % 1000;
       final res = await http
           .get(Uri.parse(_ghLatest), headers: {'Accept': 'application/vnd.github+json'})
           .timeout(const Duration(seconds: 12));
@@ -68,7 +70,7 @@ class AppUpdateService {
       final m = RegExp(r'^build-(\d+)$').firstMatch(tag);
       if (m == null) return null;
       final n = int.parse(m.group(1)!);
-      final code = 100 + n;
+      final code = n;
       if (code <= current) return null;
       final assets = (j['assets'] as List? ?? const []).whereType<Map>().toList();
       Map? pick;
@@ -106,7 +108,7 @@ class AppUpdateService {
       var current = int.tryParse(info.buildNumber) ?? 0;
       // مع --split-per-abi يضيف Flutter إزاحة لرقم الإصدار (arm-v7a=+1000، arm64=+2000، x86=+3000...)
       // فنُرجعه للرقم الأصلي (رقم الـ build) قبل مقارنته برقم التحديث المنشور من لوحة التحكم.
-      if (current >= 1000 && current ~/ 1000 <= 4) current = current % 1000;
+      if (current >= 1000) current = current % 1000;
       // بدون where+orderBy معًا حتى لا نحتاج فهرسًا مركبًا
       final snap = await FirebaseFirestore.instance
           .collection('appUpdates')
