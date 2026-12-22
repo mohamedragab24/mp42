@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../services/device_lock_service.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -99,14 +98,8 @@ class _LoginScreenState extends State<LoginScreen> {
         // is a separate Firestore operation.
       }
 
-      // قفل الجهاز الواحد: لو الحساب مسجّل على جهاز آخر نخرّج المستخدم ونعرض السبب
-      final lock = await DeviceLockService.claim();
-      if (lock.locked) {
-        // يبقى مسجل الدخول لكن محجوبًا: شاشة طلب اعتماد الجهاز الجديد
-        if (!mounted) return;
-        context.go('/device-locked');
-        return;
-      }
+      // ملف ٢ §5.5: مفيش قفل على الدخول. الربط بيحصل على السيرفر مع أول نداء،
+      // ولو الجهاز اتغيّر بيرد DEVICE_MISMATCH والـ api_functions بيوّدي لشاشة المنع.
 
       if (!mounted) return;
 
