@@ -1,4 +1,5 @@
 import '../widgets/copy_error.dart';
+import '../widgets/desktop_playback_key.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -85,11 +86,18 @@ class GroupDetailScreen extends StatelessWidget {
                     Expanded(
                       child: TabBarView(
                         children: [
-                          _ContentList(
+                          Column(children: [
+                            if (role.can('uploadVideos'))
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                                child: GroupDesktopKey(groupId: groupId),
+                              ),
+                            Expanded(child: _ContentList(
                             groupId: groupId, kind: 'videos', icon: Icons.play_circle_fill, empty: 'لا توجد فيديوهات بعد',
                             header: role.can('uploadVideos') ? _TopButton(Icons.upload, 'رفع فيديو جديد', () => pickAndUploadGroupContent(context, groupId: groupId, kind: 'videos')) : null,
                             onOpen: (id, title) => context.push('/group/$groupId/video/$id?title=${Uri.encodeComponent(title)}&kind=videos'),
-                          ),
+                          )),
+                          ]),
                           _ContentList(
                             groupId: groupId, kind: 'files', icon: Icons.picture_as_pdf, empty: 'لا توجد ملفات بعد',
                             header: role.can('uploadFiles') ? _TopButton(Icons.upload_file, 'رفع PDF جديد', () => pickAndUploadGroupContent(context, groupId: groupId, kind: 'files')) : null,
@@ -339,4 +347,62 @@ class _RefreshOnOpenState extends State<_RefreshOnOpen> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// بند ٣.٤ (سطر المودال): مفتاح سطح المكتب جوه تبويب «الفيديوهات» في المجموعة،
+/// وبيتحفظ على نفس الحقل اللي الويب بيقراه (desktop_playback) من نفس الدالة.
+class GroupDesktopKey extends StatefulWidget {
+  const GroupDesktopKey({super.key, required this.groupId});
+  final String groupId;
+  @override
+  State<GroupDesktopKey> createState() => _GroupDesktopKeyState();
+}
+
+class _GroupDesktopKeyState extends State<GroupDesktopKey> {
+  PlaybackPolicy? _policy;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final snap = await FirebaseFirestore.instance.collection('groups').doc(widget.groupId).get();
+      final v = playbackPolicyFrom((snap.data()?['desktop_playback'] ?? '').toString());
+      if (mounted) setState(() => _policy = v);
+    } catch (_) {
+      if (mounted) setState(() => _policy = PlaybackPolicy.mobileTablet);
+    }
+  }
+
+  Future<void> _save(PlaybackPolicy v) async {
+    setState(() { _policy = v; _saving = true; });
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('setPlaybackPolicy')
+          .call<Map<String, dynamic>>({'kind': 'group', 'id': widget.groupId, 'policy': playbackPolicyValue(v), 'surface': 'app'});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر حفظ الاختيار، حاول تاني')));
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _policy;
+    if (p == null) return const SizedBox.shrink();
+    return DesktopPlaybackKey(
+      scope: DesktopKeyScope.group,
+      value: p,
+      enabled: !_saving,
+      onChanged: _save,
+    );
+  }
 }
