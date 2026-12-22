@@ -30,6 +30,20 @@ jobs:
       - name: Generate Windows platform folder
         run: flutter create --platforms=windows .
 
+      # Firebase C++ SDK اللي firebase_core بينزّله بيطلب cmake_minimum_required
+      # أقل من 3.5، وCMake الحديث بيرفضها. بنرفع سقف السياسة على مستوى المشروع
+      # عشان الـ subdirectory بتاع الـ SDK يورثها.
+      - name: Raise CMake policy floor for the Firebase C++ SDK
+        shell: pwsh
+        run: |
+          $cmake = "windows/CMakeLists.txt"
+          $text = Get-Content $cmake -Raw
+          if ($text -notmatch "CMAKE_POLICY_VERSION_MINIMUM") {
+            $text = $text -replace "(?m)^(cmake_minimum_required\([^\r\n]*\))", "`$1`r`nset(CMAKE_POLICY_VERSION_MINIMUM 3.5)"
+            Set-Content -Path $cmake -Value $text -NoNewline
+          }
+          Select-String -Path $cmake -Pattern "cmake_minimum_required|CMAKE_POLICY_VERSION_MINIMUM"
+
       # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
       # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
       - name: Wire Fahemt native sources into the runner build
