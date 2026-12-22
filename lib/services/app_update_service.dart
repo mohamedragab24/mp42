@@ -128,6 +128,18 @@ class AppUpdateService {
           if (a is Map && a['size'] is num) { size = (a['size'] as num).toInt(); break; }
         }
       }
+      // رابط التنزيل من المستند نفسه، مش من دالة Firebase (اللي مش منشورة)،
+      // ومعاه احتياطي: رابط ملف المعمارية جوه apks.
+      var direct = (top['directUrl'] ?? top['apkUrl'] ?? '').toString().trim();
+      if (direct.isEmpty && apks is Map) {
+        for (final abi in [...await _abis(), 'universal']) {
+          final a = apks[abi];
+          if (a is Map) {
+            final u = (a['url'] ?? '').toString().trim();
+            if (u.isNotEmpty) { direct = u; break; }
+          }
+        }
+      }
       final anyMandatory = newer.any((d) => d.data()['mandatory'] == true);
       return AppUpdateInfo(
         id: newer.first.id,
@@ -138,6 +150,7 @@ class AppUpdateService {
         mandatory: anyMandatory,
         apkSize: size,
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
+        directUrl: direct,
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه
