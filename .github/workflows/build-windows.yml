@@ -61,7 +61,12 @@ jobs:
       - name: Install Visual Studio 2022 Build Tools (v143 toolset)
         shell: pwsh
         run: |
-          choco install visualstudio2022buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet"
+          choco install visualstudio2022buildtools --no-progress -y --package-parameters "--add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --includeRecommended --quiet"
+
+      - name: Flutter doctor (Visual Studio section)
+        shell: pwsh
+        run: |
+          flutter doctor -v 2>&1 | Select-String -Pattern "Visual Studio|Windows Version|cmake" -Context 0,6
 
       - name: Pub get
         run: flutter pub get
