@@ -87,7 +87,7 @@ class DesktopPlaybackKey extends StatelessWidget {
     }
   }
 
-  bool get _showLeakDetail => scope == DesktopKeyScope.request || scope == DesktopKeyScope.offer;
+  bool get _showLeakDetail => scope == DesktopKeyScope.request;
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +114,6 @@ class DesktopPlaybackKey extends StatelessWidget {
               ),
             ],
           ),
-          Text(_on ? _onText : _offText, style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.6)),
           const SizedBox(height: 8),
           Container(
             width: double.infinity,
@@ -146,6 +145,8 @@ class DesktopPlaybackKey extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          Text(_on ? _onText : _offText, style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.6)),
           const SizedBox(height: 8),
           Text(_fixedLine, style: const TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.6)),
           if (lockedNote != null) ...[

@@ -371,6 +371,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                 ),
               )
             : ListView(padding: const EdgeInsets.all(16), children: [
+                DesktopPlaybackKey(
+                  scope: DesktopKeyScope.course,
+                  value: _desktopPolicy,
+                  onChanged: (v) => setState(() => _desktopPolicy = v),
+                ),
+                const SizedBox(height: 12),
                 TextField(controller: _title, decoration: const InputDecoration(labelText: 'عنوان الكورس')),
                 const SizedBox(height: 12),
                 TextField(controller: _desc, maxLines: 4, decoration: const InputDecoration(labelText: 'وصف الكورس')),
@@ -406,12 +412,6 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   ],
                   const SizedBox(height: 8),
                 ],
-                DesktopPlaybackKey(
-                  scope: DesktopKeyScope.course,
-                  value: _desktopPolicy,
-                  onChanged: (v) => setState(() => _desktopPolicy = v),
-                ),
-                const SizedBox(height: 12),
                 TextField(controller: _price, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'السعر (ج.م)', helperText: _tier == null ? 'اختر سعة الكورس أولا' : _tier!.floorLine)),
                 const SizedBox(height: 12),
                 TextField(

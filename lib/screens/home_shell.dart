@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../services/device_lock_service.dart';
 import '../services/admin_view_mode.dart';
 import '../services/api_functions.dart';
 
@@ -31,7 +30,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _syncRole();
     _checkAccountLock();
-    _checkDeviceLock();
     SessionRecorder.uploadPending(); // استكمال رفع تسجيلات لم تكتمل (انقطاع نت/إغلاق التطبيق)
   }
 
@@ -66,14 +64,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     } catch (_) {
       // مشكلة شبكة أو الدالة مش متاحة: مش هنقفل المستخدم برّه التطبيق.
     }
-  }
-
-  /// جلسة محفوظة على جهاز غير الجهاز المسجّل: شاشة طلب اعتماد الجهاز.
-  /// ملف ٢ §5.5: مفيش مستخدم بيتقفل. أول نداء للسيرفر بيربط الجهاز الحالي بصمت،
-  /// ولو الجهاز اتغيّر السيرفر بيرد DEVICE_MISMATCH والـ api_functions بيوّدي لشاشة المنع.
-  /// الفحص القديم (claimDeviceSession) متوقف عشان مايقفلش حد بسبب ربط قديم.
-  Future<void> _checkDeviceLock() async {
-    // لا شيء عن قصد — الفحص بقى على السيرفر مع كل نداء.
   }
 
   final List<Widget> _tabs = const [

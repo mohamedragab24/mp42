@@ -9,6 +9,7 @@ import 'app_router.dart';
 import 'hub/hub_common.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
+import 'services/device_fingerprint.dart';
 import 'services/screen_protection_service.dart';
 import 'widgets/update_gate.dart';
 import 'widgets/mini_player_bar.dart';
@@ -27,6 +28,7 @@ Future<void> main() async {
   // كل خطأ غير ملتقط (Flutter / async / zone) يظهر فورًا في بطاقة حمراء بسببه والمطلوب لحله.
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    unawaited(DeviceFingerprint.get());
     ErrorCenter.instance.install();
     // بوابة التحقق: أي خدمة بتتوقف لأن الرقم/الهوية مش موثقين توجّه المستخدم للتوثيق.
     VerificationGate.install();

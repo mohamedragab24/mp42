@@ -17,6 +17,7 @@ class SessionChoiceFields extends StatelessWidget {
     this.maxDuration,
     this.showHints = true,
     this.showFloorLine = true,
+    this.afterDuration,
   });
 
   final SessionPricing pricing;
@@ -33,6 +34,7 @@ class SessionChoiceFields extends StatelessWidget {
   final bool showHints;
   /// في شاشة العرض سطر الأرضية بيتعرض تحت خانة السعر، فبنقفل نسخة الاختيار.
   final bool showFloorLine;
+  final Widget? afterDuration;
 
   int? get _floor => (typeId.isEmpty || duration == null) ? null : pricing.floorFor(typeId, duration!);
 
@@ -64,6 +66,7 @@ class SessionChoiceFields extends StatelessWidget {
             onSelected: (_) => onDurationChanged(d.minutes),
           ),
       ]),
+      if (afterDuration != null) afterDuration!,
       if (showHints) ...[
         const SizedBox(height: 8),
         if (pricing.chatLine.isNotEmpty) Text(pricing.chatLine, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),

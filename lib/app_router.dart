@@ -54,9 +54,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'hub/requests_screens.dart';
 import 'hub/mufhems_screens.dart';
 
-/// مفتاح التنقل العام: بيلزم عشان أي خطأ DEVICE_MISMATCH من أي شاشة يوّدي لشاشة المنع (بند ٥.٣).
-final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
-
 GoRouter buildRouter() {
   final firebaseBootstrap = FirebaseBootstrap.instance;
 
@@ -127,7 +124,8 @@ GoRouter buildRouter() {
       GoRoute(path: '/offers/mine', builder: (context, state) => const MyOffersScreen()),
       GoRoute(path: '/mufhems', builder: (context, state) => const MufhemsScreen()),
       GoRoute(path: '/mufhems/:id', builder: (context, state) => MufhemProfileScreen(mufhemId: state.pathParameters['id']!)),
-      GoRoute(path: '/device-locked', builder: (context, state) => const DeviceLockedScreen()),
+      GoRoute(path: '/device-locked', builder: (context, state) => DeviceLockedScreen(boundDevice: state.extra as Map<String, dynamic>?)),
+      GoRoute(path: '/device-change', builder: (context, state) => DeviceChangeScreen(boundDevice: state.extra as Map<String, dynamic>?)),
       GoRoute(path: '/portfolio', builder: (context, state) => const PortfolioScreen()),
       GoRoute(path: '/portfolio/new', builder: (context, state) => const AddWorkScreen()),
       // «أعمالي» و«تعديل» لازم يتعرّفوا قبل /portfolio/:id عشان المسار الصح يتطابق.
@@ -210,14 +208,10 @@ GoRouter buildRouter() {
   );
 
   HttpsCallable.onDeviceMismatch = (details) {
-    final bd = details?['boundDevice'];
-    if (bd is Map) {
-      DeviceLockedScreen.boundDevice = (
-        label: (bd['label'] ?? 'جهاز').toString(),
-        boundAt: (bd['boundAt'] ?? '').toString(),
-      );
-    }
-    appNavigatorKey.currentState?.push('/device-locked');
+    final route = router.routeInformationProvider.value.uri.path;
+    if (route == '/device-locked' || route == '/device-change') return;
+    final bound = details?['boundDevice'];
+    router.go('/device-locked', extra: bound is Map ? Map<String, dynamic>.from(bound) : null);
   };
 
   return router;

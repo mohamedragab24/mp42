@@ -1,13 +1,11 @@
-import 'dart:convert';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/api_functions.dart';
-import '../services/device_fingerprint.dart';
+import '../services/device_change_service.dart';
+import 'device_locked_screen.dart';
 import '../services/support_contact.dart';
 import '../theme/app_theme.dart';
 
@@ -260,6 +258,7 @@ class MyDeviceCard extends StatefulWidget {
 class _MyDeviceCardState extends State<MyDeviceCard> {
   bool _loading = true;
   Map<String, dynamic>? _device;
+  Map<String, dynamic>? _request;
   String? _error;
 
   @override
@@ -270,19 +269,12 @@ class _MyDeviceCardState extends State<MyDeviceCard> {
 
   Future<void> _load() async {
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      final token = await user?.getIdToken();
-      final res = await http.get(
-        Uri.parse('${HttpsCallable.baseUrl}/api/devices/me'),
-        headers: {
-          if (token != null) 'Authorization': 'Bearer $token',
-          ...await DeviceFingerprint.headers(),
-        },
-      ).timeout(const Duration(seconds: 20));
-      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      final data = await DeviceChangeService.status();
       if (!mounted) return;
       setState(() {
-        _device = (body is Map && body['device'] is Map) ? Map<String, dynamic>.from(body['device']) : null;
+        _device = data['device'] as Map<String, dynamic>?;
+        _request = data['changeRequest'] as Map<String, dynamic>?;
+        _error = null;
         _loading = false;
       });
     } catch (_) {
@@ -290,32 +282,27 @@ class _MyDeviceCardState extends State<MyDeviceCard> {
     }
   }
 
-  static String _day(dynamic v) {
-    final s = (v ?? '').toString();
-    return s.length >= 10 ? s.substring(0, 10) : s;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Card(child: ListTile(title: Text('جاري تحميل بيانات الجهاز...')));
-    if (_error != null) return Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_error!)));
+    if (_error != null) return Card(child: ListTile(leading: const Icon(Icons.error_outline), title: Text(_error!), onTap: _load));
     final d = _device;
-    if (d == null) {
-      return const Card(child: ListTile(leading: Icon(Icons.devices_other), title: Text('مفيش جهاز مربوط'), subtitle: Text('أول فتح للتطبيق بيربط الجهاز الحالي تلقائيًا.')));
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.smartphone, size: 18, color: AppColors.primaryDark),
-            const SizedBox(width: 8),
-            Expanded(child: Text('الجهاز المسجل: ${(d['label'] ?? 'جهاز').toString()} — مربوط من ${_day(d['boundAt'])}', style: const TextStyle(fontWeight: FontWeight.w800))),
-          ]),
-          const SizedBox(height: 6),
-          Text('آخر ظهور: ${_day(d['lastSeenAt'])}', style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
-        ]),
-      ),
-    );
+    return Card(child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (d == null) const Text('مفيش جهاز مربوط') else ...[
+          Text('${d['label']} \u2014 مربوط من ${DeviceChangeService.date(d['boundAt'])}'),
+          Text('آخر ظهور: ${DeviceChangeService.date(d['lastSeenAt'], withTime: true)}'),
+        ],
+        const SizedBox(height: 8),
+        const Text('الحساب بيتفتح على جهاز واحد. لو غيّرت الجهاز أو صفّرت الموبايل، ابعت طلب تغيير وهنراجعه.'),
+        if (_request != null) DeviceRequestStatus(request: _request!),
+        if (_request?['status'] != 'pending')
+          TextButton(onPressed: () async {
+            await context.push('/device-change', extra: d);
+            if (mounted) await _load();
+          }, child: const Text('طلب تغيير الجهاز')),
+      ]),
+    ));
   }
 }

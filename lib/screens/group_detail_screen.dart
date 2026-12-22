@@ -87,7 +87,7 @@ class GroupDetailScreen extends StatelessWidget {
                       child: TabBarView(
                         children: [
                           Column(children: [
-                            if (role.can('uploadVideos'))
+                            if (role.isOwner)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
                                 child: GroupDesktopKey(groupId: groupId),

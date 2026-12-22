@@ -129,16 +129,8 @@ class _GroupsTabState extends State<GroupsTab> {
     try {
       final r = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('createGroup')
-          .call<Map<String, dynamic>>({'name': nameC.text.trim(), 'description': descC.text.trim(), ...choice.toFields(), if (planId != null) 'planId': planId});
+          .call<Map<String, dynamic>>({'name': nameC.text.trim(), 'description': descC.text.trim(), ...choice.toFields(), 'desktopPlayback': playbackPolicyValue(desktopPolicy), if (planId != null) 'planId': planId});
       final id = (r.data['groupId'] ?? '').toString();
-      // بند ٣.٤: نحفظ الاختيار على المجموعة بعد الإنشاء (نفس دالة سياسة التشغيل)
-      if (id.isNotEmpty) {
-        try {
-          await FirebaseFunctions.instanceFor(region: 'us-central1')
-              .httpsCallable('setPlaybackPolicy')
-              .call<Map<String, dynamic>>({'kind': 'group', 'id': id, 'policy': playbackPolicyValue(desktopPolicy), 'surface': 'app'});
-        } catch (_) {}
-      }
       if (mounted && id.isNotEmpty) context.push('/group/$id');
     } catch (e) {
       if (mounted && await showIdentityRequiredIfNeeded(context, e)) return;

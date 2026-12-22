@@ -485,12 +485,12 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
 
   static String _money(num v) => moneyText(v);
   // بند ٣.٢: المفتاح بيفتح على اللي اختاره المستفهم، والمفهم يغيّره براحته
-  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
+  PlaybackPolicy? _desktopPolicy;
 
   @override
   void initState() {
     super.initState();
-    _loadExisting();
+    if (widget.previewRequest == null) _loadExisting();
     final preview = widget.previewPricing;
     if (preview != null) {
       _pricing = preview;
@@ -549,34 +549,42 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
     super.dispose();
   }
 
+  PlaybackPolicy _offerPolicy(Map<String, dynamic> request) =>
+      _desktopPolicy ?? playbackPolicyFrom(request['asker_desktop_playback']?.toString());
+
   Future<void> _loadExisting() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    final ref = _istifhams.doc(widget.requestId);
     try {
-      final req = await _istifhams.doc(widget.requestId).get();
-      _desktopPolicy = playbackPolicyFrom((req.data()?['desktop_playback'] ?? '').toString());
-    } catch (_) {}
-    if (uid != null) {
-      final q = await _istifhams.doc(widget.requestId).collection('offers').where('mufhemId', isEqualTo: uid).limit(1).get();
-      if (q.docs.isNotEmpty) {
-        _existingId = q.docs.first.id;
-        _details.text = (q.docs.first.data()['details'] ?? '').toString();
-        _readyAt = parseDate(q.docs.first.data()['readyAt']);
-        final a = q.docs.first.data()['amount'];
-        if (a is num) _price.text = _money(a);
+      final req = (await ref.get()).data() ?? const <String, dynamic>{};
+      if (!mounted) return;
+      final rawPrice = req['amount'] ?? req['originalAmount'];
+      final budget = rawPrice is num ? rawPrice : num.tryParse('${rawPrice ?? ''}');
+      if (budget != null && budget > 0) _price.text = _money(budget);
+      _details.text = (req['description'] ?? '').toString().substring(0,
+          (req['description'] ?? '').toString().length.clamp(0, 1000).toInt());
+      _readyAt = parseDate(req['meetingTime']);
+      if (uid != null) {
+        final q = await ref.collection('offers').where('mufhemId', isEqualTo: uid).limit(1).get();
+        if (!mounted) return;
+        if (q.docs.isNotEmpty) {
+          final existing = q.docs.first.data();
+          _existingId = q.docs.first.id;
+          _details.text = (existing['details'] ?? '').toString();
+          _readyAt = parseDate(existing['readyAt']) ?? _readyAt;
+          _type = (existing['sessionType'] ?? '').toString();
+          _duration = int.tryParse('${existing['sessionDuration'] ?? ''}');
+          final policy = existing['tutor_desktop_playback'];
+          if (policy != null) _desktopPolicy = playbackPolicyFrom(policy.toString());
+          final amount = existing['amount'];
+          if (amount is num) _price.text = _money(amount);
+        }
       }
+    } catch (_) {
+      _snack('تعذر تحميل بيانات العرض كاملة.');
+    } finally {
+      if (mounted) setState(() => _loaded = true);
     }
-    // زي المنصة: خانة السعر بتبدأ بسعر الاستفهام نفسه، فالمفهم بيعمل «قبول» لسعر
-    // المستفهم من غير ما يكتب رقم، ويقدر يعدّله لو حب. مفيش أي رقم بيتحسب هنا:
-    // السعر اللي في المستند هو سعر السيرفر، والسيرفر هو اللي بيتحقق منه عند الإرسال.
-    if (_price.text.trim().isEmpty) {
-      try {
-        final snap = await _istifhams.doc(widget.requestId).get();
-        final raw = snap.data()?['amount'] ?? snap.data()?['originalAmount'];
-        final budget = raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
-        if (budget != null && budget > 0) _price.text = _money(budget);
-      } catch (_) {}
-    }
-    if (mounted) setState(() => _loaded = true);
   }
 
   void _snack(String m) {
@@ -631,7 +639,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
         sessionDuration: sessionDuration,
         readyAt: webDateTime(_readyAt!),
         details: _details.text.trim(),
-        desktopPlayback: playbackPolicyValue(_desktopPolicy),
+        desktopPlayback: playbackPolicyValue(_offerPolicy(req)),
       );
       if (!mounted) return;
       _snack(res.updated ? 'تم تحديث عرضك بنجاح' : 'تم إرسال عرضك بنجاح');
@@ -680,6 +688,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                 final budget = rawBudget is num ? rawBudget.toDouble() : null;
                 final pricing = _pricing;
                 final reqDuration = _effectiveDuration(r);
+                final maxDuration = int.tryParse('${r['sessionDuration'] ?? ''}');
                 final minOffer = _serverMinOffer(r);
                 return ListView(padding: const EdgeInsets.all(16), children: [
                   Card(
@@ -704,7 +713,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                       typeId: _effectiveType(r),
                       duration: reqDuration,
                       floorLineKey: 'offerFloorLine',
-                      maxDuration: reqDuration,
+                      maxDuration: maxDuration,
                       showHints: false,
                       showFloorLine: false,
                       onTypeChanged: (id) => setState(() => _type = id),
@@ -744,6 +753,12 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                           : pricing!.lineWithPrice('offerFloorLine', minOffer),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  DesktopPlaybackKey(
+                    scope: DesktopKeyScope.offer,
+                    value: _offerPolicy(r),
+                    onChanged: (v) => setState(() => _desktopPolicy = v),
+                  ),
                   const SizedBox(height: 16),
                   const Text('خطة الشرح الخاصة بك', style: TextStyle(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
@@ -782,6 +797,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   String? _pricingError;
   String _sessionType = '';
   int? _sessionDuration;
+  PlaybackPolicy _desktopPolicy = PlaybackPolicy.mobileTablet;
 
   @override
   void initState() {
@@ -894,7 +910,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         'status': 'pending_approval',
         'mustafhemId': user.uid,
         'mustafhemName': user.displayName ?? 'مستخدم',
-        'desktop_playback': playbackPolicyValue(_desktopPolicy),
+        'desktopPlayback': playbackPolicyValue(
+          _sessionType == 'video' ? _desktopPolicy : PlaybackPolicy.mobileTablet,
+        ),
         'createdAt': DateTime.now().toIso8601String(),
     };
     try {
@@ -954,6 +972,14 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               _sessionDuration = m;
               _syncFloorPrice();
             }),
+            afterDuration: _sessionType == 'video' ? Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: DesktopPlaybackKey(
+                scope: DesktopKeyScope.request,
+                value: _desktopPolicy,
+                onChanged: (v) => setState(() => _desktopPolicy = v),
+              ),
+            ) : null,
           ),
         ],
         const SizedBox(height: 12),
@@ -969,11 +995,6 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         ),
         const SizedBox(height: 12),
         CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
-        DesktopPlaybackKey(
-          scope: DesktopKeyScope.request,
-          value: _desktopPolicy,
-          onChanged: (v) => setState(() => _desktopPolicy = v),
-        ),
         const SizedBox(height: 12),
         const Text('الموعد المقترح للمحاضرة', style: TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
