@@ -19,6 +19,8 @@ jobs:
     # سياسة أقدم من 3.5. المتغير ده بيوصل للـ configure المتداخل عن طريق البيئة.
     env:
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      # هيدرات Firebase C++ بتستخدم strncpy وMSVC بيحوّل التحذير C4996 لخطأ C2220
+      CL: "/D_CRT_SECURE_NO_WARNINGS"
     steps:
       - uses: actions/checkout@v4
 
