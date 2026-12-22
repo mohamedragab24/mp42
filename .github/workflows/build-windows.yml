@@ -15,6 +15,10 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    # pdfx بينزّل pdfium وقت الـ configure، وCMakeLists بتاع pdfium بيطلب إصدار
+    # سياسة أقدم من 3.5. المتغير ده بيوصل للـ configure المتداخل عن طريق البيئة.
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - uses: actions/checkout@v4
 
