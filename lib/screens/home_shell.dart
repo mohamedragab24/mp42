@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../services/device_lock_service.dart';
 
 import 'hub_tabs.dart';
 import 'groups_tab.dart';
