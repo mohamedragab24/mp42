@@ -58,27 +58,17 @@ jobs:
           $proc2 = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
           if ($proc2) { Write-Host "STILL_ALIVE_AFTER_45S title='$($proc2.MainWindowTitle)' hwnd=$($proc2.MainWindowHandle)" } else { Write-Host 'DIED_BEFORE_45S' }
           Get-Process | Select-Object Id,ProcessName,MainWindowTitle | Where-Object { $_.MainWindowTitle } | Format-Table -AutoSize
-
-      - name: Capture the app window
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $ErrorActionPreference = 'Continue'
+          # التصوير بيحصل هنا في نفس الخطوة اللي شغّلت التطبيق، لأن مقبض النافذة
+          # بيبقى متاح هنا (خطوة تانية بعدها بتلاقي العملية نفسها مش موجودة).
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
-          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
-          $proc = Get-Process -Name fahemt -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $proc) {
-            $proc = Get-Process | Where-Object { $_.MainWindowTitle -like '*fahmani*' } | Select-Object -First 1
-          }
-          if ($proc) {
-            Write-Host "foregrounding $($proc.ProcessName) pid=$($proc.Id) hwnd=$($proc.MainWindowHandle) title='$($proc.MainWindowTitle)'"
-            try { $ok = (New-Object -ComObject WScript.Shell).AppActivate($proc.Id); Write-Host "AppActivate=$ok" } catch { Write-Host "activate failed: $($_.Exception.Message)" }
-            Start-Sleep -Seconds 2
-            try { $ok2 = (New-Object -ComObject WScript.Shell).AppActivate('fahmani'); Write-Host "AppActivateByTitle=$ok2" } catch { Write-Host "activate2 failed: $($_.Exception.Message)" }
+          $live = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($live) {
+            Write-Host "capture: fahemt alive pid=$($p.Id) hwnd=$($live.MainWindowHandle)"
+            try { $ok = (New-Object -ComObject WScript.Shell).AppActivate($p.Id); Write-Host "AppActivate=$ok" } catch { Write-Host "activate failed: $($_.Exception.Message)" }
             Start-Sleep -Seconds 3
           } else {
-            Write-Host 'no windowed app process found; capturing the desktop as is'
+            Write-Host 'capture: fahemt is gone before capture'
           }
           $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
           Write-Host "screen $($vs.Width)x$($vs.Height)"
@@ -87,7 +77,17 @@ jobs:
           $g.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
           $bmp.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'screen-full.png saved'
-          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object ProcessName,Id,MainWindowTitle | Format-Table -AutoSize
+
+      - name: Check whether the app is still running (late)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $late = Get-Process -Name fahemt -ErrorAction SilentlyContinue
+          if ($late) {
+            "alive_late pid=$($late.Id) title='$($late.MainWindowTitle)' hwnd=$($late.MainWindowHandle)" | Tee-Object -FilePath C:\applog\alive-late.txt
+          } else {
+            'GONE_LATE: fahemt process no longer running' | Tee-Object -FilePath C:\applog\alive-late.txt
+          }
 
       - name: Collect logs and dumps
         shell: pwsh
