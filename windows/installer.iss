@@ -6,7 +6,7 @@
 ; الإصدار بييجي من pubspec.yaml وقت البناء (/DAppVersion=1.1.118)، والرقم الافتراضي
 ; ده احتياطي لو حد شغّل السكربت لوحده — عشان يبقى فيه رقم إصدار واحد للتطبيق والمثبّت.
 #ifndef AppVersion
-  #define AppVersion "1.1.118"
+  #define AppVersion "1.1.119"
 #endif
 #define AppPublisher "Fahemt"
 #define AppExeName "fahemt.exe"
