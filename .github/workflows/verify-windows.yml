@@ -40,8 +40,11 @@ jobs:
       - name: Run the app for 45 seconds
         shell: pwsh
         run: |
-          $exe = "${env:ProgramFiles}\Fahemt\fahemt.exe"
-          if (-not (Test-Path $exe)) { Write-Error "fahemt.exe not found after install"; exit 1 }
+          # اسم الـexe بييجي من اسم مشروع Flutter مش من المثبّت، فبندوّر عليه بدل ما نفترضه.
+          $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
+                   Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
+          if (-not $exe) { Write-Error 'no application exe found after install'; exit 1 }
+          Write-Host "launching $exe"
           New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
           $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput C:\applog\stdout.txt -RedirectStandardError C:\applog\stderr.txt
           Start-Sleep -Seconds 45
