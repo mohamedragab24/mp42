@@ -106,6 +106,10 @@ class AppUpdateService {
 
   /// فحص نسخ GitHub: أعلى build-N فيه ملف APK. رقم الإصدار = 3000 + N (نفس قاعدة الـ CI).
   Future<AppUpdateInfo?> _checkGithub() async {
+    // ويندوز مالوش ملفات APK على GitHub، وقناة تحديثه هي مستند appUpdates
+    // (platform: windows) اللي فيه رابط المثبّت. من غير الحاجز ده كان فحص GitHub
+    // بيرجّع نسخة أندرويد قديمة كأنها تحديث لويندوز.
+    if (Platform.isWindows) return null;
     try {
       final info = await PackageInfo.fromPlatform();
       final current = normalizeVersionCode(int.tryParse(info.buildNumber) ?? 0);
@@ -229,6 +233,8 @@ class AppUpdateService {
         mandatory: anyMandatory,
         apkSize: size,
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
+        // رابط المثبّت المباشر (ويندوز) — الحقل ده هو اللي بيفتحه التطبيق على ويندوز.
+        directUrl: (top['downloadUrl'] ?? top['url'] ?? '').toString().trim(),
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه

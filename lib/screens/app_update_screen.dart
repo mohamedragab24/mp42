@@ -120,21 +120,30 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     await _askNotificationPermission();
     try {
       final u = widget.update;
-      final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
 
       // ويندوز: قناة التنزيل/التثبيت الأصلية (fahmt/update_download) لأندرويد بس،
       // فبنفتح رابط المثبّت في المتصفح — ده اللي بيشتغل فعلًا بدل «تعذر التثبيت».
       if (Platform.isWindows) {
-        final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+        final direct = u.directUrl.trim();
+        if (direct.isEmpty) {
+          setState(() {
+            _starting = false;
+            _error = 'مفيش رابط تنزيل متاح للتحديث ده. جرّب «تحقق من التحديث» تاني، أو نزّل المثبّت من صفحة التطبيق.';
+          });
+          return;
+        }
+        final ok = await launchUrl(Uri.parse(direct), mode: LaunchMode.externalApplication);
         if (!mounted) return;
         setState(() {
           _starting = false;
           _error = ok
               ? 'اتفتح رابط التنزيل في المتصفح. نزّل المثبّت وشغّله، وبعد ما يخلص اقفل التطبيق وافتحه من جديد.'
-              : 'تعذر فتح المتصفح. انسخ الرابط ده ونزّله بنفسك: $url';
+              : 'تعذر فتح المتصفح. انسخ الرابط ده ونزّله بنفسك: $direct';
         });
         return;
       }
+
+      final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
 
       final s = await _dl.start(
         url: url,
