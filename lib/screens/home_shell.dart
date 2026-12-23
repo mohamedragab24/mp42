@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import '../services/session_recorder.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,7 @@ import '../services/admin_view_mode.dart';
 import '../services/api_functions.dart';
 
 import 'hub_tabs.dart';
+import 'desktop/desktop_tabs.dart';
 import 'groups_tab.dart';
 import '../theme/app_theme.dart';
 import '../hub/app_drawer.dart';
@@ -75,12 +77,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     context.go('/device-locked');
   }
 
-  final List<Widget> _tabs = const [
-    CoursesHubTab(),
-    GroupsTab(),
-    IstifhamatHubTab(),
-    MufhemsHubTab(),
-  ];
+  // سطح المكتب مالهوش Firestore، فالتابات بتقرا من دوال السيرفر (desktopFeed)
+  // بدل الشاشات المبنية على FirebaseAuth/Firestore.
+  final List<Widget> _tabs = Platform.isWindows
+      ? const [
+          DesktopCoursesTab(),
+          DesktopGroupsTab(),
+          DesktopIstifhamsTab(),
+          DesktopMufhemsTab(),
+        ]
+      : const [
+          CoursesHubTab(),
+          GroupsTab(),
+          IstifhamatHubTab(),
+          MufhemsHubTab(),
+        ];
 
   @override
   Widget build(BuildContext context) {

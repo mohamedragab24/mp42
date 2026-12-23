@@ -1,0 +1,344 @@
+// تابات سطح المكتب (ويندوز): كل البيانات بتيجي من دوال السيرفر بـBearer token
+// (desktopFeed / desktopBootstrap / getPublicProfiles)، لأن firebase_auth
+// وcloud_firestore مالهاش تنفيذ على ويندوز. نفس الشكل اللي الموبايل بيعرضه:
+// قائمة بعنوان وصورة وسطر توضيحي، مع حالات تحميل/خطأ/فاضي وإعادة محاولة.
+import 'package:flutter/material.dart';
+
+import '../../services/desktop_api_service.dart';
+import '../../theme/app_theme.dart';
+
+/// عنصر واحد في أي قائمة على سطح المكتب.
+class DesktopItem {
+  const DesktopItem({
+    required this.id,
+    required this.title,
+    this.subtitle = '',
+    this.imageUrl = '',
+    this.meta = '',
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final String imageUrl;
+  final String meta;
+
+  static DesktopItem fromMap(Map m) => DesktopItem(
+        id: (m['id'] ?? '').toString(),
+        title: (m['title'] ?? '').toString().trim(),
+        subtitle: (m['subtitle'] ?? '').toString().trim(),
+        imageUrl: (m['imageUrl'] ?? '').toString().trim(),
+        meta: (m['meta'] ?? '').toString().trim(),
+      );
+}
+
+List<DesktopItem> _itemsOf(dynamic raw) {
+  if (raw is! List) return const [];
+  return raw
+      .whereType<Map>()
+      .map(DesktopItem.fromMap)
+      .where((e) => e.id.isNotEmpty || e.title.isNotEmpty)
+      .toList();
+}
+
+/// قائمة موحّدة: بتحمّل مرة عند الفتح، وفيها سحب للتحديث وزر إعادة محاولة.
+class DesktopList extends StatefulWidget {
+  const DesktopList({
+    super.key,
+    required this.title,
+    required this.load,
+    required this.emptyText,
+    this.header,
+    this.keyPrefix = 'desktop',
+  });
+
+  final String title;
+  final Future<List<DesktopItem>> Function() load;
+  final String emptyText;
+  final Widget? header;
+  final String keyPrefix;
+
+  @override
+  State<DesktopList> createState() => _DesktopListState();
+}
+
+class _DesktopListState extends State<DesktopList> {
+  List<DesktopItem> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await widget.load();
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل البيانات: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      key: ValueKey('${widget.keyPrefix}-scaffold'),
+      appBar: AppBar(
+        title: Text(widget.title),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            key: ValueKey('${widget.keyPrefix}-refresh'),
+            tooltip: 'تحديث',
+            onPressed: _loading ? null : _run,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _run,
+        child: Builder(
+          builder: (context) {
+            if (_loading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (_error != null) {
+              return ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: OutlinedButton(onPressed: _run, child: const Text('حاول تاني')),
+                  ),
+                ],
+              );
+            }
+            final children = <Widget>[
+              if (widget.header != null) widget.header!,
+              if (_items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Text(widget.emptyText, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+                )
+              else
+                ..._items.map((it) => _ItemCard(item: it, keyPrefix: widget.keyPrefix)),
+            ];
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: children,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ItemCard extends StatelessWidget {
+  const _ItemCard({required this.item, required this.keyPrefix});
+
+  final DesktopItem item;
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: ValueKey('$keyPrefix-item-${item.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 64,
+                height: 64,
+                child: item.imageUrl.isEmpty
+                    ? Container(
+                        color: AppColors.emeraldLight,
+                        child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
+                      )
+                    : Image.network(
+                        item.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: AppColors.emeraldLight,
+                          child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title.isEmpty ? 'بدون عنوان' : item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                  ),
+                  if (item.subtitle.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        item.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
+                      ),
+                    ),
+                  if (item.meta.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        item.meta,
+                        style: const TextStyle(color: AppColors.primaryDark, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «الكورسات»: كورساتي (من bootstrap) + كل الكورسات المنشورة.
+class DesktopCoursesTab extends StatefulWidget {
+  const DesktopCoursesTab({super.key});
+
+  @override
+  State<DesktopCoursesTab> createState() => _DesktopCoursesTabState();
+}
+
+class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
+  final _api = DesktopApiService();
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('الكورسات'),
+          centerTitle: true,
+          bottom: const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'كل الكورسات')]),
+        ),
+        body: TabBarView(
+          children: [
+            DesktopList(
+              keyPrefix: 'desktop-my-courses',
+              title: 'كورساتي',
+              emptyText: 'مشترتش كورس لسه. الكورسات المتاحة في تبويب «كل الكورسات».',
+              load: () async {
+                final data = await _api.bootstrap(await _api.token());
+                return _itemsOf(data['courses']);
+              },
+            ),
+            DesktopList(
+              keyPrefix: 'desktop-all-courses',
+              title: 'كل الكورسات',
+              emptyText: 'مفيش كورسات منشورة دلوقتي.',
+              load: () async {
+                final data = await _api.feed(section: 'courses');
+                return _itemsOf(data['courses']);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «المجموعات»: مجموعاتي اللي أنشأتها + اللي انضميت لها.
+class DesktopGroupsTab extends StatelessWidget {
+  const DesktopGroupsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopList(
+      keyPrefix: 'desktop-groups',
+      title: 'المجموعات',
+      emptyText: 'مفيش مجموعات لسه. لما تنضم لمجموعة أو تنشئ واحدة هتظهر هنا.',
+      load: () async {
+        final data = await DesktopApiService().feed(section: 'groups');
+        return _itemsOf(data['groups']);
+      },
+    );
+  }
+}
+
+/// «الاستفهامات»: طلباتي اللي طلبتها من المفهمين.
+class DesktopIstifhamsTab extends StatelessWidget {
+  const DesktopIstifhamsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopList(
+      keyPrefix: 'desktop-istifhams',
+      title: 'الاستفهامات',
+      emptyText: 'مفيش استفهامات طلبتها لسه.',
+      load: () async {
+        final data = await DesktopApiService().feed(section: 'istifhams');
+        return _itemsOf(data['istifhams']);
+      },
+    );
+  }
+}
+
+/// «المفهمين»: نفس دالة getPublicProfiles اللي بيستخدمها الموبايل.
+class DesktopMufhemsTab extends StatelessWidget {
+  const DesktopMufhemsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopList(
+      keyPrefix: 'desktop-mufhems',
+      title: 'المفهمين',
+      emptyText: 'مفيش مفهمين معروضين دلوقتي.',
+      load: () async {
+        final data = await DesktopApiService().publicProfiles();
+        final raw = data['profiles'];
+        if (raw is! List) return const <DesktopItem>[];
+        return raw.whereType<Map>().map((m) {
+          final rating = m['rating'];
+          final count = m['ratingCount'];
+          final meta = [
+            if ((m['specialization'] ?? '').toString().trim().isNotEmpty) m['specialization'].toString(),
+            if (rating is num && rating > 0) '⭐ ${rating.toStringAsFixed(1)}${count is num && count > 0 ? " ($count)" : ""}',
+          ].join(' · ');
+          return DesktopItem(
+            id: (m['id'] ?? '').toString(),
+            title: (m['fullName'] ?? '').toString().trim(),
+            subtitle: (m['bio'] ?? '').toString().trim(),
+            imageUrl: (m['profilePictureUrl'] ?? '').toString().trim(),
+            meta: meta,
+          );
+        }).toList();
+      },
+    );
+  }
+}

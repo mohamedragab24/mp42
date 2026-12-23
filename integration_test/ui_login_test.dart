@@ -1,8 +1,8 @@
-// اختبار دخول من الواجهة نفسها على ويندوز (طلب محمد ٢٤ ديسمبر):
-// بيفتح التطبيق الحقيقي، بيكتب الإيميل والباسورد في حقول شاشة الدخول، وبيدوس
-// زرار «تسجيل الدخول» اللي المستخدم بيدوسه — من غير أي مسار تشخيص جانبي.
-// بينجح لما الشاشة تسيب شاشة الدخول (يعني مفيش redirect loop) وبيكتب صورة PNG
-// من الشاشة اللي وصلها. الباسورد مابيتطبعش ولا بيتحفظ.
+// اختبار دخول + تابات سطح المكتب على ويندوز (طلب محمد ٢٤ ديسمبر):
+// بيفتح التطبيق الحقيقي، بيكتب الإيميل والباسورد في حقول شاشة الدخول، وبيضغط
+// زرار «تسجيل الدخول» اللي المستخدم بيدوسه، وبعدها بيلف على التابات الأربعة
+// ويتأكد إن البيانات جاية من السيرفر (مش رسالة «يجب تسجيل الدخول أولاً»)
+// وبيكتب صورة PNG لكل تاب. الباسورد مابيتطبعش ولا بيتحفظ.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -30,14 +30,31 @@ Future<void> _capture(WidgetTester tester, String path) async {
   }
 }
 
-String _visibleTexts() {
+String _visibleTexts({int max = 16}) {
   final out = <String>[];
   for (final e in find.byType(Text).evaluate()) {
     final d = (e.widget as Text).data;
     if (d != null && d.trim().isNotEmpty) out.add(d.trim());
-    if (out.length >= 14) break;
+    if (out.length >= max) break;
   }
   return out.join(' | ');
+}
+
+Finder _cardsWithPrefix(String prefix) => find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith(prefix);
+    });
+
+Future<void> _pumpUntil(WidgetTester tester, Finder f, {int tries = 60, int ms = 500}) async {
+  for (var i = 0; i < tries && f.evaluate().isEmpty; i++) {
+    await tester.pump(Duration(milliseconds: ms));
+  }
+}
+
+Future<void> _tapNav(WidgetTester tester, String label) async {
+  final target = find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+  await tester.tap(target);
+  await tester.pump(const Duration(milliseconds: 600));
 }
 
 void main() {
@@ -50,7 +67,7 @@ void main() {
     ErrorWidget.builder = originalErrorWidgetBuilder;
   });
 
-  testWidgets('دخول من واجهة شاشة الدخول على ويندوز', (tester) async {
+  testWidgets('دخول من واجهة شاشة الدخول + تابات سطح المكتب ببيانات حقيقية', (tester) async {
     final email = Platform.environment['FAHEMT_TEST_EMAIL'] ?? '';
     final password = Platform.environment['FAHEMT_TEST_PASSWORD'] ?? '';
     if (email.isEmpty || password.isEmpty) {
@@ -61,9 +78,7 @@ void main() {
     app.main();
 
     final emailField = find.byKey(const Key('login_email'));
-    for (var i = 0; i < 60 && emailField.evaluate().isEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 250));
-    }
+    await _pumpUntil(tester, emailField, tries: 60, ms: 250);
     if (emailField.evaluate().isEmpty) {
       print('UI_LOGIN_FAIL code=no-login-screen texts=${_visibleTexts()}');
       await _capture(tester, 'ui-login-before.png');
@@ -81,19 +96,65 @@ void main() {
     for (var i = 0; i < 80 && emailField.evaluate().isNotEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
-    // وقت إضافي للانتقال وبناء الشاشة اللي بعد الدخول.
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
 
     final stillOnLogin = emailField.evaluate().isNotEmpty;
-    await _capture(tester, stillOnLogin ? 'ui-login-failed.png' : 'ui-login-home.png');
-    print('UI_LOGIN_TEXT ${_visibleTexts()}');
-
     if (stillOnLogin) {
-      print('UI_LOGIN_FAIL code=stayed-on-login');
+      await _capture(tester, 'ui-login-failed.png');
+      print('UI_LOGIN_FAIL code=stayed-on-login texts=${_visibleTexts()}');
       fail('بعد الضغط على تسجيل الدخول لسه على شاشة الدخول');
     }
     print('UI_LOGIN_OK');
+
+    // شاشة التابات: لازم يكون فيه NavigationBar ومفيش رسالة «يجب تسجيل الدخول أولاً».
+    await _pumpUntil(tester, find.byType(NavigationBar), tries: 40);
+    expect(find.byType(NavigationBar), findsOneWidget, reason: 'شاشة التابات مظهرتش');
+    expect(find.text('يجب تسجيل الدخول أولاً'), findsNothing,
+        reason: 'التابات لسه بتقول إن المستخدم مش مسجّل دخول');
+
+    // ١) الكورسات — «كورساتي» ثم «كل الكورسات».
+    await _pumpUntil(tester, find.text('كل الكورسات'), tries: 40);
+    await _capture(tester, 'ui-tab-courses.png');
+    print('UI_TAB courses texts=${_visibleTexts()}');
+
+    final allCoursesTab = find.text('كل الكورسات');
+    if (allCoursesTab.evaluate().isNotEmpty) {
+      await tester.tap(allCoursesTab.first);
+      await _pumpUntil(tester, _cardsWithPrefix('desktop-all-courses-item-'), tries: 60);
+      await tester.pump(const Duration(seconds: 1));
+      final n = _cardsWithPrefix('desktop-all-courses-item-').evaluate().length;
+      await _capture(tester, 'ui-tab-all-courses.png');
+      print('UI_TAB all-courses count=$n texts=${_visibleTexts()}');
+    }
+
+    // ٢) المجموعات.
+    await _tapNav(tester, 'المجموعات');
+    await _pumpUntil(tester, find.byKey(const ValueKey('desktop-groups-scaffold')), tries: 40);
+    await tester.pump(const Duration(seconds: 1));
+    await _capture(tester, 'ui-tab-groups.png');
+    print('UI_TAB groups count=${_cardsWithPrefix('desktop-groups-item-').evaluate().length} texts=${_visibleTexts()}');
+
+    // ٣) الاستفهامات.
+    await _tapNav(tester, 'الاستفهامات');
+    await _pumpUntil(tester, find.byKey(const ValueKey('desktop-istifhams-scaffold')), tries: 40);
+    await tester.pump(const Duration(seconds: 1));
+    await _capture(tester, 'ui-tab-istifhams.png');
+    print('UI_TAB istifhams count=${_cardsWithPrefix('desktop-istifhams-item-').evaluate().length} texts=${_visibleTexts()}');
+
+    // ٤) المفهمين.
+    await _tapNav(tester, 'المفهمين');
+    await _pumpUntil(tester, find.byKey(const ValueKey('desktop-mufhems-scaffold')), tries: 40);
+    await _pumpUntil(tester, _cardsWithPrefix('desktop-mufhems-item-'), tries: 60);
+    await tester.pump(const Duration(seconds: 1));
+    final mufhems = _cardsWithPrefix('desktop-mufhems-item-').evaluate().length;
+    await _capture(tester, 'ui-tab-mufhems.png');
+    print('UI_TAB mufhems count=$mufhems texts=${_visibleTexts()}');
+
+    if (mufhems == 0) {
+      print('UI_TABS_WARN مفيش مفهمين ظاهرين — يمكن الدالة رجّعت قائمة فاضية');
+    }
+    print('UI_TABS_OK');
   });
 }

@@ -1,8 +1,11 @@
+import 'dart:io' show Platform;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/admin_view_mode.dart';
+import '../services/auth_state.dart';
 import '../theme/app_theme.dart';
 import 'hub_common.dart';
 
@@ -56,7 +59,16 @@ class AppDrawer extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('فهمت', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.primaryDark)),
                   const SizedBox(height: 4),
-                  Text(user?.displayName?.isNotEmpty == true ? user!.displayName! : (user?.email ?? ''), style: const TextStyle(color: AppColors.ink)),
+                  if (Platform.isWindows)
+                    ValueListenableBuilder<String>(
+                      valueListenable: AuthState.displayName,
+                      builder: (context, name, _) => Text(
+                        name.isNotEmpty ? name : AuthState.email.value,
+                        style: const TextStyle(color: AppColors.ink),
+                      ),
+                    )
+                  else
+                    Text(user?.displayName?.isNotEmpty == true ? user!.displayName! : (user?.email ?? ''), style: const TextStyle(color: AppColors.ink)),
                   const SizedBox(height: 10),
                   // في وضع رؤية الإدارة مفيش تبديل حقيقي للوضع: الرؤية نفسها بتحدد الدور المعروض.
                   if (uid != null && !AdminViewModeService.instance.isActive)

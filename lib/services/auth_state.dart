@@ -24,11 +24,26 @@ class AuthState {
     try {
       final session = await RestAuthService().restore();
       windowsSignedIn.value = session != null;
+      if (session != null) setProfile(name: session.displayName, mail: session.email);
     } catch (_) {
       windowsSignedIn.value = false;
     }
   }
 
+  /// اسم المستخدم وإيميله — للعرض في القائمة الجانبية بدل ما يفضلوا فاضيين.
+  static final ValueNotifier<String> displayName = ValueNotifier<String>('');
+  static final ValueNotifier<String> email = ValueNotifier<String>('');
+
+  static void setProfile({String? name, String? mail}) {
+    if (name != null && name.trim().isNotEmpty) displayName.value = name.trim();
+    if (mail != null && mail.trim().isNotEmpty) email.value = mail.trim();
+  }
+
   static void markSignedIn() => windowsSignedIn.value = true;
-  static void markSignedOut() => windowsSignedIn.value = false;
+
+  static void markSignedOut() {
+    windowsSignedIn.value = false;
+    displayName.value = '';
+    email.value = '';
+  }
 }

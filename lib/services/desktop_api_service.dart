@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'rest_auth_service.dart';
+
 /// بيانات التطبيق على ويندوز بتيجي من دوال السيرفر (onCall) مش من Firestore مباشرة،
 /// لأن حزم firebase_auth/cloud_firestore مالهاش تنفيذ على ويندوز.
 ///
@@ -56,6 +58,20 @@ class DesktopApiService {
   /// كورس واحد بدروسه — بيرفض لو مفيش شراء ساري.
   Future<Map<String, dynamic>> course(String idToken, String courseId) =>
       _call('desktopCourse', idToken, {'courseId': courseId});
+
+  /// توكن صالح من الجلسة المحفوظة (بيتجدّد لوحده لو انتهى).
+  Future<String> token() async {
+    final h = await RestAuthService().authHeaders();
+    return (h['Authorization'] ?? '').replaceFirst('Bearer ', '');
+  }
+
+  /// بيانات تابات سطح المكتب: courses / groups / istifhams (أو all).
+  Future<Map<String, dynamic>> feed({String section = 'all'}) async =>
+      _call('desktopFeed', await token(), {'section': section});
+
+  /// المفهمين — نفس دالة السيرفر اللي بيستخدمها الموبايل والويب.
+  Future<Map<String, dynamic>> publicProfiles({String role = 'mufhem'}) async =>
+      _call('getPublicProfiles', await token(), {'role': role});
 }
 
 class DesktopApiException implements Exception {

@@ -49,6 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final name = (profile['fullName'] ?? '').toString();
 
       // الحالة بتتعلّم قبل التنقل عشان الراوتر مايرجّعش لشاشة الدخول.
+      AuthState.setProfile(name: name, mail: email);
       AuthState.markSignedIn();
       if (!mounted) return;
       setState(() {
