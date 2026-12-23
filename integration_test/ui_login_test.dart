@@ -43,6 +43,13 @@ String _visibleTexts() {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // التطبيق بيغيّر ErrorWidget.builder (بطاقة الخطأ الحمراء). إطار الاختبار
+  // بيعتبر ده تسريب حالة ويفشل الاختبار بعد ما يخلص، فبنرجّعه زي ما كان.
+  final originalErrorWidgetBuilder = ErrorWidget.builder;
+  tearDown(() {
+    ErrorWidget.builder = originalErrorWidgetBuilder;
+  });
+
   testWidgets('دخول من واجهة شاشة الدخول على ويندوز', (tester) async {
     final email = Platform.environment['FAHEMT_TEST_EMAIL'] ?? '';
     final password = Platform.environment['FAHEMT_TEST_PASSWORD'] ?? '';
