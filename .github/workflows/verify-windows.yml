@@ -67,13 +67,15 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
           New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
-          $proc = Get-Process -Name fahemt -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+          $proc = Get-Process -Name fahemt -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $proc) {
-            $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like '*fahmani*' } | Select-Object -First 1
+            $proc = Get-Process | Where-Object { $_.MainWindowTitle -like '*fahmani*' } | Select-Object -First 1
           }
           if ($proc) {
-            Write-Host "foregrounding $($proc.ProcessName) hwnd=$($proc.MainWindowHandle) title='$($proc.MainWindowTitle)'"
-            try { (New-Object -ComObject WScript.Shell).AppActivate($proc.Id) | Out-Null } catch { Write-Host "activate failed: $($_.Exception.Message)" }
+            Write-Host "foregrounding $($proc.ProcessName) pid=$($proc.Id) hwnd=$($proc.MainWindowHandle) title='$($proc.MainWindowTitle)'"
+            try { $ok = (New-Object -ComObject WScript.Shell).AppActivate($proc.Id); Write-Host "AppActivate=$ok" } catch { Write-Host "activate failed: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 2
+            try { $ok2 = (New-Object -ComObject WScript.Shell).AppActivate('fahmani'); Write-Host "AppActivateByTitle=$ok2" } catch { Write-Host "activate2 failed: $($_.Exception.Message)" }
             Start-Sleep -Seconds 3
           } else {
             Write-Host 'no windowed app process found; capturing the desktop as is'
