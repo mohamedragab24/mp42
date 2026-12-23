@@ -24,6 +24,7 @@ import 'services/storage_janitor.dart';
 import 'services/verification_gate.dart';
 import 'services/admin_view_mode.dart';
 import 'services/rest_auth_service.dart';
+import 'services/auth_state.dart';
 import 'services/desktop_api_service.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -46,6 +47,8 @@ Future<void> main() async {
     await ConnectivityService.instance.init();
     // وضع رؤية حساب الإدارة (لو محفوظ من آخر مرة).
     await AdminViewModeService.instance.load();
+    // ويندوز: حالة الدخول من جلسة REST المحفوظة (FirebaseAuth مالوش تنفيذ هناك).
+    await AuthState.initWindows();
 
     // The UI must never wait for Firebase. Start the Firebase connection in
     // the background and let the app open immediately.

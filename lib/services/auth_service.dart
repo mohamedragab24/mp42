@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'rest_auth_service.dart';
+import 'auth_state.dart';
 
 class AuthService {
   // Lazy: constructing this service must be safe before Firebase Core is ready.
@@ -82,6 +83,7 @@ class AuthService {
   Future<void> signOut() async {
     if (Platform.isWindows) {
       await RestAuthService().signOut();
+      AuthState.markSignedOut();
       return;
     }
     await _auth.signOut();

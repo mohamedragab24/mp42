@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../services/auth_service.dart';
 import '../services/desktop_api_service.dart';
 import '../services/rest_auth_service.dart';
+import '../services/auth_state.dart';
 import '../services/firebase_bootstrap.dart';
 import '../services/active_istifham.dart';
 import '../services/firestore_service.dart';
@@ -47,15 +48,20 @@ class _LoginScreenState extends State<LoginScreen> {
       final profile = (data['profile'] as Map?) ?? const {};
       final name = (profile['fullName'] ?? '').toString();
 
+      // الحالة بتتعلّم قبل التنقل عشان الراوتر مايرجّعش لشاشة الدخول.
+      AuthState.markSignedIn();
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = name.isEmpty ? null : 'أهلًا $name';
+        _error = null;
       });
-
-      final next = await ActiveIstifham.routeAfterAuth();
-      if (!mounted) return;
-      context.go(next);
+      if (name.isNotEmpty) {
+        // إشعار خفيف بالاسم من غير ما نعلّق التنقل على Firestore (مفيش تنفيذ على ويندوز).
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('أهلًا $name'), duration: const Duration(seconds: 2)),
+        );
+      }
+      context.go('/home');
     } on RestAuthException catch (e) {
       if (!mounted) return;
       setState(() {

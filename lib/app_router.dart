@@ -36,6 +36,8 @@ import 'screens/group_manage.dart';
 import 'screens/course_quiz_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/offline_screen.dart';
+import 'dart:io' show Platform;
+import 'services/auth_state.dart';
 import 'screens/local_video_screen.dart';
 import 'screens/create_course_screen.dart';
 import 'screens/add_work_screen.dart';
@@ -57,7 +59,12 @@ GoRouter buildRouter() {
   return GoRouter(
     navigatorKey: appNavigatorKey,
     initialLocation: '/',
-    refreshListenable: Listenable.merge([firebaseBootstrap.ready, ConnectivityService.instance.offline]),
+    refreshListenable: Listenable.merge([
+      firebaseBootstrap.ready,
+      ConnectivityService.instance.offline,
+      // ويندوز: تغيّر حالة جلسة REST لازم يعيد التوجيه فورًا (دخول/خروج).
+      AuthState.windowsSignedIn,
+    ]),
     redirect: (context, state) {
       final firebaseReady = firebaseBootstrap.ready.value;
       User? currentUser;
@@ -70,7 +77,9 @@ GoRouter buildRouter() {
           currentUser = null;
         }
       }
-      final loggedIn = currentUser != null;
+      // ويندوز: المصدر هو جلسة REST (FirebaseAuth.currentUser دايمًا null هناك)،
+      // وإلا كان أي دخول ناجح بيرجع لشاشة الدخول تاني.
+      final loggedIn = Platform.isWindows ? AuthState.windowsSignedIn.value : currentUser != null;
       final loggingInRoutes = ['/login', '/signup', '/forgot-password', '/', '/verify-email'];
 
       // آخر حساب مسجّل: يحتاجه وضع الأوفلاين لعرض تحميلاته بدون Firebase.
@@ -89,7 +98,9 @@ GoRouter buildRouter() {
         if (!inLive) return '/offline';
       }
 
-      if (!firebaseReady) {
+      // على ويندوز Firebase مش بيجهز أبدًا (مفيش تنفيذ أصلي)، فمانستناهوش:
+      // لو استنينا، كل مسار محمي كان بيترمي على /login ونعمل حلقة /offline ⇄ /login.
+      if (!firebaseReady && !Platform.isWindows) {
         // Do not force protected screens while Firebase is still starting.
         // The splash hands off to login quickly instead of hanging forever.
         if (state.matchedLocation == '/') return null;

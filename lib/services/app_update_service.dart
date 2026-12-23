@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -195,7 +196,18 @@ class AppUpdateService {
       int codeOf(Map<String, dynamic> m) =>
           normalizeVersionCode(int.tryParse((m['versionCode'] ?? '0').toString().trim()) ?? 0);
       bool isActive(Map<String, dynamic> m) => m['active'] != false && m['active']?.toString() != 'false';
-      final newer = snap.docs.where((d) => isActive(d.data())).where((d) => codeOf(d.data()) > current).toList();
+      // قناة التحديث: مستند لكل منصة. أي مستند قديم من غير حقل platform
+      // كان أندرويد (كل اللي اتنشر قبل الفصل كان أندرويد)، فبيتحسب أندرويد بس.
+      final myPlatform = Platform.isWindows ? 'windows' : 'android';
+      String platformOf(Map<String, dynamic> m) {
+        final v = (m['platform'] ?? '').toString().trim().toLowerCase();
+        return v.isEmpty ? 'android' : v;
+      }
+      final newer = snap.docs
+          .where((d) => isActive(d.data()))
+          .where((d) => platformOf(d.data()) == myPlatform)
+          .where((d) => codeOf(d.data()) > current)
+          .toList();
       if (newer.isEmpty) return null;
       final top = newer.first.data();
       // حجم النسخة المناسبة لمعمارية هذا الجهاز (لو الأدمن رفع نسخة لكل معمارية)
