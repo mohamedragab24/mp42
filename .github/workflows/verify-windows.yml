@@ -123,18 +123,20 @@ jobs:
 
           # الإحداثيات من صورة الرانر 1024x768: خانة الإيميل ~ (500,262)،
           # خانة الباسورد ~ (500,326)، زرار «تسجيل الدخول» ~ (500,410).
-          function Paste-Into([int]$x, [int]$y, [string]$text) {
+          # الكتابة حرف حرف: Flutter على ويندوز بيستقبل WM_CHAR، واللصق من الحافظة
+          # مش بيوصل. الباسورد حروف وأرقام بس (من غير رموز) عشان SendKeys ماتفسرهاش.
+          function Type-Into([int]$x, [int]$y, [string]$text) {
             [Mouse]::Click($x, $y)
-            Start-Sleep -Milliseconds 500
-            Set-Clipboard -Value $text
-            [System.Windows.Forms.SendKeys]::SendWait('^a')
-            Start-Sleep -Milliseconds 200
-            [System.Windows.Forms.SendKeys]::SendWait('^v')
             Start-Sleep -Milliseconds 600
+            foreach ($ch in $text.ToCharArray()) {
+              [System.Windows.Forms.SendKeys]::SendWait($ch.ToString())
+              Start-Sleep -Milliseconds 35
+            }
+            Start-Sleep -Milliseconds 500
           }
 
-          Paste-Into 500 262 $env:TEST_EMAIL
-          Paste-Into 500 326 $env:TEST_PASSWORD
+          Type-Into 500 262 $env:TEST_EMAIL
+          Type-Into 500 326 $env:TEST_PASSWORD
           [Mouse]::Click(500, 410)
           Write-Host 'sign-in submitted'
           Start-Sleep -Seconds 18
