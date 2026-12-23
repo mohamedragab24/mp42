@@ -129,7 +129,7 @@ jobs:
 
             $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($session) { $sessionFound = $true; Write-Host "session file written: $($session.FullName) ($($session.Length) bytes)"; break }
-            Write-Host "attempt $attempt: no session file yet"
+            Write-Host "attempt ${attempt}: no session file yet"
           }
 
           $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
