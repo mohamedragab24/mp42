@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/device_lock_service.dart';
@@ -5,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
+import '../services/desktop_api_service.dart';
+import '../services/rest_auth_service.dart';
 import '../services/firebase_bootstrap.dart';
 import '../services/active_istifham.dart';
 import '../services/firestore_service.dart';
@@ -34,6 +38,45 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// دخول ويندوز: Identity Toolkit REST (بيشتغل من غير أي حزمة Firebase أصلية)،
+  /// وبعده بنتحقق إن السيرفر شايف الجلسة وبيجيب ملخص الحساب (desktopBootstrap).
+  Future<void> _signInWindows(String email, String password) async {
+    try {
+      final session = await RestAuthService().signIn(email, password);
+      final data = await DesktopApiService().bootstrap(session.idToken);
+      final profile = (data['profile'] as Map?) ?? const {};
+      final name = (profile['fullName'] ?? '').toString();
+
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = name.isEmpty ? null : 'أهلًا $name';
+      });
+
+      final next = await ActiveIstifham.routeAfterAuth();
+      if (!mounted) return;
+      context.go(next);
+    } on RestAuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.messageAr;
+      });
+    } on DesktopApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تسجيل الدخول: $e';
+      });
+    }
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
 
@@ -58,6 +101,13 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _error = null;
     });
+
+    // ويندوز: حزم firebase_auth/cloud_firestore مالهاش تنفيذ، فالدخول بيتم على
+    // Identity Toolkit REST وبعده بنجيب بيانات الحساب من دوال السيرفر.
+    if (Platform.isWindows) {
+      await _signInWindows(email, password);
+      return;
+    }
 
     try {
       final firebaseReady = await FirebaseBootstrap.instance.waitUntilReady(

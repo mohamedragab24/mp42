@@ -1,0 +1,66 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// بيانات التطبيق على ويندوز بتيجي من دوال السيرفر (onCall) مش من Firestore مباشرة،
+/// لأن حزم firebase_auth/cloud_firestore مالهاش تنفيذ على ويندوز.
+///
+/// نفس مسار الـcallables اللي بيستخدمه الويب: POST /api/fn/<name> مع
+/// Authorization: Bearer <idToken> وجسم {"data": {...}}.
+class DesktopApiService {
+  DesktopApiService({String? baseUrl, http.Client? client})
+      : _baseUrl = baseUrl ?? 'https://www.fahemt.online',
+        _client = client ?? http.Client();
+
+  final String _baseUrl;
+  final http.Client _client;
+
+  Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data]) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/api/fn/$name'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $idToken',
+          },
+          body: jsonEncode({'data': data ?? const <String, dynamic>{}}),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    Map<String, dynamic> body;
+    try {
+      body = jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw DesktopApiException('رد غير مفهوم من السيرفر (${res.statusCode})');
+    }
+
+    if (res.statusCode != 200) {
+      final err = body['error'];
+      final message = err is Map ? (err['message'] ?? '') : '';
+      throw DesktopApiException(
+        message.toString().isEmpty ? 'تعذّر تحميل بياناتك (${res.statusCode})' : message.toString(),
+      );
+    }
+    final result = body['result'];
+    if (result is Map<String, dynamic>) return result;
+    if (body.containsKey('result') && body['result'] is Map) {
+      return Map<String, dynamic>.from(body['result'] as Map);
+    }
+    return body;
+  }
+
+  /// ملخص الحساب + الكورسات المشتراة (بيتحقق من التوكن على السيرفر).
+  Future<Map<String, dynamic>> bootstrap(String idToken) =>
+      _call('desktopBootstrap', idToken);
+
+  /// كورس واحد بدروسه — بيرفض لو مفيش شراء ساري.
+  Future<Map<String, dynamic>> course(String idToken, String courseId) =>
+      _call('desktopCourse', idToken, {'courseId': courseId});
+}
+
+class DesktopApiException implements Exception {
+  DesktopApiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
