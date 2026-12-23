@@ -152,8 +152,31 @@ class _LoginScreenState extends State<LoginScreen> {
               'تسجيل الدخول بالبريد الإلكتروني غير مفعّل في Firebase';
           break;
 
+        case 'channel-error':
+        case 'network-error':
+          message = 'تعذّر الاتصال بخدمة تسجيل الدخول. اتأكد من الإنترنت وجرّب تاني.';
+          break;
+
+        case 'internal-error':
+        case 'unknown':
+        case 'unknown-error':
+          message = 'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.';
+          break;
+
+        case 'configuration-not-found':
+        case 'invalid-api-key':
+        case 'api-not-available':
+        case 'app-not-authorized':
+          message = 'إعداد تسجيل الدخول غير مكتمل على النسخة دي. حدّث التطبيق أو كلّم الدعم.';
+          break;
+
+        case 'user-null':
+          message = 'تم الدخول بس مقدرناش نقرأ بيانات حسابك. جرّب تاني.';
+          break;
+
         default:
-          message = 'تعذر تسجيل الدخول. رمز الخطأ: ${e.code}';
+          // أي كود مش معروف: رسالة عربية عامة للمستخدم، والكود الحقيقي يروح للسجل.
+          message = 'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.';
       }
 
       // الأخطاء التقنية (إعداد Firebase/الشبكة) تظهر فورًا بسببها والمطلوب لحلها
