@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'api_functions.dart';
+import 'firebase_bootstrap.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -55,6 +56,11 @@ class AppUpdateService {
   }
 
   Future<AppUpdateInfo?> check() async {
+    // فحص Firestore محتاج Firebase جاهز. التطبيق بيهيّئ Firebase في الخلفية عشان مايتأخرش
+    // الفتح، فلو الفحص سبق التهيئة كان بيفشل بـ[core/no-app] ويسجّل خطأ مش حقيقي.
+    if (!FirebaseBootstrap.instance.ready.value) {
+      await FirebaseBootstrap.instance.waitUntilReady(timeout: const Duration(seconds: 10));
+    }
     // الفحصان بالتوازي وكل واحد له مهلة: لو Firestore علّق أو فشل لا يمنع فحص GitHub.
     final results = await Future.wait<AppUpdateInfo?>([
       _checkFirestore().timeout(const Duration(seconds: 8), onTimeout: () => null),
