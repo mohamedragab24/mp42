@@ -2,7 +2,7 @@
 
 ## كيف يعمل
 
-- كل `push` على `main` يشغل Workflow واحد فقط: `Build and Release Fahmani APK`.
+- كل `push` على `main` يشغل Workflow واحد فقط: `Build and Release Fahemt APK`.
 - كل تشغيل ناجح يحصل على `versionCode` يساوي رقم تشغيل GitHub Actions.
 - يتم إنشاء GitHub Release بالصيغة `build-<run_number>`.
 - يتم رفع `app-release.apk` داخل الـRelease.
