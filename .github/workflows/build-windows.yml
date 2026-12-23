@@ -43,6 +43,14 @@ jobs:
           Copy-Item assets/icons/app_icon.ico windows/runner/resources/app_icon.ico -Force
           Get-Item windows/runner/resources/app_icon.ico | Select-Object Length
 
+      # اسم الـexe كان بيطلع fahmani.exe من اسم مشروع Flutter، والمثبّت بيعمل
+      # الاختصارات على fahemt.exe — يعني اختصارات مكسورة. بنوحّد الاسم هنا.
+      - name: Name the executable fahemt.exe
+        shell: pwsh
+        run: |
+          (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "[^"]*"\)', 'set(BINARY_NAME "fahemt")' | Set-Content windows/CMakeLists.txt
+          Select-String -Path windows/CMakeLists.txt -Pattern 'BINARY_NAME'
+
       # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
       # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
       - name: Wire Fahemt native sources into the runner build

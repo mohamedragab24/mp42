@@ -47,10 +47,49 @@ jobs:
           Write-Host "launching $exe"
           New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
           $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput C:\applog\stdout.txt -RedirectStandardError C:\applog\stderr.txt
-          Start-Sleep -Seconds 45
-          $alive = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-          if ($alive) { Write-Host "PROCESS_ALIVE_AFTER_45S pid=$($p.Id)" } else { Write-Host "PROCESS_EXITED code=$($p.ExitCode)" }
-          Get-Process | Where-Object { $_.ProcessName -like '*fahemt*' } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table
+          Start-Sleep -Seconds 30
+          $proc = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($proc) {
+            Write-Host "PROCESS_ALIVE pid=$($p.Id) title='$($proc.MainWindowTitle)' hwnd=$($proc.MainWindowHandle)"
+          } else {
+            Write-Host "PROCESS_EXITED code=$($p.ExitCode)"
+          }
+          Start-Sleep -Seconds 15
+          $proc2 = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($proc2) { Write-Host "STILL_ALIVE_AFTER_45S title='$($proc2.MainWindowTitle)' hwnd=$($proc2.MainWindowHandle)" } else { Write-Host 'DIED_BEFORE_45S' }
+          Get-Process | Select-Object Id,ProcessName,MainWindowTitle | Where-Object { $_.MainWindowTitle } | Format-Table -AutoSize
+
+      - name: Capture the app window
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            public struct RECT { public int Left, Top, Right, Bottom; }
+          }
+"@
+          $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*\Fahemt\*' } | Select-Object -First 1
+          if (-not $proc) { Write-Host 'no app window found'; exit 0 }
+          Write-Host "window: $($proc.MainWindowTitle) hwnd=$($proc.MainWindowHandle)"
+          [W]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
+          [W]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 2
+          $r = New-Object W+RECT
+          [W]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
+          $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+          Write-Host "rect $($r.Left),$($r.Top) ${w}x${h}"
+          if ($w -le 0 -or $h -le 0) { Write-Host 'empty window rect'; exit 0 }
+          $bmp = New-Object System.Drawing.Bitmap $w, $h
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+          $bmp.Save('C:\applog\app-window.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host 'window screenshot saved'
 
       - name: Screenshot the desktop
         shell: pwsh
