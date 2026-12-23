@@ -1,0 +1,346 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+/// خطأ مصادقة موحّد: كود ثابت + رسالة عربية جاهزة للمستخدم.
+///
+/// كل نداء في طبقة المصادقة بيرمي [RestAuthException]، ومفيش أي مسار
+/// بيرجّع نص الخطأ الخام من Google للمستخدم.
+class RestAuthException implements Exception {
+  const RestAuthException(this.code, this.messageAr, {this.detail});
+
+  /// كود ثابت نستخدمه في التطبيق (مش كود Google الخام).
+  final String code;
+
+  /// رسالة عربية مفهومة تظهر للمستخدم كما هي.
+  final String messageAr;
+
+  /// التفاصيل التقنية — للسجل فقط، مش للعرض.
+  final String? detail;
+
+  @override
+  String toString() => 'RestAuthException($code): $messageAr';
+}
+
+/// جلسة دخول محفوظة على الجهاز.
+class RestAuthSession {
+  const RestAuthSession({
+    required this.uid,
+    required this.email,
+    required this.idToken,
+    required this.refreshToken,
+    required this.expiresAtMs,
+    this.displayName,
+    this.phone,
+  });
+
+  final String uid;
+  final String email;
+  final String idToken;
+  final String refreshToken;
+  final int expiresAtMs;
+  final String? displayName;
+  final String? phone;
+
+  bool get isExpired => DateTime.now().millisecondsSinceEpoch >= expiresAtMs - 60000;
+
+  RestAuthSession copyWith({String? idToken, String? refreshToken, int? expiresAtMs}) =>
+      RestAuthSession(
+        uid: uid,
+        email: email,
+        idToken: idToken ?? this.idToken,
+        refreshToken: refreshToken ?? this.refreshToken,
+        expiresAtMs: expiresAtMs ?? this.expiresAtMs,
+        displayName: displayName,
+        phone: phone,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'email': email,
+        'idToken': idToken,
+        'refreshToken': refreshToken,
+        'expiresAtMs': expiresAtMs,
+        'displayName': displayName,
+        'phone': phone,
+      };
+
+  static RestAuthSession? fromJson(Map<String, dynamic>? m) {
+    if (m == null) return null;
+    final id = (m['idToken'] ?? '').toString();
+    final rt = (m['refreshToken'] ?? '').toString();
+    if (id.isEmpty || rt.isEmpty) return null;
+    return RestAuthSession(
+      uid: (m['uid'] ?? '').toString(),
+      email: (m['email'] ?? '').toString(),
+      idToken: id,
+      refreshToken: rt,
+      expiresAtMs: int.tryParse('${m['expiresAtMs'] ?? 0}') ?? 0,
+      displayName: m['displayName']?.toString(),
+      phone: m['phone']?.toString(),
+    );
+  }
+}
+
+/// تسجيل الدخول على ويندوز عبر Identity Toolkit REST.
+///
+/// السبب: حزمة `firebase_auth` الرسمية مالهاش تنفيذ لويندوز، فأي نداء
+/// لـ signInWithEmailAndPassword بيرجع PlatformException بكود channel-error
+/// قبل أي تحقق فعلي. هنا بنستخدم نفس الـAPI اللي بيستخدمه الويب.
+class RestAuthService {
+  RestAuthService({String? apiKey})
+      : _apiKey = apiKey ?? _defaultWebApiKey;
+
+  /// مفتاح الويب الخاص بمشروع Firebase (نفس المفتاح المستخدم في firebase_options).
+  static const String _defaultWebApiKey = 'AIzaSyBJiLEz_fqnoeYgcWZXwgO-SXwI-n_HPJM';
+
+  static const String _storageKey = 'fahemt_rest_session_v1';
+
+  final String _apiKey;
+  final FlutterSecureStorage _store = const FlutterSecureStorage(
+    wOptions: WindowsOptions(useBackwardCompatibility: false),
+  );
+
+  RestAuthSession? _session;
+  RestAuthSession? get session => _session;
+  bool get isSignedIn => _session != null;
+
+  static const String _signInUrl =
+      'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword';
+  static const String _refreshUrl = 'https://securetoken.googleapis.com/v1/token';
+
+  /// تسجيل دخول بالبريد وكلمة المرور. بيرمي [RestAuthException] برسالة عربية.
+  Future<RestAuthSession> signIn(String email, String password) async {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty) {
+      throw const RestAuthException('empty-email', 'اكتب البريد الإلكتروني');
+    }
+    if (password.isEmpty) {
+      throw const RestAuthException('empty-password', 'اكتب كلمة المرور');
+    }
+
+    http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('$_signInUrl?key=$_apiKey'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': trimmedEmail,
+              'password': password,
+              'returnSecureToken': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw RestAuthException(
+        'network',
+        'اتأكد من الاتصال بالإنترنت وجرّب تاني.',
+        detail: '$e',
+      );
+    }
+
+    final body = _decode(res.body);
+    if (res.statusCode != 200) {
+      throw _mapError(body);
+    }
+
+    final idToken = (body['idToken'] ?? '').toString();
+    final refreshToken = (body['refreshToken'] ?? '').toString();
+    final localId = (body['localId'] ?? '').toString();
+    if (idToken.isEmpty || refreshToken.isEmpty || localId.isEmpty) {
+      throw RestAuthException(
+        'bad-response',
+        'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.',
+        detail: 'missing token fields: ${body.keys.join(",")}',
+      );
+    }
+
+    final expiresIn = int.tryParse('${body['expiresIn'] ?? 3600}') ?? 3600;
+    final session = RestAuthSession(
+      uid: localId,
+      email: (body['email'] ?? trimmedEmail).toString(),
+      displayName: body['displayName']?.toString(),
+      idToken: idToken,
+      refreshToken: refreshToken,
+      expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+    );
+    await _persist(session);
+    return session;
+  }
+
+  /// يرجّع جلسة صالحة (ويجدّدها لو قربت تنتهي)، أو null لو مفيش جلسة محفوظة.
+  Future<RestAuthSession?> restore() async {
+    final saved = RestAuthSession.fromJson(await _readStored());
+    if (saved == null) return null;
+    _session = saved;
+    if (saved.isExpired) {
+      try {
+        return await refresh();
+      } on RestAuthException catch (e) {
+        // التوكن مرفوض/منتهي تمامًا: نمسح الجلسة ونرجّع المستخدم لشاشة الدخول
+        if (e.code == 'session-expired' || e.code == 'token-revoked') {
+          await signOut();
+          return null;
+        }
+        rethrow;
+      }
+    }
+    return saved;
+  }
+
+  /// تجديد الـidToken بالـrefreshToken.
+  Future<RestAuthSession> refresh() async {
+    final current = _session ?? RestAuthSession.fromJson(await _readStored());
+    if (current == null) {
+      throw const RestAuthException('no-session', 'لازم تسجل الدخول الأول.');
+    }
+
+    http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('$_refreshUrl?key=$_apiKey'),
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {
+              'grant_type': 'refresh_token',
+              'refresh_token': current.refreshToken,
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw RestAuthException('network', 'اتأكد من الاتصال بالإنترنت وجرّب تاني.', detail: '$e');
+    }
+
+    final body = _decode(res.body);
+    if (res.statusCode != 200) {
+      final err = (body['error'] ?? '').toString().toUpperCase();
+      if (err == 'TOKEN_EXPIRED' || err == 'INVALID_REFRESH_TOKEN' || err == 'USER_NOT_FOUND') {
+        throw RestAuthException('session-expired', 'انتهت الجلسة. سجّل الدخول تاني.', detail: err);
+      }
+      if (err == 'USER_DISABLED') {
+        throw const RestAuthException('user-disabled', 'الحساب موقوف. كلّم الدعم.');
+      }
+      throw RestAuthException(
+        'refresh-failed',
+        'تعذّر تجديد الجلسة. سجّل الدخول تاني.',
+        detail: '${res.statusCode} $err',
+      );
+    }
+
+    final idToken = (body['id_token'] ?? '').toString();
+    final refreshToken = (body['refresh_token'] ?? current.refreshToken).toString();
+    final expiresIn = int.tryParse('${body['expires_in'] ?? 3600}') ?? 3600;
+    if (idToken.isEmpty) {
+      throw const RestAuthException('refresh-failed', 'تعذّر تجديد الجلسة. سجّل الدخول تاني.');
+    }
+
+    final next = current.copyWith(
+      idToken: idToken,
+      refreshToken: refreshToken,
+      expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+    );
+    await _persist(next);
+    return next;
+  }
+
+  /// تسجيل خروج: يمسح الجلسة من الذاكرة ومن مخزن الجهاز الآمن.
+  Future<void> signOut() async {
+    _session = null;
+    try {
+      await _store.delete(key: _storageKey);
+    } catch (e) {
+      debugPrint('RestAuthService.signOut: $e');
+    }
+  }
+
+  /// هيدرز جاهزة لأي نداء بيانات: التوكن دايمًا صالح (بيتجدّد تلقائيًا).
+  Future<Map<String, String>> authHeaders() async {
+    var s = _session ?? await restore();
+    if (s == null) {
+      throw const RestAuthException('no-session', 'لازم تسجل الدخول الأول.');
+    }
+    if (s.isExpired) s = await refresh();
+    return {
+      'Authorization': 'Bearer ${s.idToken}',
+      'Content-Type': 'application/json',
+    };
+  }
+
+  Future<void> _persist(RestAuthSession s) async {
+    _session = s;
+    try {
+      await _store.write(key: _storageKey, value: jsonEncode(s.toJson()));
+    } catch (e) {
+      debugPrint('RestAuthService._persist: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readStored() async {
+    try {
+      final raw = await _store.read(key: _storageKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (e) {
+      debugPrint('RestAuthService._readStored: $e');
+      return null;
+    }
+  }
+
+  Map<String, dynamic> _decode(String raw) {
+    if (raw.isEmpty) return <String, dynamic>{};
+    try {
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  /// تحويل أكواد Identity Toolkit لأكواد ثابتة + رسالة عربية.
+  RestAuthException _mapError(Map<String, dynamic> body) {
+    final err = body['error'];
+    final rawCode = err is Map ? (err['message'] ?? '').toString().toUpperCase() : '';
+    final detail = err is Map ? jsonEncode(err) : '$err';
+
+    switch (rawCode) {
+      case 'EMAIL_NOT_FOUND':
+      case 'INVALID_PASSWORD':
+      case 'INVALID_LOGIN_CREDENTIALS':
+      case 'INVALID_EMAIL':
+      case 'MISSING_PASSWORD':
+        return RestAuthException(
+          'invalid-credentials',
+          'البريد أو كلمة المرور غلط. اتأكد من البيانات وجرّب تاني.',
+          detail: detail,
+        );
+      case 'TOO_MANY_ATTEMPTS_TRY_LATER':
+        return RestAuthException(
+          'too-many-attempts',
+          'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.',
+          detail: detail,
+        );
+      case 'USER_DISABLED':
+        return RestAuthException('user-disabled', 'الحساب موقوف. كلّم الدعم.', detail: detail);
+      case 'OPERATION_NOT_ALLOWED':
+      case 'API_KEY_INVALID':
+      case 'PROJECT_NOT_FOUND':
+        return RestAuthException(
+          'config',
+          'إعداد تسجيل الدخول غير مكتمل على النسخة دي. حدّث التطبيق أو كلّم الدعم.',
+          detail: detail,
+        );
+      case 'NETWORK_REQUEST_FAILED':
+        return RestAuthException('network', 'اتأكد من الاتصال بالإنترنت وجرّب تاني.', detail: detail);
+      default:
+        return RestAuthException(
+          'unknown',
+          'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.',
+          detail: rawCode.isEmpty ? detail : '$rawCode :: $detail',
+        );
+    }
+  }
+}
