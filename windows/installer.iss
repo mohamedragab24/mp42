@@ -10,9 +10,12 @@
 #endif
 #define AppPublisher "Fahemt"
 #define AppExeName "fahemt.exe"
+#define AppIcon "..\assets\icons\app_icon.ico"
 
 [Setup]
 AppId={{8B1C7E42-FAHMT-4C1D-9A0E-2B6F5D7C1A33}
+SetupIconFile={#AppIcon}
+UninstallDisplayIcon={app}\{#AppExeName}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}

@@ -35,6 +35,14 @@ jobs:
       - name: Generate Windows platform folder
         run: flutter create --platforms=windows .
 
+      # أيقونة التطبيق: flutter create بيولّد أيقونة Flutter الافتراضية، فبنحط أيقونتنا
+      # (16/24/32/48/64/128/256) قبل البناء. نفس الملف بيستخدمه المثبّت كأيقونة Setup.
+      - name: Use the Fahemt app icon for the Windows runner
+        shell: pwsh
+        run: |
+          Copy-Item assets/icons/app_icon.ico windows/runner/resources/app_icon.ico -Force
+          Get-Item windows/runner/resources/app_icon.ico | Select-Object Length
+
       # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
       # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
       - name: Wire Fahemt native sources into the runner build
