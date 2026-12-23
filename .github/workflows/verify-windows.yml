@@ -75,12 +75,23 @@ jobs:
             '}'
           ) -join "`n"
           Add-Type -TypeDefinition $cs
-          $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*\Fahemt\*' } | Select-Object -First 1
-          if (-not $proc) { Write-Host 'no app window found'; exit 0 }
-          Write-Host "window: $($proc.MainWindowTitle) hwnd=$($proc.MainWindowHandle)"
+          # بنختار أي عملية ليها نافذة ومسارها جوه مجلد التطبيق، ولو المسار مش متاح
+          # (بيحصل مع بعض العمليات) بنقبل أي نافذة اسمها مش نافذة الكونسول.
+          $candidates = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }
+          $proc = $null
+          foreach ($c in $candidates) {
+            $path = ''
+            try { $path = $c.MainModule.FileName } catch { $path = '' }
+            if ($path -like '*\Fahemt\*') { $proc = $c; break }
+          }
+          if (-not $proc) {
+            $proc = $candidates | Where-Object { $_.ProcessName -notin @('pwsh','powershell','WindowsTerminal','conhost','explorer') } | Select-Object -First 1
+          }
+          if (-not $proc) { Write-Host 'no windowed process found'; exit 0 }
+          Write-Host "window: $($proc.ProcessName) title='$($proc.MainWindowTitle)' hwnd=$($proc.MainWindowHandle)"
           [W]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
           [W]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
-          Start-Sleep -Seconds 2
+          Start-Sleep -Seconds 3
           $r = New-Object W+RECT
           [W]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
           $w = $r.Right - $r.Left
@@ -92,6 +103,12 @@ jobs:
           $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
           $bmp.Save('C:\applog\app-window.png', [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'window screenshot saved'
+          # نسخة من الشاشة كلها كمان، لو النافذة كانت مغطّاة
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $full = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $fg = [System.Drawing.Graphics]::FromImage($full)
+          $fg.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
+          $full.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
 
       - name: Collect logs and dumps
         shell: pwsh
