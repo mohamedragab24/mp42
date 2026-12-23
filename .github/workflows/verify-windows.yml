@@ -95,42 +95,49 @@ jobs:
           }
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
+          Add-Type @"
+            using System;
+            using System.Runtime.InteropServices;
+            public class Mouse {
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+              public const uint LEFTDOWN = 0x02, LEFTUP = 0x04;
+              public static void Click(int x, int y) {
+                SetCursorPos(x, y);
+                System.Threading.Thread.Sleep(250);
+                mouse_event(LEFTDOWN, 0, 0, 0, 0);
+                mouse_event(LEFTUP, 0, 0, 0, 0);
+              }
+            }
+          "@
+
           Get-Process fahemt -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
           $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
                    Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
           $p = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 12
+          Start-Sleep -Seconds 15
           try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
           Start-Sleep -Seconds 2
+          Write-Host "window title: $((Get-Process -Id $p.Id).MainWindowTitle)"
 
-          function Type-Into([string]$text) {
+          # الإحداثيات من صورة الرانر 1024x768: خانة الإيميل ~ (500,262)،
+          # خانة الباسورد ~ (500,326)، زرار «تسجيل الدخول» ~ (500,410).
+          function Paste-Into([int]$x, [int]$y, [string]$text) {
+            [Mouse]::Click($x, $y)
+            Start-Sleep -Milliseconds 500
             Set-Clipboard -Value $text
             [System.Windows.Forms.SendKeys]::SendWait('^a')
+            Start-Sleep -Milliseconds 200
             [System.Windows.Forms.SendKeys]::SendWait('^v')
-            Start-Sleep -Milliseconds 400
+            Start-Sleep -Milliseconds 600
           }
 
-          $sessionFound = $false
-          foreach ($attempt in 1..2) {
-            if ($attempt -eq 2) {
-              # محاولة تانية: لو التركيز مكانش على خانة الإيميل، بنبدأ بـTAB زيادة
-              [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
-              Start-Sleep -Milliseconds 500
-            }
-            Type-Into $env:TEST_EMAIL
-            [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
-            Start-Sleep -Milliseconds 400
-            Type-Into $env:TEST_PASSWORD
-            Start-Sleep -Milliseconds 400
-            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-            Write-Host "sign-in attempt $attempt submitted"
-            Start-Sleep -Seconds 15
-
-            $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($session) { $sessionFound = $true; Write-Host "session file written: $($session.FullName) ($($session.Length) bytes)"; break }
-            Write-Host "attempt ${attempt}: no session file yet"
-          }
+          Paste-Into 500 262 $env:TEST_EMAIL
+          Paste-Into 500 326 $env:TEST_PASSWORD
+          [Mouse]::Click(500, 410)
+          Write-Host 'sign-in submitted'
+          Start-Sleep -Seconds 18
 
           $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
           $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
@@ -139,11 +146,15 @@ jobs:
           $bmp.Save('C:\applog\screen-after-login.png', [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'screen-after-login.png saved'
 
-          if (-not $sessionFound) {
+          $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($session) {
+            Write-Host "LOGIN OK: session file written: $($session.FullName) ($($session.Length) bytes)"
+          } else {
+            Write-Host '--- app stdout (last 30 lines) ---'
+            Get-Content C:\applog\stdout.txt -Tail 30 -ErrorAction SilentlyContinue
             Write-Error 'LOGIN FAILED: the app did not write a session file after submitting the test account'
             exit 1
           }
-          Write-Host 'LOGIN OK: session persisted'
 
       - name: Check whether the app is still running (late)
         shell: pwsh
