@@ -1,9 +1,11 @@
+import 'dart:io' show Platform;
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'api_functions.dart';
+import 'firebase_bootstrap.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -55,6 +57,11 @@ class AppUpdateService {
   }
 
   Future<AppUpdateInfo?> check() async {
+    // فحص Firestore محتاج Firebase جاهز. التطبيق بيهيّئ Firebase في الخلفية عشان مايتأخرش
+    // الفتح، فلو الفحص سبق التهيئة كان بيفشل بـ[core/no-app] ويسجّل خطأ مش حقيقي.
+    if (!FirebaseBootstrap.instance.ready.value) {
+      await FirebaseBootstrap.instance.waitUntilReady(timeout: const Duration(seconds: 10));
+    }
     // الفحصان بالتوازي وكل واحد له مهلة: لو Firestore علّق أو فشل لا يمنع فحص GitHub.
     final results = await Future.wait<AppUpdateInfo?>([
       _checkFirestore().timeout(const Duration(seconds: 8), onTimeout: () => null),
@@ -74,9 +81,8 @@ class AppUpdateService {
   /// الترقيم الحالي في الـ CI: versionCode = 3000 + رقم التشغيل (3067 مثلًا).
   /// الأرقام الأقدم كانت بإزاحة split (1000/2000/3000 + رقم البناء) فنحوّلها لرقم البناء.
   static int normalizeVersionCode(int code) {
-    // Flutter بيضيف إزاحة المعمارية على رقم الإصدار في بناء --split-per-abi
-    // (v7a +1000، arm64 +2000، x86 +3000)، فنرجّع أي رقم ≥1000 لرقم الـ build.
-    if (code >= 1000) return code % 1000;
+    if (code >= 3000) return code;
+    if (code >= 1000 && code ~/ 1000 <= 4) return code % 1000;
     return code;
   }
 
@@ -100,6 +106,10 @@ class AppUpdateService {
 
   /// فحص نسخ GitHub: أعلى build-N فيه ملف APK. رقم الإصدار = 3000 + N (نفس قاعدة الـ CI).
   Future<AppUpdateInfo?> _checkGithub() async {
+    // ويندوز مالوش ملفات APK على GitHub، وقناة تحديثه هي مستند appUpdates
+    // (platform: windows) اللي فيه رابط المثبّت. من غير الحاجز ده كان فحص GitHub
+    // بيرجّع نسخة أندرويد قديمة كأنها تحديث لويندوز.
+    if (Platform.isWindows) return null;
     try {
       final info = await PackageInfo.fromPlatform();
       final current = normalizeVersionCode(int.tryParse(info.buildNumber) ?? 0);
@@ -152,7 +162,7 @@ class AppUpdateService {
       }
       if (bestAsset == null || bestRel == null) return null;
 
-      final code = bestN;
+      final code = 3000 + bestN;
       if (code <= current) return null;
       final url = (bestAsset['browser_download_url'] ?? '').toString();
       if (url.isEmpty) return null;
@@ -190,7 +200,18 @@ class AppUpdateService {
       int codeOf(Map<String, dynamic> m) =>
           normalizeVersionCode(int.tryParse((m['versionCode'] ?? '0').toString().trim()) ?? 0);
       bool isActive(Map<String, dynamic> m) => m['active'] != false && m['active']?.toString() != 'false';
-      final newer = snap.docs.where((d) => isActive(d.data())).where((d) => codeOf(d.data()) > current).toList();
+      // قناة التحديث: مستند لكل منصة. أي مستند قديم من غير حقل platform
+      // كان أندرويد (كل اللي اتنشر قبل الفصل كان أندرويد)، فبيتحسب أندرويد بس.
+      final myPlatform = Platform.isWindows ? 'windows' : 'android';
+      String platformOf(Map<String, dynamic> m) {
+        final v = (m['platform'] ?? '').toString().trim().toLowerCase();
+        return v.isEmpty ? 'android' : v;
+      }
+      final newer = snap.docs
+          .where((d) => isActive(d.data()))
+          .where((d) => platformOf(d.data()) == myPlatform)
+          .where((d) => codeOf(d.data()) > current)
+          .toList();
       if (newer.isEmpty) return null;
       final top = newer.first.data();
       // حجم النسخة المناسبة لمعمارية هذا الجهاز (لو الأدمن رفع نسخة لكل معمارية)
@@ -202,24 +223,7 @@ class AppUpdateService {
           if (a is Map && a['size'] is num) { size = (a['size'] as num).toInt(); break; }
         }
       }
-      // رابط التنزيل من المستند نفسه، مش من دالة Firebase (اللي مش منشورة)،
-      // ومعاه احتياطي: رابط ملف المعمارية جوه apks.
-      var direct = (top['directUrl'] ?? top['apkUrl'] ?? '').toString().trim();
-      if (direct.isEmpty && apks is Map) {
-        for (final abi in [...await _abis(), 'universal']) {
-          final a = apks[abi];
-          if (a is Map) {
-            final u = (a['url'] ?? '').toString().trim();
-            if (u.isNotEmpty) { direct = u; break; }
-          }
-        }
-      }
-      // بوابة الحد الأدنى: أي نسخة أقدم من minVersionCode تتفرض عليها الترقية، من غير
-      // ما نفرضها على النسخ الحديثة (mandatory على مستند واحد بيفرض على كل اللي تحته).
-      final minCode = normalizeVersionCode(
-          int.tryParse((top['minVersionCode'] ?? '0').toString().trim()) ?? 0);
-      final belowMin = minCode > 0 && current < minCode;
-      final anyMandatory = belowMin || newer.any((d) => d.data()['mandatory'] == true);
+      final anyMandatory = newer.any((d) => d.data()['mandatory'] == true);
       return AppUpdateInfo(
         id: newer.first.id,
         versionName: (top['versionName'] ?? '').toString(),
@@ -229,7 +233,8 @@ class AppUpdateService {
         mandatory: anyMandatory,
         apkSize: size,
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
-        directUrl: direct,
+        // رابط المثبّت المباشر (ويندوز) — الحقل ده هو اللي بيفتحه التطبيق على ويندوز.
+        directUrl: (top['downloadUrl'] ?? top['url'] ?? '').toString().trim(),
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه
