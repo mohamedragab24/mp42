@@ -4,6 +4,12 @@ name: Build Fahemt iOS (unsigned IPA)
 # مفيش أي توقيع هنا: flutter build ios --no-codesign، والتوقيع بيحصل على جهاز المستخدم.
 on:
   workflow_dispatch:
+  # الـworkflow ده مش على الفرع الافتراضي، فزر Run workflow مش هيظهر له؛
+  # أي تعديل في الملف نفسه بيشغّله مباشرة من الفرع.
+  push:
+    branches: [feat/file2]
+    paths:
+      - '.github/workflows/build-ios.yml'
 
 jobs:
   ios:
