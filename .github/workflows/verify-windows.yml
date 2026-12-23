@@ -63,52 +63,26 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: |
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $cs = @(
-            'using System;',
-            'using System.Runtime.InteropServices;',
-            'public class W {',
-            '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);',
-            '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);',
-            '  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);',
-            '  public struct RECT { public int Left, Top, Right, Bottom; }',
-            '}'
-          ) -join "`n"
-          Add-Type -TypeDefinition $cs
-          # بنختار أي عملية ليها نافذة ومسارها جوه مجلد التطبيق، ولو المسار مش متاح
-          # (بيحصل مع بعض العمليات) بنقبل أي نافذة اسمها مش نافذة الكونسول.
-          $candidates = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }
-          $proc = $null
-          foreach ($c in $candidates) {
-            $path = ''
-            try { $path = $c.MainModule.FileName } catch { $path = '' }
-            if ($path -like '*\Fahemt\*') { $proc = $c; break }
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -notin @('pwsh','powershell','WindowsTerminal','conhost','explorer','GitHub') } | Select-Object -First 1
+          if ($proc) {
+            Write-Host "foregrounding $($proc.ProcessName) hwnd=$($proc.MainWindowHandle) title='$($proc.MainWindowTitle)'"
+            try { (New-Object -ComObject WScript.Shell).AppActivate($proc.Id) | Out-Null } catch { Write-Host "activate failed: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 3
+          } else {
+            Write-Host 'no windowed app process found; capturing the desktop as is'
           }
-          if (-not $proc) {
-            $proc = $candidates | Where-Object { $_.ProcessName -notin @('pwsh','powershell','WindowsTerminal','conhost','explorer') } | Select-Object -First 1
-          }
-          if (-not $proc) { Write-Host 'no windowed process found'; exit 0 }
-          Write-Host "window: $($proc.ProcessName) title='$($proc.MainWindowTitle)' hwnd=$($proc.MainWindowHandle)"
-          [W]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
-          [W]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
-          Start-Sleep -Seconds 3
-          $r = New-Object W+RECT
-          [W]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
-          $w = $r.Right - $r.Left
-          $h = $r.Bottom - $r.Top
-          Write-Host "rect $($r.Left),$($r.Top) ${w}x${h}"
-          if ($w -le 0 -or $h -le 0) { Write-Host 'empty window rect'; exit 0 }
-          $bmp = New-Object System.Drawing.Bitmap $w, $h
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
-          $bmp.Save('C:\applog\app-window.png', [System.Drawing.Imaging.ImageFormat]::Png)
-          Write-Host 'window screenshot saved'
-          # نسخة من الشاشة كلها كمان، لو النافذة كانت مغطّاة
           $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $full = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
-          $fg = [System.Drawing.Graphics]::FromImage($full)
-          $fg.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
-          $full.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host "screen $($vs.Width)x$($vs.Height)"
+          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
+          $bmp.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host 'screen-full.png saved'
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object ProcessName,Id,MainWindowTitle | Format-Table -AutoSize
 
       - name: Collect logs and dumps
         shell: pwsh
