@@ -31,6 +31,30 @@ jobs:
       - name: Enable Windows desktop
         run: flutter config --enable-windows-desktop
 
+      # flutter_secure_storage_windows بيستخدم ATL (atlstr.h)، ومكوّن VC++ ATL مش
+      # متسطّب افتراضيًا على رانر windows-latest. من غيره البناء بيفشل بـ
+      # "Cannot open include file: 'atlstr.h'". بنسطّبه قبل البناء.
+      - name: Install ATL for VC++ (flutter_secure_storage_windows)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio not found on the runner" }
+          $atl = Join-Path $vsPath "VC\Tools\MSVC"
+          $hasAtl = Get-ChildItem -Path $atl -Recurse -Filter atlstr.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($hasAtl) {
+            Write-Host "ATL already present: $($hasAtl.FullName)"
+            exit 0
+          }
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+          Write-Host "Installing Microsoft.VisualStudio.Component.VC.ATL into $vsPath"
+          $args = @('modify', '--installPath', "`"$vsPath`"", '--add', 'Microsoft.VisualStudio.Component.VC.ATL', '--quiet', '--norestart', '--nocache')
+          $p = Start-Process -FilePath $installer -ArgumentList $args -Wait -PassThru
+          Write-Host "vs_installer exit code: $($p.ExitCode)"
+          $hasAtl = Get-ChildItem -Path $atl -Recurse -Filter atlstr.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $hasAtl) { throw "ATL install failed (atlstr.h still missing)" }
+          Write-Host "ATL installed: $($hasAtl.FullName)"
+
       # §2: الريبو أصلاً أندرويد بس، فمجلد windows/ بيتولّد هنا على أول بناء.
       - name: Generate Windows platform folder
         run: flutter create --platforms=windows .
