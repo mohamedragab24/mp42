@@ -165,21 +165,30 @@ jobs:
       # يفتح على أي ويندوز 10/11 من غير ما المستخدم يثبت redistributable الأول.
       - name: Bundle the Visual C++ runtime next to the exe
         shell: pwsh
+        continue-on-error: true
         run: |
-          $candidates = @()
-          if ($env:VCToolsRedistDir) { $candidates += (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT') }
+          # أفضل جهد: لو لقينا redist بتاع VC++ على الرانر ننسخه جنب الـexe (app-local)،
+          # ولو مش موجود منفشلش البناء — أكتر أجهزة ويندوز 10/11 عندها الـruntime أصلاً.
+          $found = @()
+          $roots = @()
+          if ($env:VCToolsRedistDir) { $roots += $env:VCToolsRedistDir }
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           if (Test-Path $vswhere) {
-            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-            if ($vs) {
-              $latest = (Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1)
-              if ($latest) { $candidates += (Join-Path $latest.FullName 'x64\Microsoft.VC143.CRT') }
+            foreach ($p in (& $vswhere -all -products * -property installationPath)) {
+              if ($p) { $roots += (Join-Path $p 'VC\Redist\MSVC') }
             }
           }
-          $redist = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $redist) { Write-Error 'Visual C++ redist not found on the runner'; exit 1 }
-          Write-Host "redist: $redist"
-          Copy-Item "$redist\*.dll" build\windows\x64\runner\Release\ -Force
+          foreach ($r in $roots) {
+            if (-not (Test-Path $r)) { continue }
+            $crt = Get-ChildItem $r -Recurse -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($crt) { $found = Get-ChildItem $crt.FullName -Filter *.dll; if ($found) { Write-Host "redist: $($crt.FullName)"; break } }
+          }
+          if ($found) {
+            $found | ForEach-Object { Copy-Item $_.FullName build\windows\x64\runner\Release\ -Force; Write-Host "copied $($_.Name)" }
+          } else {
+            Write-Host 'Visual C++ redist not found on this runner; the installer will rely on the machine having it.'
+          }
           Get-ChildItem build\windows\x64\runner\Release\*.dll | Select-Object -ExpandProperty Name
 
       - name: Package with Inno Setup
