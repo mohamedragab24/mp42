@@ -19,11 +19,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # بنجيب الـartifact من آخر بيلد ويندوز ناجح تلقائيًا (مش run-id ثابت)،
+      # عشان التحقق دايمًا يشتغل على أحدث نسخة من غير تعديل يدوي.
+      - name: Find the latest successful Windows build
+        id: latestbuild
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $runs = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' } `
+            -Uri "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build-windows.yml/runs?status=success&per_page=1"
+          $id = $runs.workflow_runs[0].id
+          if (-not $id) { Write-Error 'no successful Windows build found'; exit 1 }
+          Write-Host "using build run $id ($($runs.workflow_runs[0].head_sha))"
+          "run_id=$id" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Download the installer artifact from the build run
         uses: actions/download-artifact@v4
         with:
           name: FahemtSetup-windows
-          run-id: 51390472066
+          run-id: ${{ steps.latestbuild.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: installer
 
