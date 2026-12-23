@@ -140,15 +140,25 @@ jobs:
       - name: Refresh plugin resolution
         run: flutter pub get
 
-      - name: Build Windows release
+      # المفتاح العام للتحديث: السر لو موجود، وإلا الملف اللي في المستودع.
+      # من غيره التطبيق بيرفض كل تحديث («مفتاح التحديث مش متظبط في نسخة البناء»).
+      - name: Resolve the update public key
         shell: pwsh
         run: |
           $pubkey = "${{ secrets.UPDATE_PUBKEY_B64 }}"
           if ([string]::IsNullOrWhiteSpace($pubkey)) {
-            flutter build windows --release
+            $pubkey = (Get-Content assets/update_pubkey.b64 -Raw).Trim()
+            Write-Host "public key source: repository file"
           } else {
-            flutter build windows --release --dart-define=UPDATE_PUBKEY="$pubkey"
+            Write-Host "public key source: repository secret"
           }
+          if ([string]::IsNullOrWhiteSpace($pubkey)) { Write-Error 'no update public key'; exit 1 }
+          "UPDATE_PUBKEY=$pubkey" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          flutter build windows --release --dart-define=UPDATE_PUBKEY="$env:UPDATE_PUBKEY"
 
       # تطبيق Flutter على ويندوز محتاج Visual C++ runtime (msvcp140/vcruntime140)،
       # ومخرجات flutter build مش بتنسخه. بنحطه جنب الـexe (app-local) عشان التطبيق
