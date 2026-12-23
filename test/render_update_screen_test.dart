@@ -56,7 +56,7 @@ const _update = AppUpdateInfo(
   versionName: '1.1.68',
   versionCode: 3068,
   title: 'تحديث جديد',
-  description: 'Fahmani 1.1.68 — نسخة التثبيت المباشر',
+  description: 'Fahemt 1.1.68 — نسخة التثبيت المباشر',
   mandatory: false,
   apkSize: 230241457,
   directUrl: 'https://github.com/minostore/mp42/releases/download/build-68/app-universal-release.apk',

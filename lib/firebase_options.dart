@@ -1,4 +1,4 @@
-// Firebase configuration for the Fahmani/Masar app.
+// Firebase configuration for the Fahemt app.
 // These values match the project's google-services.json and
 // GoogleService-Info.plist. Keeping them explicit avoids relying solely on
 // platform auto-configuration during startup.
