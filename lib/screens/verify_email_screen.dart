@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../services/active_istifham.dart';
 import '../theme/app_theme.dart';
+import '../services/auth_service.dart';
 
 class VerifyEmailScreen extends StatefulWidget {
   const VerifyEmailScreen({super.key});
@@ -84,7 +85,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                   ),
                 ),
                 TextButton(onPressed: _loading ? null : _sendAgain, child: const Text('إعادة إرسال رسالة التحقق')),
-                TextButton(onPressed: _loading ? null : () => FirebaseAuth.instance.signOut().then((_) { if (mounted) context.go('/login'); }), child: const Text('تسجيل الخروج')),
+                TextButton(onPressed: _loading ? null : () => AuthService().signOut().then((_) { if (mounted) context.go('/login'); }), child: const Text('تسجيل الخروج')),
               ],
             ),
           ),

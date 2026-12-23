@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/device_lock_service.dart';
+import '../services/auth_service.dart';
 
 /// الحساب مرتبط بجهاز آخر: المستخدم يرسل طلبًا رسميًا (مع السبب) فتراجعه الإدارة،
 /// وبعد الموافقة يضغط «تحقق الآن» فيدخل بجهازه الجديد.
@@ -58,7 +59,7 @@ class _DeviceLockedScreenState extends State<DeviceLockedScreen> {
   }
 
   Future<void> _signOut() async {
-    await FirebaseAuth.instance.signOut();
+    await AuthService().signOut();
     if (mounted) context.go('/login');
   }
 

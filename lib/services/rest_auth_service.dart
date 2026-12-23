@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'dart:io' show File, Platform;
 
 import 'package:path_provider/path_provider.dart';
+
+import 'dpapi.dart';
 import 'package:http/http.dart' as http;
 
 /// خطأ مصادقة موحّد: كود ثابت + رسالة عربية جاهزة للمستخدم.
@@ -253,14 +256,17 @@ class RestAuthService {
     return next;
   }
 
-  /// تسجيل خروج: يمسح الجلسة من الذاكرة ومن مخزن الجهاز الآمن.
-  Future<void> signOut() async {
+  /// تسجيل خروج: يمسح الجلسة من الذاكرة ومن الجهاز، وبيرجّع true لو الملف
+  /// اتأكد إنه مش موجود بعد الحذف (الواجهة بتعتمد على القيمة دي).
+  Future<bool> signOut() async {
     _session = null;
     try {
       final f = await _sessionFile();
       if (await f.exists()) await f.delete();
+      return !(await f.exists());
     } catch (e) {
       debugPrint('RestAuthService.signOut: $e');
+      return false;
     }
   }
 
@@ -277,11 +283,28 @@ class RestAuthService {
     };
   }
 
+  /// غلاف الملف المشفّر: {"v":2,"enc":"dpapi","data":"<base64>"}.
+  /// أي ملف قديم (v غير موجود) بيتقرا مرة واحدة كنص صريح وبيتشفّر فورًا.
+  static const int _envelopeVersion = 2;
+
   Future<void> _persist(RestAuthSession s) async {
     _session = s;
     try {
       final f = await _sessionFile();
-      await f.writeAsString(jsonEncode(s.toJson()), flush: true);
+      final plain = utf8.encode(jsonEncode(s.toJson()));
+      if (!Dpapi.isAvailable) {
+        // أندرويد/iOS مش بيستخدموا التخزين ده أصلًا (فيهم firebase_auth)،
+        // وDPAPI مالوش وجود بره ويندوز — بنكتب نص صريح بحدود المنصة دي بس.
+        await f.writeAsString(utf8.decode(plain), flush: true);
+        return;
+      }
+      final cipher = Dpapi.protect(Uint8List.fromList(plain));
+      final envelope = jsonEncode({
+        'v': _envelopeVersion,
+        'enc': 'dpapi',
+        'data': base64Encode(cipher),
+      });
+      await f.writeAsString(envelope, flush: true);
     } catch (e) {
       debugPrint('RestAuthService._persist: $e');
     }
@@ -293,7 +316,31 @@ class RestAuthService {
       final raw = (await f.exists()) ? await f.readAsString() : null;
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      if (decoded is! Map<String, dynamic>) return null;
+
+      // ملف مشفّر (الشكل الجديد)
+      if (decoded['enc'] == 'dpapi' && decoded['data'] is String) {
+        if (!Dpapi.isAvailable) return null;
+        final plain = Dpapi.unprotect(base64Decode(decoded['data'] as String));
+        if (plain == null) {
+          // مش بتاع نفس المستخدم/الجهاز — بنمسحه ونسيب المستخدم يسجل دخول تاني.
+          try { await f.delete(); } catch (_) {}
+          return null;
+        }
+        final inner = jsonDecode(utf8.decode(plain));
+        return inner is Map<String, dynamic> ? inner : null;
+      }
+
+      // ملف قديم غير مشفّر: بنقراه مرة واحدة وبعدين بنشفّره ونمسح النص الصريح.
+      if (Dpapi.isAvailable) {
+        try {
+          final legacy = RestAuthSession.fromJson(decoded);
+          if (legacy != null) await _persist(legacy);
+        } catch (e) {
+          debugPrint('RestAuthService._readStored: upgrade failed $e');
+        }
+      }
+      return decoded;
     } catch (e) {
       debugPrint('RestAuthService._readStored: $e');
       return null;

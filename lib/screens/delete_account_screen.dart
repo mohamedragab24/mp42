@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/api_functions.dart';
 import '../services/otp_result.dart';
 import '../theme/app_theme.dart';
+import '../services/auth_service.dart';
 
 /// حذف الحساب من داخل التطبيق (شرط آبل وجوجل بلاي).
 /// نفس مسار الويب: طلب مؤكد بكلمة السر + كود تحقق، والحساب بيتقفل فورًا
@@ -254,7 +255,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       const SizedBox(height: 10),
       OutlinedButton.icon(
         onPressed: () async {
-          await FirebaseAuth.instance.signOut();
+          await AuthService().signOut();
           if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
         },
         icon: const Icon(Icons.logout),

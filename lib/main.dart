@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:io' show Platform, exit;
+import 'dart:convert';
+import 'dart:io' show File, Platform, exit;
 import 'package:flutter/material.dart';
 import 'package:phone_input/phone_input_package.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -24,6 +25,7 @@ import 'services/verification_gate.dart';
 import 'services/admin_view_mode.dart';
 import 'services/rest_auth_service.dart';
 import 'services/desktop_api_service.dart';
+import 'package:path_provider/path_provider.dart';
 
 
 Future<void> main() async {
@@ -85,6 +87,34 @@ Future<bool> _runLoginSelfTestIfRequested() async {
     final data = await DesktopApiService().bootstrap(session.idToken);
     final courses = (data['courses'] as List?)?.length ?? 0;
     out('SELFTEST_LOGIN_OK uid=${session.uid} courses=$courses');
+
+    // فحص تشفير ملف الجلسة (بدون أي أسرار): الشكل الجديد لازم يكون dpapi.
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}${Platform.pathSeparator}fahemt_session.json');
+      final raw = await f.readAsString();
+      final env = jsonDecode(raw);
+      final enc = env is Map ? (env['enc'] ?? 'none') : 'none';
+      final ver = env is Map ? (env['v'] ?? 0) : 0;
+      final hasPlain = raw.contains('refreshToken');
+      out('SELFTEST_SESSION_FILE enc=$enc v=$ver plaintext=$hasPlain bytes=${raw.length}');
+    } catch (e) {
+      out('SELFTEST_SESSION_FILE read-failed=$e');
+    }
+
+    // خروج + تأكيد إن الملف اتمسح (طلب محمد: زرار الخروج على ويندوز).
+    if (Platform.environment['FAHEMT_SELF_TEST_LOGOUT'] == '1') {
+      final gone = await RestAuthService().signOut();
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}${Platform.pathSeparator}fahemt_session.json');
+      final stillThere = await f.exists();
+      if (gone && !stillThere) {
+        out('SELFTEST_LOGOUT_OK file=deleted');
+      } else {
+        out('SELFTEST_LOGOUT_FAIL file_exists=$stillThere signOut=$gone');
+        exit(1);
+      }
+    }
     exit(0);
   } on RestAuthException catch (e) {
     out('SELFTEST_LOGIN_FAIL code=${e.code} message=${e.messageAr}');

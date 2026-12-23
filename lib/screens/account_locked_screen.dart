@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_functions.dart';
 import '../theme/app_theme.dart';
+import '../services/auth_service.dart';
 
 /// شاشة الحساب المقفول بسبب طلب حذف قائم.
 /// السيرفر بيرفض كل الدوال التانية لحد ما الطلب يتلغي أو يتنفذ،
@@ -111,7 +112,7 @@ class _AccountLockedScreenState extends State<AccountLockedScreen> {
   }
 
   Future<void> _signOut() async {
-    await FirebaseAuth.instance.signOut();
+    await AuthService().signOut();
     if (mounted) context.go('/login');
   }
 

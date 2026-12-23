@@ -119,6 +119,7 @@ jobs:
           if (-not $exe) { Write-Error 'no application exe found after install'; exit 1 }
 
           $env:FAHEMT_SELF_TEST_LOGIN = '1'
+          $env:FAHEMT_SELF_TEST_LOGOUT = '1'
           $env:FAHEMT_TEST_EMAIL = $env:TEST_EMAIL
           $env:FAHEMT_TEST_PASSWORD = $env:TEST_PASSWORD
           $outFile = 'C:\applog\selftest.txt'
@@ -141,9 +142,28 @@ jobs:
             Write-Error "LOGIN FAILED: $result"
             exit 1
           }
-          $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($session) { Write-Host "session persisted: $($session.FullName) ($($session.Length) bytes)" }
-          Write-Host 'LOGIN OK'
+          $encLine = $lines | Where-Object { $_ -match 'SELFTEST_SESSION_FILE' } | Select-Object -Last 1
+          Write-Host "session file check: $encLine"
+          if ($encLine -match 'plaintext=True') {
+            Write-Error 'SECURITY: session file contains plaintext tokens'
+            exit 1
+          }
+          if ($encLine -notmatch 'enc=dpapi') {
+            Write-Error "SECURITY: session file is not DPAPI-encrypted ($encLine)"
+            exit 1
+          }
+          $logoutLine = $lines | Where-Object { $_ -match 'SELFTEST_LOGOUT_' } | Select-Object -Last 1
+          Write-Host "logout check: $logoutLine"
+          if ($logoutLine -notmatch 'SELFTEST_LOGOUT_OK') {
+            Write-Error "LOGOUT FAILED: $logoutLine"
+            exit 1
+          }
+          $leftover = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($leftover) {
+            Write-Error "LOGOUT FAILED: session file still on disk at $($leftover.FullName)"
+            exit 1
+          }
+          Write-Host 'LOGIN OK + LOGOUT OK + SESSION ENCRYPTED'
 
       - name: Check whether the app is still running (late)
         shell: pwsh
