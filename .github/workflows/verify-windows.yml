@@ -83,7 +83,11 @@ jobs:
       # GitHub Secrets (WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD) — مفيش أي قيمة
       # في الكود ولا في اللوج، والكتابة بتحصل عبر الحافظة عشان الرموز ماتتفسرش.
       # معيار النجاح: التطبيق يكتب ملف الجلسة fahemt_session.json في بيانات المستخدم.
-      - name: Sign in with the test account
+      # تحقق كامل من مسار الدخول (طلب محمد ٢٣ ديسمبر): التطبيق نفسه بيشغّل
+      # RestAuthService.signIn ثم desktopBootstrap في وضع تشخيص (FAHEMT_SELF_TEST_LOGIN=1)
+      # وبيطبع سطر نتيجة واحد. الإيميل والباسورد من GitHub Secrets ومابيتطبعوش.
+      # البناء بيفشل لو السطر مش SELFTEST_LOGIN_OK.
+      - name: Sign in with the test account (app self-test)
         shell: pwsh
         env:
           TEST_EMAIL: ${{ secrets.WINDOWS_TEST_EMAIL }}
@@ -93,94 +97,38 @@ jobs:
             Write-Error 'secrets WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD are missing'
             exit 1
           }
-          Add-Type -AssemblyName System.Windows.Forms
-          Add-Type -AssemblyName System.Drawing
-          Add-Type @"
-            using System;
-            using System.Runtime.InteropServices;
-            public class Mouse {
-              [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
-              [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
-              public const uint LEFTDOWN = 0x02, LEFTUP = 0x04;
-              public static void Click(int x, int y) {
-                SetCursorPos(x, y);
-                System.Threading.Thread.Sleep(250);
-                mouse_event(LEFTDOWN, 0, 0, 0, 0);
-                mouse_event(LEFTUP, 0, 0, 0, 0);
-              }
-            }
-            public class Keys {
-              [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT {
-                public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
-              }
-              [StructLayout(LayoutKind.Explicit)] public struct INPUT {
-                [FieldOffset(0)] public uint type;
-                [FieldOffset(8)] public KEYBDINPUT ki;
-              }
-              [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
-              const uint KEYEVENTF_UNICODE = 0x0004, KEYEVENTF_KEYUP = 0x0002;
-              // SendInput بحدثات Unicode بيوصل لأي نافذة (حتى لو SendKeys فشل في جلسة غير تفاعلية)
-              public static void TypeText(string text) {
-                foreach (char c in text) {
-                  INPUT[] down = new INPUT[1];
-                  down[0].type = 1;
-                  down[0].ki.wScan = c;
-                  down[0].ki.dwFlags = KEYEVENTF_UNICODE;
-                  SendInput(1, down, Marshal.SizeOf(typeof(INPUT)));
-                  INPUT[] up = new INPUT[1];
-                  up[0].type = 1;
-                  up[0].ki.wScan = c;
-                  up[0].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
-                  SendInput(1, up, Marshal.SizeOf(typeof(INPUT)));
-                  System.Threading.Thread.Sleep(25);
-                }
-              }
-            }
-          "@
-
           Get-Process fahemt -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
           $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
                    Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
-          $p = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 15
-          try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
+          if (-not $exe) { Write-Error 'no application exe found after install'; exit 1 }
+
+          $env:FAHEMT_SELF_TEST_LOGIN = '1'
+          $env:FAHEMT_TEST_EMAIL = $env:TEST_EMAIL
+          $env:FAHEMT_TEST_PASSWORD = $env:TEST_PASSWORD
+          $outFile = 'C:\applog\selftest.txt'
+          $errFile = 'C:\applog\selftest-err.txt'
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+          $p | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
-          Write-Host "window title: $((Get-Process -Id $p.Id).MainWindowTitle)"
 
-          # الإحداثيات من صورة الرانر 1024x768: خانة الإيميل ~ (500,262)،
-          # خانة الباسورد ~ (500,326)، زرار «تسجيل الدخول» ~ (500,410).
-          # الكتابة حرف حرف: Flutter على ويندوز بيستقبل WM_CHAR، واللصق من الحافظة
-          # مش بيوصل. الباسورد حروف وأرقام بس (من غير رموز) عشان SendKeys ماتفسرهاش.
-          function Type-Into([int]$x, [int]$y, [string]$text) {
-            [Mouse]::Click($x, $y)
-            Start-Sleep -Milliseconds 600
-            [Keys]::TypeText($text)
-            Start-Sleep -Milliseconds 500
-          }
-
-          Type-Into 500 262 $env:TEST_EMAIL
-          Type-Into 500 326 $env:TEST_PASSWORD
-          [Mouse]::Click(500, 410)
-          Write-Host 'sign-in submitted'
-          Start-Sleep -Seconds 18
-
-          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
-          $bmp.Save('C:\applog\screen-after-login.png', [System.Drawing.Imaging.ImageFormat]::Png)
-          Write-Host 'screen-after-login.png saved'
-
-          $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($session) {
-            Write-Host "LOGIN OK: session file written: $($session.FullName) ($($session.Length) bytes)"
-          } else {
-            Write-Host '--- app stdout (last 30 lines) ---'
-            Get-Content C:\applog\stdout.txt -Tail 30 -ErrorAction SilentlyContinue
-            Write-Error 'LOGIN FAILED: the app did not write a session file after submitting the test account'
+          $lines = Get-Content $outFile -ErrorAction SilentlyContinue
+          $result = $lines | Where-Object { $_ -match 'SELFTEST_LOGIN_(OK|FAIL)' } | Select-Object -Last 1
+          Write-Host "self-test result: $result"
+          if (-not $result) {
+            Write-Host '--- stdout ---'; $lines | Select-Object -Last 20
+            Write-Host '--- stderr ---'; Get-Content $errFile -ErrorAction SilentlyContinue | Select-Object -Last 20
+            Write-Error 'LOGIN FAILED: the app did not print a self-test result'
             exit 1
           }
+          if ($result -notmatch 'SELFTEST_LOGIN_OK') {
+            Write-Error "LOGIN FAILED: $result"
+            exit 1
+          }
+          $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($session) { Write-Host "session persisted: $($session.FullName) ($($session.Length) bytes)" }
+          Write-Host 'LOGIN OK'
 
       - name: Check whether the app is still running (late)
         shell: pwsh

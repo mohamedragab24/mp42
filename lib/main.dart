@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform, exit;
 import 'package:flutter/material.dart';
 import 'package:phone_input/phone_input_package.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -21,9 +22,17 @@ import 'services/error_center.dart';
 import 'services/storage_janitor.dart';
 import 'services/verification_gate.dart';
 import 'services/admin_view_mode.dart';
+import 'services/rest_auth_service.dart';
+import 'services/desktop_api_service.dart';
 
 
 Future<void> main() async {
+  // وضع التشخيص الآلي لتسجيل الدخول على ويندوز (طلب محمد ٢٣ ديسمبر):
+  // يتفعّل بـ--self-test-login أو FAHEMT_SELF_TEST_LOGIN=1، بياخد الإيميل والباسورد
+  // من متغيرات البيئة، وبيشغّل نفس مسار الدخول الحقيقي (RestAuthService ثم
+  // desktopBootstrap) ويطبع سطر نتيجة واحد. الباسورد مابيتطبعش أبدًا.
+  if (await _runLoginSelfTestIfRequested()) return;
+
   // كل خطأ غير ملتقط (Flutter / async / zone) يظهر فورًا في بطاقة حمراء بسببه والمطلوب لحله.
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +52,52 @@ Future<void> main() async {
   }, (error, stack) {
     ErrorCenter.instance.report(error, stack: stack, where: 'خطأ غير متوقع');
   });
+}
+
+
+/// تشخيص تسجيل الدخول لسطح المكتب: بيرجّع true لو اشتغل (والتطبيق يقفل بعدها).
+///
+/// السطر اللي بيطلع في stdout واحد من اتنين، والـCI بيعتمد عليه:
+///   SELFTEST_LOGIN_OK uid=<uid> courses=<n>
+///   SELFTEST_LOGIN_FAIL code=<code> message=<نص عربي مختصر>
+/// مفيش أي باسورد ولا توكن في المخرجات.
+Future<bool> _runLoginSelfTestIfRequested() async {
+  // بيتفعّل بمتغير بيئة (الـCI بيحطه) أو بوسيط سطر أوامر --self-test-login.
+  final envFlag = Platform.environment['FAHEMT_SELF_TEST_LOGIN'] == '1';
+  final hasArg = Platform.executableArguments.any((a) => a.contains('self-test-login'));
+  if (!envFlag && !hasArg) return false;
+  // path_provider (تخزين الجلسة) محتاج الـbinding مهيّأ قبل أي قناة منصة.
+  WidgetsFlutterBinding.ensureInitialized();
+
+  void out(String line) {
+    // ignore: avoid_print
+    print(line);
+  }
+
+  try {
+    final email = Platform.environment['FAHEMT_TEST_EMAIL'] ?? '';
+    final password = Platform.environment['FAHEMT_TEST_PASSWORD'] ?? '';
+    if (email.isEmpty || password.isEmpty) {
+      out('SELFTEST_LOGIN_FAIL code=missing-env message=FAHEMT_TEST_EMAIL/PASSWORD غير موجودين');
+      exit(1);
+    }
+    final session = await RestAuthService().signIn(email, password);
+    final data = await DesktopApiService().bootstrap(session.idToken);
+    final courses = (data['courses'] as List?)?.length ?? 0;
+    out('SELFTEST_LOGIN_OK uid=${session.uid} courses=$courses');
+    exit(0);
+  } on RestAuthException catch (e) {
+    out('SELFTEST_LOGIN_FAIL code=${e.code} message=${e.messageAr}');
+    exit(1);
+  } on DesktopApiException catch (e) {
+    out('SELFTEST_LOGIN_FAIL code=bootstrap-failed message=${e.message}');
+    exit(1);
+  } catch (e) {
+    out('SELFTEST_LOGIN_FAIL code=unexpected message=$e');
+    exit(1);
+  }
+  // ignore: dead_code
+  return true;
 }
 
 class MasarApp extends StatefulWidget {
