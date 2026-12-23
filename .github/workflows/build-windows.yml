@@ -142,6 +142,28 @@ jobs:
             flutter build windows --release --dart-define=UPDATE_PUBKEY="$pubkey"
           }
 
+      # تطبيق Flutter على ويندوز محتاج Visual C++ runtime (msvcp140/vcruntime140)،
+      # ومخرجات flutter build مش بتنسخه. بنحطه جنب الـexe (app-local) عشان التطبيق
+      # يفتح على أي ويندوز 10/11 من غير ما المستخدم يثبت redistributable الأول.
+      - name: Bundle the Visual C++ runtime next to the exe
+        shell: pwsh
+        run: |
+          $candidates = @()
+          if ($env:VCToolsRedistDir) { $candidates += (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT') }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vs) {
+              $latest = (Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Sort-Object Name -Descending | Select-Object -First 1)
+              if ($latest) { $candidates += (Join-Path $latest.FullName 'x64\Microsoft.VC143.CRT') }
+            }
+          }
+          $redist = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $redist) { Write-Error 'Visual C++ redist not found on the runner'; exit 1 }
+          Write-Host "redist: $redist"
+          Copy-Item "$redist\*.dll" build\windows\x64\runner\Release\ -Force
+          Get-ChildItem build\windows\x64\runner\Release\*.dll | Select-Object -ExpandProperty Name
+
       - name: Package with Inno Setup
         shell: pwsh
         run: |

@@ -1,0 +1,103 @@
+name: Verify Windows app starts (Firebase init)
+
+# تحقق آلي من غير جهاز محمد: بنسطّب المثبّت صامت على رانر ويندوز، بنشغّل التطبيق،
+# وبنجمع كل أثر ممكن (stdout/stderr، ملفات التطبيق، Event Log، WER، وسكرين شوت).
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/windows-desktop]
+    paths:
+      - '.github/workflows/verify-windows.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the installer artifact from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: FahemtSetup-windows
+          run-id: 51335034175
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: installer
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          Get-ChildItem installer
+          $exe = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
+          Write-Host "installing $exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=C:\install.log' -Wait -PassThru
+          Write-Host "installer exit: $($p.ExitCode)"
+          Get-ChildItem "${env:ProgramFiles}\Fahemt" | Select-Object Name,Length | Format-Table
+
+      - name: Run the app for 45 seconds
+        shell: pwsh
+        run: |
+          $exe = "${env:ProgramFiles}\Fahemt\fahemt.exe"
+          if (-not (Test-Path $exe)) { Write-Error "fahemt.exe not found after install"; exit 1 }
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput C:\applog\stdout.txt -RedirectStandardError C:\applog\stderr.txt
+          Start-Sleep -Seconds 45
+          $alive = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($alive) { Write-Host "PROCESS_ALIVE_AFTER_45S pid=$($p.Id)" } else { Write-Host "PROCESS_EXITED code=$($p.ExitCode)" }
+          Get-Process | Where-Object { $_.ProcessName -like '*fahemt*' } | Select-Object Id,ProcessName,MainWindowTitle | Format-Table
+
+      - name: Screenshot the desktop
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $bmp.Save('C:\applog\screen.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host "screenshot saved"
+
+      - name: Collect logs and dumps
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          foreach ($d in @("$env:LOCALAPPDATA\Fahemt", "$env:APPDATA\Fahemt")) {
+            if (Test-Path $d) { Copy-Item $d C:\applog\ -Recurse -Force; Write-Host "copied $d" } else { Write-Host "missing $d" }
+          }
+          Get-WinEvent -LogName Application -MaxEvents 40 |
+            Where-Object { $_.Message -match 'fahemt' } |
+            ForEach-Object { "EVENT $($_.TimeCreated) $($_.LevelDisplayName) $($_.Message)" } |
+            Out-File C:\applog\events.txt -Encoding utf8
+          if (Test-Path 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive') {
+            Get-ChildItem 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive' -Recurse -File |
+              Where-Object { $_.Name -match 'fahemt|Report.wer' } |
+              ForEach-Object { $_.FullName; Get-Content $_.FullName -ErrorAction SilentlyContinue } |
+              Out-File C:\applog\wer.txt -Encoding utf8
+          }
+          Get-ChildItem C:\applog -Recurse | Select-Object FullName,Length | Format-Table
+
+      - name: Look for Firebase symptoms
+        shell: pwsh
+        run: |
+          $patterns = 'Unsupported operation','Firebase is not configured','MissingPluginException','no-app','channel-error','firebase'
+          foreach ($f in Get-ChildItem C:\applog -Recurse -File -Include *.txt,*.json,*.log) {
+            Write-Host "== $($f.FullName)"
+            Get-Content $f.FullName -TotalCount 40 -ErrorAction SilentlyContinue
+            Select-String -Path $f.FullName -Pattern $patterns -SimpleMatch -ErrorAction SilentlyContinue |
+              ForEach-Object { "MATCH: $($_.Line)" }
+          }
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-verify-evidence
+          path: |
+            C:\applog\**
+            C:\install.log
+          if-no-files-found: warn
