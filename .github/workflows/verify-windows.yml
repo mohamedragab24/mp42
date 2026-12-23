@@ -23,7 +23,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: FahemtSetup-windows
-          run-id: 51335034175
+          run-id: 51344943947
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: installer
 
