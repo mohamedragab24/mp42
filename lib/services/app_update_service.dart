@@ -81,8 +81,10 @@ class AppUpdateService {
   /// الترقيم الحالي في الـ CI: versionCode = 3000 + رقم التشغيل (3067 مثلًا).
   /// الأرقام الأقدم كانت بإزاحة split (1000/2000/3000 + رقم البناء) فنحوّلها لرقم البناء.
   static int normalizeVersionCode(int code) {
-    if (code >= 3000) return code;
-    if (code >= 1000 && code ~/ 1000 <= 4) return code % 1000;
+    // بناء الأندرويد بيتضاف له إزاحة المعمارية (v7a +1000، arm64 +2000) فنسخة
+    // الجهاز بتبقى 4123/5123، وبناء ويندوز رقمه صريح (3123). في الحالتين رقم
+    // البناء هو آخر ٣ أرقام، وبيه يتقارن مستند التحديث مع نسخة الجهاز.
+    if (code >= 1000) return code % 1000;
     return code;
   }
 
@@ -162,7 +164,7 @@ class AppUpdateService {
       }
       if (bestAsset == null || bestRel == null) return null;
 
-      final code = 3000 + bestN;
+      final code = bestN;
       if (code <= current) return null;
       final url = (bestAsset['browser_download_url'] ?? '').toString();
       if (url.isEmpty) return null;
