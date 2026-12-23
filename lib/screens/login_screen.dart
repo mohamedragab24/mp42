@@ -296,6 +296,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 26),
 
               TextField(
+                key: const Key('login_email'),
                 controller: _emailCtrl,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
@@ -311,6 +312,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 14),
 
               TextField(
+                key: const Key('login_password'),
                 controller: _passCtrl,
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.done,
@@ -389,6 +391,7 @@ class _LoginScreenState extends State<LoginScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
+                  key: const Key('login_submit'),
                   onPressed: _loading ? null : _submit,
                   child: _loading
                       ? const SizedBox(

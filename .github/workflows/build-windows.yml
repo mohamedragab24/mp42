@@ -178,6 +178,35 @@ jobs:
         run: |
           flutter build windows --release --dart-define=UPDATE_PUBKEY="$env:UPDATE_PUBKEY"
 
+      # اختبار الدخول من الواجهة نفسها (طلب محمد ٢٤ ديسمبر): بيفتح التطبيق الحقيقي،
+      # بيكتب بيانات حساب الاختبار في حقول شاشة الدخول، وبيدوس زرار «تسجيل الدخول»
+      # نفسه، ويتأكد إن الشاشة سابت شاشة الدخول (مفيش redirect loop) وبيكتب صورة PNG.
+      # continue-on-error: الاختبار مايمنعش نشر البناء، لكن من غيره مش بنعرف النتيجة —
+      # السطر UI_LOGIN_OK في اللوج + الصورة هما الإثبات.
+      - name: UI login test (real login screen)
+        shell: pwsh
+        continue-on-error: true
+        env:
+          FAHEMT_TEST_EMAIL: ${{ secrets.WINDOWS_TEST_EMAIL }}
+          FAHEMT_TEST_PASSWORD: ${{ secrets.WINDOWS_TEST_PASSWORD }}
+        run: |
+          flutter test integration_test/ui_login_test.dart -d windows --reporter expanded --dart-define=UPDATE_PUBKEY="$env:UPDATE_PUBKEY" 2>&1 | Tee-Object -FilePath ui-login-test.log
+          if (Select-String -Path ui-login-test.log -Pattern 'UI_LOGIN_OK' -Quiet) {
+            Write-Host 'UI_LOGIN_OK confirmed'
+          } else {
+            Write-Host '::warning::UI_LOGIN_OK not found in the UI login test log'
+          }
+
+      - name: Upload UI login proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-login-proof
+          path: |
+            ui-login-*.png
+            ui-login-test.log
+          if-no-files-found: warn
+
       # تطبيق Flutter على ويندوز محتاج Visual C++ runtime (msvcp140/vcruntime140)،
       # ومخرجات flutter build مش بتنسخه. بنحطه جنب الـexe (app-local) عشان التطبيق
       # يفتح على أي ويندوز 10/11 من غير ما المستخدم يثبت redistributable الأول.
