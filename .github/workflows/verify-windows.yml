@@ -78,6 +78,73 @@ jobs:
           $bmp.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'screen-full.png saved'
 
+      # تحقق كامل من تسجيل الدخول (طلب محمد ٢٣ ديسمبر): بيكتب إيميل وباسورد حساب
+      # الاختبار في شاشة الدخول، يدوس دخول، ويصوّر النتيجة. الإيميل والباسورد من
+      # GitHub Secrets (WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD) — مفيش أي قيمة
+      # في الكود ولا في اللوج، والكتابة بتحصل عبر الحافظة عشان الرموز ماتتفسرش.
+      # معيار النجاح: التطبيق يكتب ملف الجلسة fahemt_session.json في بيانات المستخدم.
+      - name: Sign in with the test account
+        shell: pwsh
+        env:
+          TEST_EMAIL: ${{ secrets.WINDOWS_TEST_EMAIL }}
+          TEST_PASSWORD: ${{ secrets.WINDOWS_TEST_PASSWORD }}
+        run: |
+          if (-not $env:TEST_EMAIL -or -not $env:TEST_PASSWORD) {
+            Write-Error 'secrets WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD are missing'
+            exit 1
+          }
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          Get-Process fahemt -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
+                   Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 12
+          try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
+          Start-Sleep -Seconds 2
+
+          function Type-Into([string]$text) {
+            Set-Clipboard -Value $text
+            [System.Windows.Forms.SendKeys]::SendWait('^a')
+            [System.Windows.Forms.SendKeys]::SendWait('^v')
+            Start-Sleep -Milliseconds 400
+          }
+
+          $sessionFound = $false
+          foreach ($attempt in 1..2) {
+            if ($attempt -eq 2) {
+              # محاولة تانية: لو التركيز مكانش على خانة الإيميل، بنبدأ بـTAB زيادة
+              [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+              Start-Sleep -Milliseconds 500
+            }
+            Type-Into $env:TEST_EMAIL
+            [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+            Start-Sleep -Milliseconds 400
+            Type-Into $env:TEST_PASSWORD
+            Start-Sleep -Milliseconds 400
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            Write-Host "sign-in attempt $attempt submitted"
+            Start-Sleep -Seconds 15
+
+            $session = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($session) { $sessionFound = $true; Write-Host "session file written: $($session.FullName) ($($session.Length) bytes)"; break }
+            Write-Host "attempt $attempt: no session file yet"
+          }
+
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
+          $bmp.Save('C:\applog\screen-after-login.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host 'screen-after-login.png saved'
+
+          if (-not $sessionFound) {
+            Write-Error 'LOGIN FAILED: the app did not write a session file after submitting the test account'
+            exit 1
+          }
+          Write-Host 'LOGIN OK: session persisted'
+
       - name: Check whether the app is still running (late)
         shell: pwsh
         continue-on-error: true
