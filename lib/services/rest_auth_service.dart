@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'dart:io' show File, Platform;
+
+import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 
 /// خطأ مصادقة موحّد: كود ثابت + رسالة عربية جاهزة للمستخدم.
@@ -99,9 +101,14 @@ class RestAuthService {
   static const String _storageKey = 'fahemt_rest_session_v1';
 
   final String _apiKey;
-  final FlutterSecureStorage _store = const FlutterSecureStorage(
-    wOptions: WindowsOptions(useBackwardCompatibility: false),
-  );
+  /// تخزين الجلسة في ملف داخل مجلد بيانات التطبيق (مستخدم ويندوز واحد لكل ملف).
+  /// اتغيّر من flutter_secure_storage لأن الـplugin بتاعه على ويندوز محتاج مكوّن ATL
+  /// من Visual Studio (atlstr.h) اللي مش موجود على رانر البناء — والملف هنا مقفول
+  /// على حساب المستخدم في %APPDATA% وبيرجّع idToken بس (مفيش كلمة سر متخزنة).
+  Future<File> _sessionFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}${Platform.pathSeparator}fahemt_session.json');
+  }
 
   RestAuthSession? _session;
   RestAuthSession? get session => _session;
@@ -250,7 +257,8 @@ class RestAuthService {
   Future<void> signOut() async {
     _session = null;
     try {
-      await _store.delete(key: _storageKey);
+      final f = await _sessionFile();
+      if (await f.exists()) await f.delete();
     } catch (e) {
       debugPrint('RestAuthService.signOut: $e');
     }
@@ -272,7 +280,8 @@ class RestAuthService {
   Future<void> _persist(RestAuthSession s) async {
     _session = s;
     try {
-      await _store.write(key: _storageKey, value: jsonEncode(s.toJson()));
+      final f = await _sessionFile();
+      await f.writeAsString(jsonEncode(s.toJson()), flush: true);
     } catch (e) {
       debugPrint('RestAuthService._persist: $e');
     }
@@ -280,7 +289,8 @@ class RestAuthService {
 
   Future<Map<String, dynamic>?> _readStored() async {
     try {
-      final raw = await _store.read(key: _storageKey);
+      final f = await _sessionFile();
+      final raw = (await f.exists()) ? await f.readAsString() : null;
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       return decoded is Map<String, dynamic> ? decoded : null;
