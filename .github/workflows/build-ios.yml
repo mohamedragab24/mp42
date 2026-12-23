@@ -1,0 +1,64 @@
+name: Build Fahemt iOS (unsigned IPA)
+
+# بناء IPA غير موقّع على رانر ماك مجاني، عشان يتثبت بـ Sideloadly بحساب Apple مجاني.
+# مفيش أي توقيع هنا: flutter build ios --no-codesign، والتوقيع بيحصل على جهاز المستخدم.
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      # الريبو فيه ios/Runner (AppDelegate + GoogleService-Info.plist) لكن مفيش
+      # Info.plist ولا Runner.xcodeproj ولا Podfile — بنولّدهم هنا وملفاتنا بتفضل زي ما هي.
+      - name: Generate the iOS platform folder
+        run: flutter create --platforms=ios .
+
+      - name: Set bundle id, display name and deployment target
+        run: |
+          set -e
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = com.fahemt;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [^;]*;/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName فهمت" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string فهمت" ios/Runner/Info.plist
+          grep -n "PRODUCT_BUNDLE_IDENTIFIER" ios/Runner.xcodeproj/project.pbxproj | head -5
+
+      - name: Podfile deployment target
+        run: |
+          sed -i '' "s/^# platform :ios, '12.0'/platform :ios, '13.0'/" ios/Podfile
+          grep -n "platform :ios" ios/Podfile || true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Pod install
+        run: cd ios && pod install --repo-update
+
+      - name: Build (no code signing)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package the IPA
+        run: |
+          set -e
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: //' | cut -d+ -f1)
+          rm -rf Payload "Fahemt-$VERSION-unsigned.ipa"
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "Fahemt-$VERSION-unsigned.ipa" Payload
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/Runner.app/Info.plist
+          ls -l "Fahemt-$VERSION-unsigned.ipa"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fahemt-iOS-ipa
+          path: '*.ipa'
+          if-no-files-found: error
