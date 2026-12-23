@@ -51,6 +51,22 @@ jobs:
           (Get-Content windows/CMakeLists.txt) -replace 'set\(BINARY_NAME "[^"]*"\)', 'set(BINARY_NAME "fahemt")' | Set-Content windows/CMakeLists.txt
           Select-String -Path windows/CMakeLists.txt -Pattern 'BINARY_NAME'
 
+      # عنوان النافذة: flutter create بيكتبه من اسم المشروع (fahmani). بنغيّره
+      # لاسم المنصة بالعربي، وبنسيب الهيروغليفية كـ escape عشان MSVC مايحتاجش /utf-8.
+      - name: Set the window title to فهمت
+        shell: pwsh
+        run: |
+          $main = "windows/runner/main.cpp"
+          $c = Get-Content $main -Raw
+          $c = $c -replace 'window\.Create\(L"[^"]*"', 'window.Create(L"\u0641\u0647\u0645\u062A"'
+          Set-Content -Path $main -Value $c -NoNewline
+          Select-String -Path $main -Pattern 'window.Create'
+          $rc = "windows/runner/Runner.rc"
+          if (Test-Path $rc) {
+            (Get-Content $rc -Raw) -replace 'fahmani', 'Fahemt' | Set-Content -Path $rc -NoNewline
+            Select-String -Path $rc -Pattern 'Fahemt' | Select-Object -First 3
+          }
+
       # §4.1/§4.2: ملفاتنا الـ native بتتضاف للـ runner بعد التوليد، لأن
       # CMakeLists اللي flutter create بيكتبه مابيعرفهاش.
       - name: Wire Fahemt native sources into the runner build
