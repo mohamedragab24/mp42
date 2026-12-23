@@ -64,16 +64,17 @@ jobs:
         continue-on-error: true
         run: |
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          Add-Type @"
-          using System;
-          using System.Runtime.InteropServices;
-          public class W {
-            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-            public struct RECT { public int Left, Top, Right, Bottom; }
-          }
-"@
+          $cs = @(
+            'using System;',
+            'using System.Runtime.InteropServices;',
+            'public class W {',
+            '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);',
+            '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);',
+            '  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);',
+            '  public struct RECT { public int Left, Top, Right, Bottom; }',
+            '}'
+          ) -join "`n"
+          Add-Type -TypeDefinition $cs
           $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*\Fahemt\*' } | Select-Object -First 1
           if (-not $proc) { Write-Host 'no app window found'; exit 0 }
           Write-Host "window: $($proc.MainWindowTitle) hwnd=$($proc.MainWindowHandle)"
@@ -82,7 +83,8 @@ jobs:
           Start-Sleep -Seconds 2
           $r = New-Object W+RECT
           [W]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
-          $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+          $w = $r.Right - $r.Left
+          $h = $r.Bottom - $r.Top
           Write-Host "rect $($r.Left),$($r.Top) ${w}x${h}"
           if ($w -le 0 -or $h -le 0) { Write-Host 'empty window rect'; exit 0 }
           $bmp = New-Object System.Drawing.Bitmap $w, $h
@@ -90,19 +92,6 @@ jobs:
           $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
           $bmp.Save('C:\applog\app-window.png', [System.Drawing.Imaging.ImageFormat]::Png)
           Write-Host 'window screenshot saved'
-
-      - name: Screenshot the desktop
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
-          $bmp.Save('C:\applog\screen.png', [System.Drawing.Imaging.ImageFormat]::Png)
-          Write-Host "screenshot saved"
 
       - name: Collect logs and dumps
         shell: pwsh
