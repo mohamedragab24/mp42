@@ -115,8 +115,11 @@ void main() {
     app.main();
 
     final emailField = find.byKey(const Key('login_email'));
+    // الشاشة الرئيسية على ويندوز بقت NavigationRail (مش NavigationBar).
+    bool shellReady() =>
+        find.byType(NavigationRail).evaluate().isNotEmpty || find.byType(NavigationBar).evaluate().isNotEmpty;
     // ممكن التطبيق يفتح داخل الجلسة المحفوظة (الاختبار اللي قبله سجّل دخول).
-    for (var i = 0; i < 60 && emailField.evaluate().isEmpty && find.byType(NavigationBar).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 60 && emailField.evaluate().isEmpty && !shellReady(); i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
     if (emailField.evaluate().isNotEmpty) {
@@ -134,7 +137,7 @@ void main() {
         fail('الدخول فشل');
       }
       print('WALK_LOGIN_OK');
-    } else if (find.byType(NavigationBar).evaluate().isNotEmpty) {
+    } else if (shellReady()) {
       print('WALK_ALREADY_SIGNED_IN');
     } else {
       await _capture(tester, 'walk-no-screen.png');
@@ -169,7 +172,9 @@ void main() {
       } catch (e) {
         // لو مفيش Scaffold (شاشة غلط) بنكمل من أول عنصر متاح.
         try {
-          final ctx = tester.element(find.byType(NavigationBar).first);
+          final ctx = tester.element(find.byType(NavigationRail).evaluate().isNotEmpty
+              ? find.byType(NavigationRail).first
+              : find.byType(NavigationBar).first);
           GoRouter.of(ctx).go(route);
         } catch (_) {}
       }
