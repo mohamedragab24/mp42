@@ -126,37 +126,57 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      # سطح المكتب مشيل الجلسات أصلًا (قرار المنتج): بنشيل بلجن agora من بناء ويندوز
-      # عشان SDK بتاعه ما ينزّلش وما يفشلش الاستخراج من symlink.
-      - name: Exclude Agora native plugin from the Windows build
+      # الجلسات المباشرة (Agora) بقت مطلوبة على ويندوز. البلجن بينزّل SDK من
+      # download.agora.io وقت الـconfigure، واستخراجه بـcmake بيفشل على symlinks
+      # في الـzip. الحل: نكاش الملفين في CI، ونفكهم بنفسنا بـ7z، وبنعلّم البلجن
+      # بـ.plugin_dev عشان ما يحاولش ينزّل أو يفك تاني.
+      - name: Cache Agora Windows SDK
+        uses: actions/cache@v4
+        with:
+          path: .agora-sdk
+          key: agora-windows-sdk-4.6.4-v1
+
+      - name: Prepare Agora native SDK for the Windows build
         shell: pwsh
         run: |
-          @'
-          import glob, os
-          base = os.path.join(os.environ["LOCALAPPDATA"], "Pub", "Cache", "hosted", "pub.dev")
-          for d in glob.glob(os.path.join(base, "agora_rtc_engine-*")):
-              p = os.path.join(d, "pubspec.yaml")
-              lines = open(p, encoding="utf-8").read().splitlines()
-              out, i, changed = [], 0, False
-              while i < len(lines):
-                  line = lines[i]
-                  if line.strip() == "windows:" and line.startswith("      "):
-                      i += 1
-                      while i < len(lines) and (lines[i].strip() == "" or lines[i].startswith("        ")):
-                          i += 1
-                      changed = True
-                      continue
-                  out.append(line); i += 1
-              if changed:
-                  open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
-                  print("patched", os.path.basename(d))
-              else:
-                  print("no windows block", os.path.basename(d))
-          '@ | Set-Content -Path patch_agora.py -Encoding UTF8
-          python patch_agora.py
+          $irisUrl = "https://download.agora.io/sdk/release/iris_4.6.4-build.4_DCG_Windows_Video_Standalone_20260831_0943_311053.zip"
+          $nativeUrl = "https://download.agora.io/sdk/release/AgoraRtcEngine_windows_Preview_4.6.4-build.3_Video_20260829_144642.zip"
+          $cache = Join-Path $env:GITHUB_WORKSPACE ".agora-sdk"
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          $irisZip = Join-Path $cache "iris.zip"
+          $nativeZip = Join-Path $cache "native.zip"
+          if (-not (Test-Path $irisZip)) { Invoke-WebRequest -Uri $irisUrl -OutFile $irisZip }
+          if (-not (Test-Path $nativeZip)) { Invoke-WebRequest -Uri $nativeUrl -OutFile $nativeZip }
+          Write-Host "iris: $((Get-Item $irisZip).Length) bytes, native: $((Get-Item $nativeZip).Length) bytes"
 
-      - name: Refresh plugin resolution
-        run: flutter pub get
+          $base = Join-Path $env:LOCALAPPDATA "Pub\Cache\hosted\pub.dev"
+          $plugin = Get-ChildItem $base -Directory -Filter "agora_rtc_engine-*" | Select-Object -First 1
+          if ($null -eq $plugin) { Write-Error "agora_rtc_engine not found in pub cache"; exit 1 }
+          Write-Host "plugin: $($plugin.FullName)"
+
+          # marker = المسار النسبي اللي لازم يبقى موجود جوه المجلد اللي هنعتبره lib.
+          # iris: x64/include. native: sdk/high_level_api (زي ما DownloadSDK.cmake بيدوّر).
+          function Expand-Sdk($zip, $target, $marker) {
+            $tmp = Join-Path $env:RUNNER_TEMP ("agora-" + [guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+            & 7z x -y $zip "-o$tmp" | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Error "7z failed for $zip"; exit 1 }
+            $found = $null
+            Get-ChildItem $tmp -Directory -Recurse | ForEach-Object {
+              if ($null -eq $found -and (Test-Path (Join-Path $_.FullName $marker))) { $found = $_.FullName }
+            }
+            if ($null -eq $found) { Write-Error "$marker not found in $zip"; exit 1 }
+            $dest = Join-Path $target "lib"
+            if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item -Recurse -Force $found $dest
+            Write-Host "extracted $zip -> $dest"
+          }
+
+          Expand-Sdk $irisZip (Join-Path $plugin.FullName "third_party\iris") "x64\include"
+          Expand-Sdk $nativeZip (Join-Path $plugin.FullName "third_party\native") "sdk\high_level_api" 
+          New-Item -ItemType File -Force -Path (Join-Path $plugin.FullName ".plugin_dev") | Out-Null
+          Get-ChildItem (Join-Path $plugin.FullName "third_party") -Recurse -Depth 2 | Select-Object -First 20 FullName
 
       # المفتاح العام للتحديث: السر لو موجود، وإلا الملف اللي في المستودع.
       # من غيره التطبيق بيرفض كل تحديث («مفتاح التحديث مش متظبط في نسخة البناء»).
