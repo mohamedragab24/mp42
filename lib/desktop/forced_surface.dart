@@ -25,7 +25,9 @@ class ForcedSurface extends StatelessWidget {
             final scale = math.min(availW / size.width, availH / size.height);
             return Transform.scale(
               scale: scale,
-              alignment: AlignmentDirectional.topStart,
+              // topLeft (مش topStart): التطبيق RTL فـtopStart بيحط المحتوى على اليمين
+              // ويسيب فراغ على الشمال في الصورة.
+              alignment: Alignment.topLeft,
               child: MediaQuery(
                 data: MediaQuery.of(context).copyWith(size: size, devicePixelRatio: 1),
                 child: SizedBox(width: size.width, height: size.height, child: child),
