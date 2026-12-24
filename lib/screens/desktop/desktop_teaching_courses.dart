@@ -121,6 +121,85 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
     }
   }
 
+  /// تعديل بيانات المسودة/المرفوض بـsaveDraft (السيرفر بيرفض التعديل على
+  /// المنشور أو الموقوف بـCOURSE_LOCKED).
+  Future<void> _edit(Map<String, dynamic> course) async {
+    final id = (course['id'] ?? '').toString();
+    if (id.isEmpty || _busyId.isNotEmpty) return;
+    final titleCtl = TextEditingController(text: (course['title'] ?? '').toString());
+    final descCtl = TextEditingController(text: (course['description'] ?? '').toString());
+    final priceCtl = TextEditingController(
+      text: course['price'] is num ? (course['price'] as num).toStringAsFixed(0) : (course['price'] ?? '').toString(),
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الكورس'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              key: const ValueKey('edit-course-title'),
+              controller: titleCtl,
+              decoration: const InputDecoration(labelText: 'العنوان', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('edit-course-desc'),
+              controller: descCtl,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(labelText: 'الوصف', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('edit-course-price'),
+              controller: priceCtl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'السعر (ج.م)', border: OutlineInputBorder()),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(
+            key: const ValueKey('edit-course-save'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    final title = titleCtl.text.trim();
+    final desc = descCtl.text.trim();
+    final price = double.tryParse(priceCtl.text.trim());
+    titleCtl.dispose();
+    descCtl.dispose();
+    priceCtl.dispose();
+    if (ok != true || !mounted) return;
+    if (title.length < 3 || desc.isEmpty || price == null) {
+      setState(() => _error = 'العنوان ٣ حروف على الأقل، والوصف والسعر مطلوبين.');
+      return;
+    }
+    setState(() => _busyId = id);
+    try {
+      await _actions.call('saveDraft', {
+        'kind': 'course',
+        'id': id,
+        'data': {'title': title, 'description': desc, 'price': price},
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتحفظت التعديلات.')));
+      setState(() => _busyId = '');
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyId = '');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر حفظ التعديلات: $e'),
+      ));
+    }
+  }
+
   Future<void> _submit(Map<String, dynamic> course) async {
     final id = (course['id'] ?? '').toString();
     if (id.isEmpty || _busyId.isNotEmpty) return;
@@ -275,6 +354,13 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
               ],
             ),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (status == 'draft' || status == 'rejected')
+                TextButton.icon(
+                  key: ValueKey('teaching-course-edit-$id'),
+                  onPressed: _busyId.isEmpty ? () => _edit(c) : null,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('تعديل'),
+                ),
               if (status == 'draft' || status == 'rejected')
                 TextButton.icon(
                   key: ValueKey('teaching-course-submit-$id'),
