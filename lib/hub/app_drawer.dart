@@ -92,6 +92,9 @@ class AppDrawer extends StatelessWidget {
               ),
               // أعلى «المزيد»: حسابي ثم المحفظة مباشرة تحته
               item(Icons.person_outline, 'حسابي', '/account'),
+              // لوحة تحكم الإدارة: على ويندوز شاشة داخل التطبيق (دوال onCall).
+              if (Platform.isWindows)
+                item(Icons.admin_panel_settings_outlined, 'لوحة التحكم', '/desktop-admin'),
               // المحفظة: على ويندوز شاشة داخل التطبيق (getMyWallet)، وعلى الموبايل
               // زي ما كانت — صفحة الويب.
               if (Platform.isWindows)
