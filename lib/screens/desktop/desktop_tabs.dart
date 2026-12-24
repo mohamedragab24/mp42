@@ -56,6 +56,7 @@ class DesktopList extends StatefulWidget {
     this.header,
     this.keyPrefix = 'desktop',
     this.onTapItem,
+    this.embedded = false,
   });
 
   final String title;
@@ -64,6 +65,10 @@ class DesktopList extends StatefulWidget {
   final Widget? header;
   final String keyPrefix;
   final void Function(DesktopItem item)? onTapItem;
+
+  /// داخل تبويب في هيكل سطح المكتب: التبويب عنده AppBar أصلاً، فمن غير
+  /// شريط تاني (كان بيطلع شريطين فوق بعض في نفس الشاشة).
+  final bool embedded;
 
   @override
   State<DesktopList> createState() => _DesktopListState();
@@ -105,19 +110,21 @@ class _DesktopListState extends State<DesktopList> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: ValueKey('${widget.keyPrefix}-scaffold'),
-      appBar: AppBar(
-        title: Text(widget.title),
-        centerTitle: true,
-        actions: [
-          ...desktopAppBarActions(context),
-          IconButton(
-            key: ValueKey('${widget.keyPrefix}-refresh'),
-            tooltip: 'تحديث',
-            onPressed: _loading ? null : _run,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Text(widget.title),
+              centerTitle: true,
+              actions: [
+                ...desktopAppBarActions(context),
+                IconButton(
+                  key: ValueKey('${widget.keyPrefix}-refresh'),
+                  tooltip: 'تحديث',
+                  onPressed: _loading ? null : _run,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
       body: RefreshIndicator(
         onRefresh: _run,
         child: Builder(
@@ -141,6 +148,19 @@ class _DesktopListState extends State<DesktopList> {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
+                  if (widget.embedded)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(children: [
+                        Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge)),
+                        IconButton(
+                          key: ValueKey('${widget.keyPrefix}-refresh'),
+                          tooltip: 'تحديث',
+                          onPressed: _loading ? null : _run,
+                          icon: const Icon(Icons.refresh),
+                        ),
+                      ]),
+                    ),
                   if (widget.header != null) widget.header!,
                   if (_items.isEmpty)
                     Padding(
@@ -281,6 +301,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
           children: [
             DesktopList(
               keyPrefix: 'desktop-my-courses',
+              embedded: true,
               title: 'كورساتي',
               emptyText: 'مشترتش كورس لسه. الكورسات المتاحة في تبويب «كل الكورسات».',
               onTapItem: (item) => context.push('/desktop-course/${item.id}'),
@@ -291,6 +312,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
             ),
             DesktopCategoryList(
               keyPrefix: 'desktop-all-courses',
+              embedded: true,
               title: 'كل الكورسات',
               section: 'courses',
               itemsKey: 'courses',
@@ -310,14 +332,13 @@ class DesktopGroupsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopList(
+    return DesktopCategoryList(
       keyPrefix: 'desktop-groups',
       title: 'المجموعات',
+      section: 'groups',
+      itemsKey: 'groups',
       emptyText: 'مفيش مجموعات لسه. لما تنضم لمجموعة أو تنشئ واحدة هتظهر هنا.',
-      load: () async {
-        final data = await DesktopApiService().feed(section: 'groups');
-        return _itemsOf(data['groups']);
-      },
+      onTapItem: (item) => context.push('/desktop-group/${item.id}'),
     );
   }
 }
@@ -328,14 +349,13 @@ class DesktopIstifhamsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DesktopList(
+    return DesktopCategoryList(
       keyPrefix: 'desktop-istifhams',
       title: 'الاستفهامات',
+      section: 'istifhams',
+      itemsKey: 'istifhams',
       emptyText: 'مفيش استفهامات طلبتها لسه.',
-      load: () async {
-        final data = await DesktopApiService().feed(section: 'istifhams');
-        return _itemsOf(data['istifhams']);
-      },
+      onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
     );
   }
 }
@@ -386,6 +406,7 @@ class DesktopCategoryList extends StatefulWidget {
     required this.itemsKey,
     required this.emptyText,
     this.onTapItem,
+    this.embedded = false,
   });
 
   final String keyPrefix;
@@ -394,6 +415,9 @@ class DesktopCategoryList extends StatefulWidget {
   final String itemsKey;
   final String emptyText;
   final void Function(DesktopItem item)? onTapItem;
+
+  /// نفس فكرة DesktopList.embedded: التبويب عنده AppBar، فمفيش شريط تاني.
+  final bool embedded;
 
   @override
   State<DesktopCategoryList> createState() => _DesktopCategoryListState();
@@ -447,18 +471,33 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: ValueKey('${widget.keyPrefix}-scaffold'),
-      appBar: AppBar(
-        title: Text(widget.title),
-        centerTitle: true,
-        actions: [
-          ...desktopAppBarActions(context),
-          IconButton(onPressed: _loading ? null : _loadItems, icon: const Icon(Icons.refresh)),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Text(widget.title),
+              centerTitle: true,
+              actions: [
+                ...desktopAppBarActions(context),
+                IconButton(onPressed: _loading ? null : _loadItems, icon: const Icon(Icons.refresh)),
+              ],
+            ),
       body: DesktopPage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (widget.embedded)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge)),
+                  IconButton(
+                    key: ValueKey('${widget.keyPrefix}-refresh'),
+                    tooltip: 'تحديث',
+                    onPressed: _loading ? null : _loadItems,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ]),
+              ),
             if (_categories.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

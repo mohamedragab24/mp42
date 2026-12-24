@@ -165,8 +165,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       drawer: const AppDrawer(),
       body: Row(
         children: [
-          Expanded(child: tabs),
-          const VerticalDivider(width: 1),
           NavigationRail(
             key: const ValueKey('desktop-rail'),
             extended: extended,
@@ -193,6 +191,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               NavigationRailDestination(icon: Icon(Icons.menu), label: Text('المزيد')),
             ],
           ),
+          const VerticalDivider(width: 1),
+          Expanded(child: tabs),
         ],
       ),
       floatingActionButton: FloatingActionButton.small(

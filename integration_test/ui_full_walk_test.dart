@@ -59,6 +59,20 @@ const List<List<String>> kRoutes = [
   ['/desktop-support', 'desktop-support', 'yes'],
 ];
 
+/// تصوير بمقاس منطقي محدد: بيستخدمه إثبات المقاسات (1366/1920/2560).
+Future<void> _captureAt(WidgetTester tester, String path, Size size) async {
+  try {
+    final views = tester.binding.renderViews;
+    if (views.isEmpty) return;
+    final layer = views.first.debugLayer;
+    if (layer is! OffsetLayer) return;
+    final image = await layer.toImage(Offset.zero & size);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (bytes == null) return;
+    File(path).writeAsBytesSync(bytes.buffer.asUint8List());
+  } catch (_) {}
+}
+
 Future<void> _capture(WidgetTester tester, String path) async {
   try {
     final views = tester.binding.renderViews;
@@ -150,15 +164,14 @@ void main() {
       [1920.0, 1080.0],
       [2560.0, 1440.0],
     ]) {
-      tester.view.physicalSize = Size(sz[0], sz[1]);
-      tester.view.devicePixelRatio = 1.0;
+      await tester.binding.setSurfaceSize(Size(sz[0], sz[1]));
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pump(const Duration(milliseconds: 600));
-      await _capture(tester, 'walk-size-${sz[0].toInt()}-home.png');
+      await _captureAt(tester, 'walk-size-${sz[0].toInt()}-home.png', Size(sz[0], sz[1]));
       print('WALK_SIZE ${sz[0].toInt()}x${sz[1].toInt()} rail=${find.byKey(const ValueKey('desktop-rail')).evaluate().isNotEmpty}');
     }
     // نرجّع المقاس الافتراضي للجولة.
-    tester.view.physicalSize = const Size(1600, 1000);
+    await tester.binding.setSurfaceSize(null);
     await tester.pump(const Duration(milliseconds: 600));
 
     final results = <Map<String, dynamic>>[];
