@@ -193,7 +193,13 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await _capture(tester, 'ui-account.png');
       print('UI_ACCOUNT ok=${find.byKey(const ValueKey('desktop-signout')).evaluate().isNotEmpty} texts=${_visibleTexts()}');
-      await tester.tap(find.byKey(const ValueKey('desktop-open-notifications')));
+      // من شاشة حسابي فيه سطر «الإشعارات» جوّاها.
+      final notifTile = find.descendant(of: find.byType(ListView), matching: find.text('الإشعارات'));
+      if (notifTile.evaluate().isNotEmpty) {
+        await tester.tap(notifTile.first);
+      } else {
+        await tester.tap(find.byKey(const ValueKey('desktop-open-notifications')));
+      }
       await _pumpUntil(tester, find.byKey(const ValueKey('desktop-notifications-scaffold')), tries: 40);
       await tester.pump(const Duration(seconds: 1));
       await _capture(tester, 'ui-notifications.png');
