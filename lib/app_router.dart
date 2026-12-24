@@ -19,6 +19,7 @@ import 'screens/desktop/desktop_course_screen.dart';
 import 'screens/desktop/desktop_quiz_screen.dart';
 import 'screens/desktop/desktop_istifham_actions.dart';
 import 'screens/desktop/desktop_messages_screen.dart';
+import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
@@ -236,6 +237,7 @@ GoRouter buildRouter() {
         ),
       ),
       GoRoute(path: '/notifications', builder: (context, state) => const NotificationsTab()),
+      GoRoute(path: '/messages', builder: (context, state) => const MessagesScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
       GoRoute(path: '/admin-control', builder: (context, state) => const AdminControlCenterScreen()),
       GoRoute(path: '/admin-contact', builder: (context, state) => const AdminContactScreen()),
