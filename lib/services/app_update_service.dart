@@ -190,19 +190,28 @@ class AppUpdateService {
     try {
       final info = await PackageInfo.fromPlatform();
       final current = normalizeVersionCode(int.tryParse(info.buildNumber) ?? 0);
-      // بدون where+orderBy معًا حتى لا نحتاج فهرسًا مركبًا
-      final snap = await FirebaseFirestore.instance
-          .collection('appUpdates')
-          .orderBy('versionCode', descending: true)
-          .limit(15)
-          .get();
+      final myPlatform = Platform.isWindows ? 'windows' : 'android';
+      // بدون where+orderBy معًا حتى لا نحتاج فهرسًا مركبًا.
+      // ويندوز: بنقرا مستندات منصته من الاستعلام نفسه بدل ما نقرا أعلى ١٥ مستند
+      // لكل المنصات ونفلتر بعدين — لأن أرقام أندرويد (٣٠٠٠+) أعلى من ويندوز
+      // (١٠٠٠+)، فمستند ويندوز كان ممكن يقع بره أعلى ١٥ ومايتشافش خالص.
+      final snap = myPlatform == 'windows'
+          ? await FirebaseFirestore.instance
+              .collection('appUpdates')
+              .where('platform', isEqualTo: 'windows')
+              .limit(30)
+              .get()
+          : await FirebaseFirestore.instance
+              .collection('appUpdates')
+              .orderBy('versionCode', descending: true)
+              .limit(15)
+              .get();
       // رقم الإصدار قد يُخزَّن كنص أو رقم من لوحة التحكم — نقبل الاثنين بدل أن يفشل الفحص بصمت
       int codeOf(Map<String, dynamic> m) =>
           normalizeVersionCode(int.tryParse((m['versionCode'] ?? '0').toString().trim()) ?? 0);
       bool isActive(Map<String, dynamic> m) => m['active'] != false && m['active']?.toString() != 'false';
       // قناة التحديث: مستند لكل منصة. أي مستند قديم من غير حقل platform
       // كان أندرويد (كل اللي اتنشر قبل الفصل كان أندرويد)، فبيتحسب أندرويد بس.
-      final myPlatform = Platform.isWindows ? 'windows' : 'android';
       String platformOf(Map<String, dynamic> m) {
         final v = (m['platform'] ?? '').toString().trim().toLowerCase();
         return v.isEmpty ? 'android' : v;
@@ -211,7 +220,9 @@ class AppUpdateService {
           .where((d) => isActive(d.data()))
           .where((d) => platformOf(d.data()) == myPlatform)
           .where((d) => codeOf(d.data()) > current)
-          .toList();
+          .toList()
+        // استعلام ويندوز من غير orderBy، فالترتيب بيتم هنا.
+        ..sort((a, b) => codeOf(b.data()).compareTo(codeOf(a.data())));
       if (newer.isEmpty) return null;
       final top = newer.first.data();
       // حجم النسخة المناسبة لمعمارية هذا الجهاز (لو الأدمن رفع نسخة لكل معمارية)
