@@ -299,7 +299,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('الكورسات'),
@@ -313,15 +313,43 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
             ),
             ...desktopAppBarActions(context),
           ],
-          bottom: const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'كل الكورسات')]),
+          bottom: const TabBar(tabs: [
+            Tab(text: 'كورسات أنشأتها'),
+            Tab(text: 'كورسات اشتريتها'),
+            Tab(text: 'جميع الكورسات'),
+          ]),
         ),
         body: TabBarView(
           children: [
+            // كورسات أنشأتها كمُفهم (نفس مصدر شاشة «كورساتي كمُفهم»).
+            DesktopList(
+              keyPrefix: 'desktop-created-courses',
+              embedded: true,
+              title: 'كورسات أنشأتها',
+              emptyText: 'معملتش كورس لسه. تقدر ترفع كورس من زر «+» في «كورساتي كمُفهم».',
+              onTapItem: (item) => context.push('/desktop-course/${item.id}'),
+              load: () async {
+                final r = await _api.call('getMyTeachingCourses', const {});
+                final raw = r['courses'] ?? r['items'] ?? const [];
+                return (raw is List ? raw : const [])
+                    .whereType<Map>()
+                    .map((m) => m.cast<String, dynamic>())
+                    .where((m) => (m['id'] ?? '').toString().isNotEmpty)
+                    .map((m) => DesktopItem(
+                          id: (m['id'] ?? '').toString(),
+                          title: (m['title'] ?? 'بدون عنوان').toString(),
+                          subtitle: arabicStatus((m['reviewStatus'] ?? m['status'] ?? '').toString()),
+                          imageUrl: (m['coverUrl'] ?? '').toString(),
+                          raw: m,
+                        ))
+                    .toList();
+              },
+            ),
             DesktopList(
               keyPrefix: 'desktop-my-courses',
               embedded: true,
-              title: 'كورساتي',
-              emptyText: 'مشترتش كورس لسه. الكورسات المتاحة في تبويب «كل الكورسات».',
+              title: 'كورسات اشتريتها',
+              emptyText: 'مشترتش كورس لسه. الكورسات المتاحة في تبويب «جميع الكورسات».',
               onTapItem: (item) => context.push('/desktop-course/${item.id}'),
               load: () async {
                 final data = await _api.bootstrap(await _api.token());
@@ -331,7 +359,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
             DesktopCategoryList(
               keyPrefix: 'desktop-all-courses',
               embedded: true,
-              title: 'كل الكورسات',
+              title: 'جميع الكورسات',
               section: 'courses',
               itemsKey: 'courses',
               emptyText: 'مفيش كورسات منشورة دلوقتي.',
