@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_actions_service.dart';
+import '../../services/desktop_agora_service.dart';
+import '../../services/auth_state.dart';
+import '../agora_meeting_room.dart';
 import 'desktop_pdf_screen.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
@@ -59,6 +62,45 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         _error = e is DesktopApiException ? e.message : 'تعذّر تحميل المجموعة: $e';
         _loading = false;
       });
+    }
+  }
+
+  /// دخول جلسة المجموعة: توكن من Cloudflare Worker بالتوكن بتاع الجلسة، وبعدها
+  /// نفس شاشة الاجتماع المشتركة (Agora) اللي الموبايل بيستخدمها.
+  Future<void> _joinSession(Map<String, dynamic> session) async {
+    final sessionId = (session['id'] ?? '').toString();
+    if (sessionId.isEmpty) return;
+    try {
+      final d = await DesktopAgoraService.instance.groupToken(widget.groupId, sessionId);
+      final appId = (d['appId'] ?? '').toString().trim();
+      final channel = (d['channel'] ?? '').toString().trim();
+      final token = (d['token'] ?? '').toString().trim();
+      final uidValue = d['uid'];
+      final agoraUid = uidValue is num ? uidValue.toInt() : int.tryParse('$uidValue') ?? 0;
+      if (appId.isEmpty || channel.isEmpty || token.isEmpty || agoraUid <= 0) {
+        throw Exception('بيانات الاجتماع مش مكتملة من السيرفر.');
+      }
+      if (!mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AgoraMeetingRoom(
+            appId: appId,
+            channel: channel,
+            token: token,
+            uid: agoraUid,
+            displayName: AuthState.displayName.value.isEmpty ? 'مستخدم' : AuthState.displayName.value,
+            moderator: d['moderator'] == true,
+            groupId: widget.groupId,
+            sessionId: sessionId,
+            record: true,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر دخول الجلسة: $e'),
+      ));
     }
   }
 
@@ -231,6 +273,12 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                       leading: const Icon(Icons.videocam_outlined),
                       title: Text((s['title'] ?? '').toString()),
                       subtitle: Text(arabicStatus((s['status'] ?? '').toString())),
+                      trailing: TextButton.icon(
+                        key: ValueKey('desktop-join-session-${s['id']}'),
+                        onPressed: () => _joinSession(s),
+                        icon: const Icon(Icons.login, size: 18),
+                        label: const Text('دخول'),
+                      ),
                     )),
                 if (_sessions.isEmpty) const _Empty('مفيش جلسات مجدولة'),
               ]),
