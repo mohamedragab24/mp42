@@ -45,6 +45,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
   final _firestore = FirestoreService();
   VideoPlayerController? _controller;
   Timer? _progressTimer;
+  Timer? _watchTimer;
   Timer? _urlRefreshTimer;
   bool _loading = true;
   bool _fullscreen = false;
@@ -259,6 +260,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
     final c = _controller;
     if (c == null || !c.value.isInitialized) return;
     _progressTimer?.cancel();
+    _watchTimer?.cancel();
     _urlRefreshTimer?.cancel();
     _detachListeners(c);
     PlayerService.instance.minimize(
@@ -273,6 +275,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
 
   Future<void> _load() async {
     _progressTimer?.cancel();
+    _watchTimer?.cancel();
     _urlRefreshTimer?.cancel();
     final old = _controller;
     _controller = null;
@@ -325,6 +328,13 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
       await adopted.play();
       if (mounted) setState(() => _loading = false);
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) { _saveProgress().catchError((_) {}); });
+      _watchTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (adopted.value.isPlaying) {
+          CertificateService.instance
+              .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: 60)
+              .catchError((_) {});
+        }
+      });
       return;
     }
     // فتح درس آخر أثناء وجود مشغل مصغّر لدرس مختلف: نستبدله (سلوك المشغلات المعتاد).
@@ -881,6 +891,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
     PipService.allow(false);
     if (!_handedOff) _saveProgress();
     _progressTimer?.cancel();
+    _watchTimer?.cancel();
     _urlRefreshTimer?.cancel();
     if (!_handedOff) _controller?.dispose();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);

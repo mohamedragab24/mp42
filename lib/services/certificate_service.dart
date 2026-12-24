@@ -105,6 +105,27 @@ class CertificateService {
     }
   }
 
+  /// تسجيل ثواني مشاهدة فعلية (١..١٨٠ للدفعة) — السيرفر بيحسب منها نسبة التقدم
+  /// بالدقايق (percentByMinutes/watchedSeconds) بدل الاعتماد على «الإتمام» بس.
+  Future<void> reportWatchTime({
+    required String courseId,
+    required String lessonId,
+    required int seconds,
+  }) async {
+    if (seconds <= 0) return;
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('reportWatchTime')
+          .call<Map<String, dynamic>>({
+        'courseId': courseId,
+        'lessonId': lessonId,
+        'seconds': seconds > 180 ? 180 : seconds,
+      });
+    } catch (_) {
+      // تسجيل التقدم مش حرج: انقطاع شبكة أو رفض مايوقفش الفيديو.
+    }
+  }
+
   Future<List<Certificate>> myCertificates() async {
     final res = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('getMyCertificates').call<Map<String, dynamic>>({});
     final items = res.data['items'];
