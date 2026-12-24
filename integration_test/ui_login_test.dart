@@ -155,6 +155,10 @@ void main() {
     if (mufhems == 0) {
       print('UI_TABS_WARN مفيش مفهمين ظاهرين — يمكن الدالة رجّعت قائمة فاضية');
     }
+
+    // إطار الاختبار بيتأكد إن ErrorWidget.builder اتغطى قبل نهاية جسم الاختبار
+    // (مش في tearDown)، فبنرجّعه هنا.
+    ErrorWidget.builder = originalErrorWidgetBuilder;
     print('UI_TABS_OK');
   });
 }
