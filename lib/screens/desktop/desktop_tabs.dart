@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import 'desktop_more_screens.dart';
 
+import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
 import '../../theme/app_theme.dart';
@@ -136,23 +137,28 @@ class _DesktopListState extends State<DesktopList> {
                 ],
               );
             }
-            final children = <Widget>[
-              if (widget.header != null) widget.header!,
-              if (_items.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(widget.emptyText, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
-                )
-              else
-                ..._items.map((it) => _ItemCard(
-                      item: it,
-                      keyPrefix: widget.keyPrefix,
-                      onTap: widget.onTapItem == null ? null : () => widget.onTapItem!(it),
-                    )),
-            ];
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: children,
+            return DesktopPage(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  if (widget.header != null) widget.header!,
+                  if (_items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(widget.emptyText, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+                    )
+                  else
+                    DesktopGrid(
+                      items: _items
+                          .map((it) => _ItemCard(
+                                item: it,
+                                keyPrefix: widget.keyPrefix,
+                                onTap: widget.onTapItem == null ? null : () => widget.onTapItem!(it),
+                              ))
+                          .toList(),
+                    ),
+                ],
+              ),
             );
           },
         ),

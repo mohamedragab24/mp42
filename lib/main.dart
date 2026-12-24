@@ -9,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'app_router.dart';
+import 'desktop/desktop_layout.dart';
 import 'hub/hub_common.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
@@ -245,6 +246,8 @@ class _MasarAppState extends State<MasarApp> {
     return MaterialApp.router(
       title: 'فهمت',
       debugShowCheckedModeBanner: false,
+      // على سطح المكتب: خطوط أكبر بمقياس محسوب من عرض الشاشة.
+      builder: (context, child) => DesktopTextScale(child: child ?? const SizedBox.shrink()),
       theme: AppTheme.light,
       routerConfig: router,
       locale: const Locale('ar'),

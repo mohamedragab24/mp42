@@ -44,6 +44,19 @@ const List<List<String>> kRoutes = [
   ['/verify-phone', 'verify-phone', 'yes'],
   ['/support-chat', 'support-chat', 'yes'],
   ['/admin', 'admin', 'no'],
+  ['/desktop-groups', 'desktop-groups', 'yes'],
+  ['/desktop-istifhams', 'desktop-istifhams', 'yes'],
+  ['/desktop-mufhems', 'desktop-mufhems', 'yes'],
+  ['/desktop-portfolio', 'desktop-portfolio', 'yes'],
+  ['/desktop-my-works', 'desktop-my-works', 'yes'],
+  ['/desktop-offers', 'desktop-offers', 'no'],
+  ['/desktop-browse-requests', 'desktop-browse', 'no'],
+  ['/desktop-downloads', 'desktop-downloads', 'no'],
+  ['/desktop-group/desktop-test-group', 'desktop-group', 'yes'],
+  ['/desktop-istifham/desktop-test-istifham', 'desktop-istifham', 'yes'],
+  ['/desktop-change-password', 'desktop-change-password', 'yes'],
+  ['/desktop-delete-account', 'desktop-delete-account', 'yes'],
+  ['/desktop-support', 'desktop-support', 'yes'],
 ];
 
 Future<void> _capture(WidgetTester tester, String path) async {
@@ -127,6 +140,23 @@ void main() {
       await _capture(tester, 'walk-no-screen.png');
       fail('مفيش شاشة دخول ولا شاشة رئيسية');
     }
+
+    // مقاسات الشاشات: لازم التصميم يتناسب مع 1366 و1920 و2560.
+    for (final sz in const [
+      [1366.0, 768.0],
+      [1920.0, 1080.0],
+      [2560.0, 1440.0],
+    ]) {
+      tester.view.physicalSize = Size(sz[0], sz[1]);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(milliseconds: 600));
+      await _capture(tester, 'walk-size-${sz[0].toInt()}-home.png');
+      print('WALK_SIZE ${sz[0].toInt()}x${sz[1].toInt()} rail=${find.byKey(const ValueKey('desktop-rail')).evaluate().isNotEmpty}');
+    }
+    // نرجّع المقاس الافتراضي للجولة.
+    tester.view.physicalSize = const Size(1600, 1000);
+    await tester.pump(const Duration(milliseconds: 600));
 
     final results = <Map<String, dynamic>>[];
     for (final r in kRoutes) {

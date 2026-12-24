@@ -95,6 +95,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // سطح المكتب: شريط تنقل ثابت على الجنب (مش درج مخفي ولا شريط سفلي).
+    if (Platform.isWindows) {
+      return _buildDesktopShell(context);
+    }
     return Scaffold(
       key: _scaffoldKey,
       drawer: const AppDrawer(),
@@ -143,6 +147,63 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           NavigationDestination(icon: Icon(Icons.menu), selectedIcon: Icon(Icons.menu_open), label: 'المزيد'),
         ],
       ),
+    );
+  }
+}
+
+/// هيكل سطح المكتب: شريط تنقل ثابت على الجنب + المحتوى.
+extension _DesktopShell on _HomeShellState {
+  Widget _buildDesktopShell(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final extended = width >= 1500;
+    final tabs = IndexedStack(
+      index: _index,
+      children: _tabs
+          .map((tab) => KeyedSubtree(key: ValueKey('$_refreshNonce-${tab.runtimeType}'), child: tab))
+          .toList(),
+    );
+    return Scaffold(
+      key: _scaffoldKey,
+      drawer: const AppDrawer(),
+      body: Row(
+        children: [
+          Expanded(child: tabs),
+          const VerticalDivider(width: 1),
+          NavigationRail(
+            key: const ValueKey('desktop-rail'),
+            extended: extended,
+            minExtendedWidth: 220,
+            selectedIndex: _index,
+            onDestinationSelected: (index) {
+              if (index == _tabs.length) {
+                _scaffoldKey.currentState?.openDrawer();
+                return;
+              }
+              setState(() => _index = index);
+            },
+            leading: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: extended
+                  ? const Text('فهمت', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.primaryDark))
+                  : const Icon(Icons.school, color: AppColors.primaryDark),
+            ),
+            destinations: const [
+              NavigationRailDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
+              NavigationRailDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
+              NavigationRailDestination(icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
+              NavigationRailDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
+              NavigationRailDestination(icon: Icon(Icons.menu), label: Text('المزيد')),
+            ],
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.small(
+        heroTag: 'support-fab',
+        tooltip: 'خدمة العملاء',
+        onPressed: () => context.push('/desktop-support'),
+        child: const Icon(Icons.support_agent, size: 20),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
     );
   }
 }
