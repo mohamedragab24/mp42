@@ -304,7 +304,15 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
         appBar: AppBar(
           title: const Text('الكورسات'),
           centerTitle: true,
-          actions: desktopAppBarActions(context),
+          actions: [
+            IconButton(
+              key: const ValueKey('desktop-teaching-courses'),
+              tooltip: 'كورساتي كمُفهم (مسودات/مراجعة/منشورة)',
+              onPressed: () => context.push('/desktop-teaching-courses'),
+              icon: const Icon(Icons.school_outlined),
+            ),
+            ...desktopAppBarActions(context),
+          ],
           bottom: const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'كل الكورسات')]),
         ),
         body: TabBarView(
