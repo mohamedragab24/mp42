@@ -1,7 +1,7 @@
 name: fahmani
 description: تطبيق فهمت
 publish_to: "none"
-version: 1.1.123+3123
+version: 1.1.124+3124
 environment:
   sdk: ">=3.3.0 <4.0.0"
 
@@ -23,6 +23,10 @@ dependencies:
   go_router: ^14.3.0
   app_links: 6.3.2
   video_player: ^2.9.2
+  # مشغل الفيديو على ويندوز: video_player مالوش تنفيذ على سطح المكتب.
+  media_kit: ^1.1.10
+  media_kit_video: ^1.2.4
+  media_kit_libs_windows_video: ^1.0.10
   google_fonts: ^6.2.1
   cached_network_image: ^3.4.1
   intl: ^0.19.0

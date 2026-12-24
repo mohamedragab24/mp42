@@ -30,6 +30,9 @@ class DeviceLockService {
     return id;
   }
 
+  /// معرّف الجهاز للاستخدام العام (جلسة تشغيل الفيديو على سطح المكتب مربوطة بيه).
+  static Future<String> deviceId() => _deviceId();
+
   /// كود قصير ثابت للجهاز (من معرّفه المحفوظ) يظهر في العلامة المائية لتتبع أي تسريب لجهاز بعينه.
   static Future<String> shortCode() async => (await _deviceId()).substring(0, 6).toUpperCase();
 

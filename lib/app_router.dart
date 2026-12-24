@@ -15,6 +15,8 @@ import 'screens/forgot_password_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/course_detail_screen.dart';
 import 'screens/lesson_player_screen.dart';
+import 'screens/desktop/desktop_course_screen.dart';
+import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/admin_dashboard_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/account_security_screen.dart';
@@ -203,6 +205,18 @@ GoRouter buildRouter() {
       GoRoute(path: '/group/:id/subscription', builder: (context, state) => GroupSubscriptionScreen(groupId: state.pathParameters['id'] ?? '')),
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
+      // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.
+      GoRoute(
+        path: '/desktop-course/:courseId',
+        builder: (context, state) => DesktopCourseScreen(courseId: state.pathParameters['courseId']!),
+      ),
+      GoRoute(
+        path: '/desktop-lesson/:courseId/:lessonId',
+        builder: (context, state) => DesktopLessonScreen(
+          courseId: state.pathParameters['courseId']!,
+          lessonId: state.pathParameters['lessonId']!,
+        ),
+      ),
       GoRoute(
         path: '/course/:courseId/lesson/:lessonId',
         builder: (context, state) => LessonPlayerScreen(

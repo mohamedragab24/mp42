@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File, Platform, exit;
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:phone_input/phone_input_package.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -30,6 +31,10 @@ import 'package:path_provider/path_provider.dart';
 
 
 Future<void> main() async {
+  // مشغل الفيديو على ويندوز (media_kit) لازم يتهيّأ قبل أي Player.
+  if (Platform.isWindows) {
+    MediaKit.ensureInitialized();
+  }
   // وضع التشخيص الآلي لتسجيل الدخول على ويندوز (طلب محمد ٢٣ ديسمبر):
   // يتفعّل بـ--self-test-login أو FAHEMT_SELF_TEST_LOGIN=1، بياخد الإيميل والباسورد
   // من متغيرات البيئة، وبيشغّل نفس مسار الدخول الحقيقي (RestAuthService ثم

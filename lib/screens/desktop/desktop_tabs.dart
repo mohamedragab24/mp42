@@ -3,6 +3,7 @@
 // وcloud_firestore مالهاش تنفيذ على ويندوز. نفس الشكل اللي الموبايل بيعرضه:
 // قائمة بعنوان وصورة وسطر توضيحي، مع حالات تحميل/خطأ/فاضي وإعادة محاولة.
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
@@ -51,6 +52,7 @@ class DesktopList extends StatefulWidget {
     required this.emptyText,
     this.header,
     this.keyPrefix = 'desktop',
+    this.onTapItem,
   });
 
   final String title;
@@ -58,6 +60,7 @@ class DesktopList extends StatefulWidget {
   final String emptyText;
   final Widget? header;
   final String keyPrefix;
+  final void Function(DesktopItem item)? onTapItem;
 
   @override
   State<DesktopList> createState() => _DesktopListState();
@@ -138,7 +141,11 @@ class _DesktopListState extends State<DesktopList> {
                   child: Text(widget.emptyText, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
                 )
               else
-                ..._items.map((it) => _ItemCard(item: it, keyPrefix: widget.keyPrefix)),
+                ..._items.map((it) => _ItemCard(
+                      item: it,
+                      keyPrefix: widget.keyPrefix,
+                      onTap: widget.onTapItem == null ? null : () => widget.onTapItem!(it),
+                    )),
             ];
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -172,10 +179,11 @@ Widget _image(String raw) {
 }
 
 class _ItemCard extends StatelessWidget {
-  const _ItemCard({required this.item, required this.keyPrefix});
+  const _ItemCard({required this.item, required this.keyPrefix, this.onTap});
 
   final DesktopItem item;
   final String keyPrefix;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +191,10 @@ class _ItemCard extends StatelessWidget {
       key: ValueKey('$keyPrefix-item-${item.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
@@ -229,6 +240,7 @@ class _ItemCard extends StatelessWidget {
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -261,6 +273,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
               keyPrefix: 'desktop-my-courses',
               title: 'كورساتي',
               emptyText: 'مشترتش كورس لسه. الكورسات المتاحة في تبويب «كل الكورسات».',
+              onTapItem: (item) => context.push('/desktop-course/${item.id}'),
               load: () async {
                 final data = await _api.bootstrap(await _api.token());
                 return _itemsOf(data['courses']);
@@ -270,6 +283,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
               keyPrefix: 'desktop-all-courses',
               title: 'كل الكورسات',
               emptyText: 'مفيش كورسات منشورة دلوقتي.',
+              onTapItem: (item) => context.push('/desktop-course/${item.id}'),
               load: () async {
                 final data = await _api.feed(section: 'courses');
                 return _itemsOf(data['courses']);

@@ -74,6 +74,56 @@ class DesktopApiService {
   /// المفهمين — نفس دالة السيرفر اللي بيستخدمها الموبايل والويب.
   Future<Map<String, dynamic>> publicProfiles({String role = 'mufhem'}) async =>
       _call('getPublicProfiles', await token(), {'role': role});
+
+  /// كورس واحد بدروسه (شاشة الكورس على سطح المكتب).
+  Future<Map<String, dynamic>> courseDetail(String courseId) async =>
+      _call('desktopCourse', await token(), {'courseId': courseId});
+
+  /// رابط تشغيل درس. بيرجّع {allowed:false} لو صاحب الكورس قافل التشغيل على اللابتوب.
+  Future<Map<String, dynamic>> playback({
+    required String courseId,
+    required String lessonId,
+    required String deviceId,
+  }) async =>
+      _call('getDesktopPlayback', await token(), {
+        'kind': 'course',
+        'id': courseId,
+        'itemId': lessonId,
+        'deviceId': deviceId,
+      });
+
+  /// تجديد الرابط لنفس الجهاز (كل دقيقة). لو جهاز تاني خد الجلسة بيرجّع ok=false.
+  Future<Map<String, dynamic>> renewPlayback({
+    required String courseId,
+    required String lessonId,
+    required String sessionId,
+    required String deviceId,
+  }) async =>
+      _call('renewDesktopPlayback', await token(), {
+        'kind': 'course',
+        'id': courseId,
+        'itemId': lessonId,
+        'sessionId': sessionId,
+        'deviceId': deviceId,
+      });
+
+  /// إغلاق جلسة المشاهدة (بيسيب الجلسة لجهاز تاني).
+  Future<void> endPlayback({
+    required String courseId,
+    required String lessonId,
+    required String deviceId,
+  }) async {
+    try {
+      await _call('endDesktopPlayback', await token(), {
+        'kind': 'course',
+        'id': courseId,
+        'itemId': lessonId,
+        'deviceId': deviceId,
+      });
+    } catch (_) {
+      // مش مشكلة: الجلسة بتنتهي لوحدها بعد فترة خمول.
+    }
+  }
 }
 
 class DesktopApiException implements Exception {

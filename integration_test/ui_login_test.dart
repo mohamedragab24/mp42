@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:fahmani/main.dart' as app;
@@ -154,6 +155,34 @@ void main() {
 
     if (mufhems == 0) {
       print('UI_TABS_WARN مفيش مفهمين ظاهرين — يمكن الدالة رجّعت قائمة فاضية');
+    }
+
+    // ٥) فتح كورس وتشغيل درس: كورس تجريبي مملوك لحساب الاختبار (draft، مش ظاهر للطلبة)
+    //    وبيستخدم نفس فيديو الدرس الأول في كورس «رحلة إلى الفضاء».
+    final ctx = tester.element(find.byType(NavigationBar));
+    GoRouter.of(ctx).push('/desktop-course/desktop-test-course');
+    await _pumpUntil(tester, find.byKey(const ValueKey('desktop-lesson-lesson-test-1')), tries: 60);
+    final lessonTile = find.byKey(const ValueKey('desktop-lesson-lesson-test-1'));
+    if (lessonTile.evaluate().isEmpty) {
+      await _capture(tester, 'ui-course-failed.png');
+      print('UI_PLAYBACK_FAIL code=no-course-screen texts=${_visibleTexts()}');
+    } else {
+      await _capture(tester, 'ui-course-detail.png');
+      print('UI_COURSE ok texts=${_visibleTexts()}');
+      await tester.tap(lessonTile);
+      await _pumpUntil(tester, find.byKey(const ValueKey('desktop-video')), tries: 80);
+      // وقت للفيديو يبدأ يعرض فريمات.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await _capture(tester, 'ui-lesson-playing.png');
+      final hasVideo = find.byKey(const ValueKey('desktop-video')).evaluate().isNotEmpty;
+      print('UI_PLAYBACK video=$hasVideo texts=${_visibleTexts()}');
+      if (!hasVideo) {
+        print('UI_PLAYBACK_FAIL code=no-video-widget');
+      } else {
+        print('UI_PLAYBACK_OK');
+      }
     }
 
     // إطار الاختبار بيتأكد إن ErrorWidget.builder اتغطى قبل نهاية جسم الاختبار
