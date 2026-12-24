@@ -95,6 +95,9 @@ class AppDrawer extends StatelessWidget {
               // لوحة تحكم الإدارة: على ويندوز شاشة داخل التطبيق (دوال onCall).
               if (Platform.isWindows)
                 item(Icons.admin_panel_settings_outlined, 'لوحة التحكم', '/desktop-admin'),
+              // توثيق الحساب: شاشة ويندوز (OTP واتساب + رفع المستندات).
+              if (Platform.isWindows)
+                item(Icons.verified_user_outlined, 'توثيق الحساب', '/desktop-identity'),
               // المحفظة: على ويندوز شاشة داخل التطبيق (getMyWallet)، وعلى الموبايل
               // زي ما كانت — صفحة الويب.
               if (Platform.isWindows)

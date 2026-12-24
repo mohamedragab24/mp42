@@ -26,6 +26,7 @@ import 'screens/desktop/desktop_pdf_screen.dart';
 import 'screens/desktop/desktop_group_invites.dart';
 import 'screens/desktop/desktop_group_quiz.dart';
 import 'screens/desktop/desktop_admin_screens.dart';
+import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
@@ -259,6 +260,7 @@ GoRouter buildRouter() {
       ),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
+      GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
       GoRoute(path: '/admin-control', builder: (context, state) => const AdminControlCenterScreen()),
       GoRoute(path: '/admin-contact', builder: (context, state) => const AdminContactScreen()),
