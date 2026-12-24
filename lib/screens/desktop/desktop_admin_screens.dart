@@ -19,8 +19,8 @@ class DesktopAdminScreen extends StatelessWidget {
       (icon: Icons.people_outline, title: 'المستخدمون', subtitle: 'بحث، أدوار، حظر، توثيق', route: '/desktop-admin-users', ready: true),
       (icon: Icons.campaign_outlined, title: 'إشعار جماعي', subtitle: 'لكل المستخدمين أو لفئة', route: '/desktop-admin-broadcast', ready: true),
       (icon: Icons.insights_outlined, title: 'إحصائيات وسجلات', subtitle: 'نظرة عامة وسجلات الجلسات والقرارات', route: '/desktop-admin-stats', ready: true),
-      (icon: Icons.account_balance_outlined, title: 'المالية', subtitle: 'مدفوعات وإيصالات واسترداد وسحب', route: '/desktop-admin-finance', ready: false),
-      (icon: Icons.badge_outlined, title: 'توثيق الهوية', subtitle: 'مراجعة مستندات التوثيق', route: '/desktop-admin-identity', ready: false),
+      (icon: Icons.account_balance_outlined, title: 'المالية', subtitle: 'مدفوعات وإيصالات واسترداد وسحب', route: '/desktop-admin-finance', ready: true),
+      (icon: Icons.badge_outlined, title: 'توثيق الهوية', subtitle: 'مراجعة مستندات التوثيق', route: '/desktop-admin-identity', ready: true),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('لوحة التحكم'), centerTitle: true),
@@ -56,6 +56,8 @@ class DesktopAdminScreen extends StatelessWidget {
         '/desktop-admin-review' => const DesktopAdminReviewScreen(),
         '/desktop-admin-users' => const DesktopAdminUsersScreen(),
         '/desktop-admin-broadcast' => const DesktopAdminBroadcastScreen(),
+        '/desktop-admin-finance' => const DesktopAdminFinanceScreen(),
+        '/desktop-admin-identity' => const DesktopAdminIdentityReviewScreen(),
         _ => const DesktopAdminStatsScreen(),
       };
 }
@@ -649,5 +651,275 @@ class DesktopAdminStatsScreen extends StatelessWidget {
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// المالية: مدفوعات معلقة وإيصالات واستردادات وسحوبات، مع إجراءات المراجعة.
+/// أسماء الحقول داخل العناصر بتختلف شوية بين الدوال، فالعرض بيتسامح مع الأسماء
+/// الشائعة (id / paymentId / uid) والإجراء بيبعت المعرّف بالاسم اللي الدالة بتتوقعه.
+class DesktopAdminFinanceScreen extends StatelessWidget {
+  const DesktopAdminFinanceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('المالية'),
+          centerTitle: true,
+          bottom: const TabBar(tabs: [
+            Tab(text: 'مدفوعات معلقة'),
+            Tab(text: 'إيصالات'),
+            Tab(text: 'استردادات'),
+            Tab(text: 'سحوبات'),
+          ]),
+        ),
+        body: const TabBarView(children: [
+          _FinanceList(fn: 'adminListPendingPayments', itemsKey: 'payments', idKey: 'paymentId', action: 'adminReviewPayment', actionLabel: 'مراجعة', approve: true),
+          _FinanceList(fn: 'adminListPaymentReceipts', itemsKey: 'receipts', idKey: 'receiptId', action: 'adminReviewPayment', actionLabel: 'مراجعة', approve: true),
+          _FinanceList(fn: 'adminListRefunds', itemsKey: 'refunds', idKey: 'refundId', action: 'adminDecideRefund', actionLabel: 'قرار', approve: true),
+          _FinanceList(fn: 'adminListWithdrawals', itemsKey: 'withdrawals', idKey: 'withdrawalId', action: 'adminRejectPayout', actionLabel: 'رفض الصرف', approve: false),
+        ]),
+      ),
+    );
+  }
+}
+
+class _FinanceList extends StatefulWidget {
+  const _FinanceList({
+    required this.fn,
+    required this.itemsKey,
+    required this.idKey,
+    required this.action,
+    required this.actionLabel,
+    required this.approve,
+  });
+
+  final String fn;
+  final String itemsKey;
+  final String idKey;
+  final String action;
+  final String actionLabel;
+  final bool approve;
+
+  @override
+  State<_FinanceList> createState() => _FinanceListState();
+}
+
+class _FinanceListState extends State<_FinanceList> {
+  final _actions = DesktopActionsService.instance;
+  bool _loading = true;
+  String? _error;
+  String _busy = '';
+  List<Map<String, dynamic>> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await _actions.call(widget.fn, const {});
+      final raw = r[widget.itemsKey] ?? r['items'] ?? r['payments'] ?? r['receipts'] ?? r['refunds'] ?? r['withdrawals'];
+      if (!mounted) return;
+      setState(() {
+        _items = (raw is List ? raw : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل البيانات: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _act(Map<String, dynamic> item) async {
+    final id = (item[widget.idKey] ?? item['id'] ?? item['uid'] ?? '').toString();
+    if (id.isEmpty) return;
+    setState(() => _busy = id);
+    try {
+      await _actions.call(widget.action, {
+        widget.idKey: id,
+        'decision': widget.approve ? 'approved' : 'rejected',
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتنفذ الطلب.')));
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر تنفيذ الطلب: $e'),
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = '');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+        ),
+      );
+    }
+    if (_items.isEmpty) {
+      return const Center(child: Text('مفيش عناصر.', style: TextStyle(color: AppColors.muted)));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: _items.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
+      itemBuilder: (context, i) {
+        final it = _items[i];
+        final id = (it[widget.idKey] ?? it['id'] ?? it['uid'] ?? '').toString();
+        final amount = it['amount'] ?? it['value'] ?? it['total'];
+        return Card(
+          key: ValueKey('finance-$id'),
+          child: ListTile(
+            title: Text((it['title'] ?? it['note'] ?? it['userName'] ?? id).toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text([
+              if (amount is num) '${amount.toStringAsFixed(0)} ج.م',
+              (it['status'] ?? '').toString(),
+              (it['createdAt'] ?? it['at'] ?? '').toString(),
+            ].where((e) => e.isNotEmpty).join(' · ')),
+            trailing: TextButton(
+              onPressed: _busy.isEmpty ? () => _act(it) : null,
+              child: _busy == id
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(widget.actionLabel),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// مراجعة توثيق الهوية: قائمة الطلبات + قرار.
+class DesktopAdminIdentityReviewScreen extends StatefulWidget {
+  const DesktopAdminIdentityReviewScreen({super.key});
+
+  @override
+  State<DesktopAdminIdentityReviewScreen> createState() => _DesktopAdminIdentityReviewScreenState();
+}
+
+class _DesktopAdminIdentityReviewScreenState extends State<DesktopAdminIdentityReviewScreen> {
+  final _actions = DesktopActionsService.instance;
+  bool _loading = true;
+  String? _error;
+  String _busy = '';
+  List<Map<String, dynamic>> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await _actions.call('adminGetIdentityDocs', const {});
+      final raw = r['items'] ?? r['docs'] ?? r['requests'] ?? r['users'];
+      if (!mounted) return;
+      setState(() {
+        _items = (raw is List ? raw : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل طلبات التوثيق: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _decide(Map<String, dynamic> item, bool approve) async {
+    final uid = (item['uid'] ?? item['userId'] ?? item['id'] ?? '').toString();
+    if (uid.isEmpty) return;
+    setState(() => _busy = uid);
+    try {
+      await _actions.call('adminDecideIdentity', {'uid': uid, 'decision': approve ? 'approved' : 'rejected'});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(approve ? 'اتقبل التوثيق.' : 'اترفض التوثيق.')));
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر تنفيذ القرار: $e'),
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = '');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('توثيق الهوية'),
+        centerTitle: true,
+        actions: [IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
+      ),
+      body: Builder(builder: (context) {
+        if (_loading) return const Center(child: CircularProgressIndicator());
+        if (_error != null) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+            ),
+          );
+        }
+        if (_items.isEmpty) {
+          return const Center(child: Text('مفيش طلبات توثيق.', style: TextStyle(color: AppColors.muted)));
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.all(12),
+          itemCount: _items.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 6),
+          itemBuilder: (context, i) {
+            final it = _items[i];
+            final uid = (it['uid'] ?? it['userId'] ?? it['id'] ?? '').toString();
+            return Card(
+              key: ValueKey('identity-$uid'),
+              child: ListTile(
+                title: Text((it['name'] ?? it['fullName'] ?? uid).toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text([
+                  (it['status'] ?? it['identityStatus'] ?? '').toString(),
+                  (it['createdAt'] ?? it['submittedAt'] ?? '').toString(),
+                ].where((e) => e.isNotEmpty).join(' · ')),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton(onPressed: _busy.isEmpty ? () => _decide(it, true) : null, child: const Text('قبول')),
+                  TextButton(
+                    onPressed: _busy.isEmpty ? () => _decide(it, false) : null,
+                    style: TextButton.styleFrom(foregroundColor: Colors.red),
+                    child: const Text('رفض'),
+                  ),
+                  if (_busy == uid) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                ]),
+              ),
+            );
+          },
+        );
+      }),
+    );
   }
 }
