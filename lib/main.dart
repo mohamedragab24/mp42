@@ -10,7 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'app_router.dart';
 import 'desktop/desktop_layout.dart';
-import 'desktop/forced_surface.dart';
+import 'package:fahmani/desktop/forced_surface.dart';
 import 'hub/hub_common.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
