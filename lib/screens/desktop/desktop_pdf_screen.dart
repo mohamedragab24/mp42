@@ -21,6 +21,7 @@ class DesktopPdfScreen extends StatefulWidget {
     required this.fileId,
     this.title = 'ملف الكورس',
     this.kind = 'course',
+    this.signedUrl = '',
   });
 
   final String courseId;
@@ -29,6 +30,9 @@ class DesktopPdfScreen extends StatefulWidget {
 
   /// course | group — بيحدد دالة الرابط الموقّع.
   final String kind;
+
+  /// رابط موقّع جاهز (ملفات المجموعات بتيجي من getGroupMediaUrl).
+  final String signedUrl;
 
   @override
   State<DesktopPdfScreen> createState() => _DesktopPdfScreenState();
@@ -55,11 +59,11 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
       _error = null;
     });
     try {
-      final r = await _actions.call(
-        widget.kind == 'group' ? 'getGroupFileUrl' : 'getCourseFileUrl',
-        {'courseId': widget.courseId, 'fileId': widget.fileId},
-      );
-      final url = (r['url'] ?? '').toString();
+      var url = widget.signedUrl;
+      if (url.isEmpty) {
+        final r = await _actions.call('getCourseFileUrl', {'courseId': widget.courseId, 'fileId': widget.fileId});
+        url = (r['url'] ?? '').toString();
+      }
       if (url.isEmpty) throw Exception('الرابط مش متاح دلوقتي. حاول تاني.');
 
       final dir = await getTemporaryDirectory();

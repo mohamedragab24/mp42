@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_actions_service.dart';
+import 'desktop_pdf_screen.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -23,6 +24,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
   List<Map<String, dynamic>> _videos = const [];
   List<Map<String, dynamic>> _files = const [];
   List<Map<String, dynamic>> _sessions = const [];
+  List<Map<String, dynamic>> _quizzes = const [];
   bool _loading = true;
   String? _error;
 
@@ -48,6 +50,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         _videos = l('videos');
         _files = l('files');
         _sessions = l('sessions');
+        _quizzes = l('quizzes');
         _loading = false;
       });
     } catch (e) {
@@ -56,6 +59,38 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         _error = e is DesktopApiException ? e.message : 'تعذّر تحميل المجموعة: $e';
         _loading = false;
       });
+    }
+  }
+
+  /// ملفات المجموعة بتفتح بالرابط الموقّع من getGroupMediaUrl (صلاحية قصيرة)،
+  /// وبعدها العارض الداخلي بالعلامة المائية.
+  Future<void> _openGroupFile(Map<String, dynamic> f) async {
+    final id = (f['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final title = (f['title'] ?? f['name'] ?? 'ملف المجموعة').toString();
+    try {
+      final r = await DesktopActionsService.instance.call('getGroupMediaUrl', {
+        'groupId': widget.groupId,
+        'kind': 'files',
+        'id': id,
+      });
+      final url = (r['url'] ?? '').toString();
+      if (url.isEmpty) throw Exception('الرابط مش متاح دلوقتي.');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => DesktopPdfScreen(
+          courseId: widget.groupId,
+          fileId: id,
+          title: title,
+          kind: 'group',
+          signedUrl: url,
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر فتح الملف: $e'),
+      ));
     }
   }
 
@@ -173,9 +208,22 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                 ..._files.map((f) => ListTile(
                       key: ValueKey('desktop-group-file-${f['id']}'),
                       leading: const Icon(Icons.picture_as_pdf_outlined),
-                      title: Text((f['title'] ?? '').toString()),
+                      title: Text((f['title'] ?? f['name'] ?? '').toString()),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => _openGroupFile(f),
                     )),
                 if (_files.isEmpty) const _Empty('مفيش ملفات لسه'),
+              ]),
+              _section('الاختبارات', [
+                ListTile(
+                  key: const ValueKey('desktop-group-quizzes'),
+                  leading: const Icon(Icons.quiz_outlined, color: AppColors.primaryDark),
+                  title: const Text('اختبارات المجموعة'),
+                  subtitle: Text(_quizzes.isEmpty ? 'افتح القائمة' : '${_quizzes.length} اختبار'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => context.push(
+                      '/desktop-group-quizzes/${widget.groupId}?name=${Uri.encodeComponent((_group?['name'] ?? '').toString())}'),
+                ),
               ]),
               _section('الجلسات (${_sessions.length})', [
                 ..._sessions.map((s) => ListTile(
