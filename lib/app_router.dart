@@ -258,6 +258,10 @@ GoRouter buildRouter() {
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.
+      GoRoute(
+        path: '/desktop-mufhem/:mufhemId',
+        builder: (context, state) => DesktopMufhemScreen(mufhemId: state.pathParameters['mufhemId']!),
+      ),
       GoRoute(path: '/desktop-groups', builder: (context, state) => const DesktopGroupsScreen()),
       GoRoute(path: '/desktop-istifhams', builder: (context, state) => const DesktopIstifhamsScreen()),
       GoRoute(path: '/desktop-mufhems', builder: (context, state) => const DesktopMufhemsScreen()),

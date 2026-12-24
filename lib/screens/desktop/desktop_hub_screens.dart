@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
@@ -144,6 +145,130 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
                       ),
                     ))
                 .toList(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// بروفايل مفهم: بياناته + أعماله المعتمدة، والضغط على عمل بيفتح تفاصيله.
+class DesktopMufhemScreen extends StatefulWidget {
+  const DesktopMufhemScreen({super.key, required this.mufhemId});
+  final String mufhemId;
+
+  @override
+  State<DesktopMufhemScreen> createState() => _DesktopMufhemScreenState();
+}
+
+class _DesktopMufhemScreenState extends State<DesktopMufhemScreen> {
+  final _api = DesktopApiService();
+  Map<String, dynamic> _profile = const {};
+  List<Map<String, dynamic>> _works = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.mufhemProfile(widget.mufhemId);
+      if (!mounted) return;
+      setState(() {
+        _profile = (data['profile'] as Map?)?.cast<String, dynamic>() ?? const {};
+        _works = (data['works'] as List? ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل المفهم: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (_profile['fullName'] ?? '').toString();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(name.isEmpty ? 'المفهم' : name),
+        centerTitle: true,
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+      ),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)));
+          }
+          final bio = (_profile['bio'] ?? '').toString();
+          final spec = (_profile['specialization'] ?? '').toString();
+          final rating = _profile['rating'];
+          final count = _profile['ratingCount'];
+          return DesktopPage(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                Row(children: [
+                  CircleAvatar(
+                    radius: 34,
+                    backgroundColor: AppColors.emeraldLight,
+                    backgroundImage: (_profile['profilePictureUrl'] ?? '').toString().isNotEmpty
+                        ? NetworkImage(_profile['profilePictureUrl'].toString())
+                        : null,
+                    child: (_profile['profilePictureUrl'] ?? '').toString().isEmpty
+                        ? const Icon(Icons.person, size: 34, color: AppColors.primaryDark)
+                        : null,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name.isEmpty ? 'بدون اسم' : name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                      if (spec.isNotEmpty) Text(spec, style: const TextStyle(color: AppColors.muted)),
+                      if (rating is num && rating > 0)
+                        Text('⭐ ${rating.toStringAsFixed(1)}${count is num && count > 0 ? " ($count)" : ""}',
+                            style: const TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.bold)),
+                    ]),
+                  ),
+                ]),
+                if (bio.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(bio, style: const TextStyle(height: 1.6)),
+                  ),
+                const SizedBox(height: 20),
+                Text('أعماله (${_works.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                const SizedBox(height: 10),
+                if (_works.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('مفيش أعمال معتمدة للمفهم ده.', style: TextStyle(color: AppColors.muted)),
+                  )
+                else
+                  DesktopGrid(
+                    items: _works
+                        .map((w) => Card(
+                              key: ValueKey('desktop-mufhem-work-${w['id']}'),
+                              child: ListTile(
+                                leading: const Icon(Icons.work_outline, color: AppColors.primaryDark),
+                                title: Text((w['title'] ?? '').toString()),
+                                subtitle: Text((w['category'] ?? '').toString()),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+              ],
+            ),
           );
         },
       ),

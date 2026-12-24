@@ -350,6 +350,7 @@ class DesktopMufhemsTab extends StatelessWidget {
       keyPrefix: 'desktop-mufhems',
       title: 'المفهمين',
       emptyText: 'مفيش مفهمين معروضين دلوقتي.',
+      onTapItem: (item) => context.push('/desktop-mufhem/${item.id}'),
       load: () async {
         final data = await DesktopApiService().publicProfiles();
         final raw = data['profiles'];

@@ -102,6 +102,10 @@ class DesktopApiService {
   Future<Map<String, dynamic>> myCertificates() async =>
       _call('getMyCertificates', await token(), const {});
 
+  /// بروفايل مفهم + أعماله.
+  Future<Map<String, dynamic>> mufhemProfile(String mufhemId) async =>
+      _call('desktopMufhem', await token(), {'mufhemId': mufhemId});
+
   /// مجموعة واحدة بكل محتواها.
   Future<Map<String, dynamic>> groupDetail(String groupId) async =>
       _call('desktopGroup', await token(), {'groupId': groupId});
