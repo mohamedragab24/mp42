@@ -24,12 +24,6 @@ List<Widget> desktopAppBarActions(BuildContext context) => [
         onPressed: () => context.push('/desktop-notifications'),
       ),
       IconButton(
-        key: const ValueKey('desktop-open-messages'),
-        tooltip: 'الرسائل',
-        icon: const Icon(Icons.chat_bubble_outline),
-        onPressed: () => context.push('/desktop-messages'),
-      ),
-      IconButton(
         key: const ValueKey('desktop-open-account'),
         tooltip: 'حسابي',
         icon: const Icon(Icons.person_outline),
