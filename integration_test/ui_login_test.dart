@@ -185,6 +185,9 @@ void main() {
       }
 
       // ٦) شاشات حسابي والإشعارات من أزرار الـAppBar.
+      // بنرجع للتابات الأول (شاشة الدرس مالها أزرار الحساب).
+      GoRouter.of(tester.element(find.byKey(const ValueKey('desktop-video')))).go('/home');
+      await _pumpUntil(tester, find.byKey(const ValueKey('desktop-open-account')), tries: 40);
       await tester.tap(find.byKey(const ValueKey('desktop-open-account')));
       await _pumpUntil(tester, find.byKey(const ValueKey('desktop-signout')), tries: 60);
       await tester.pump(const Duration(seconds: 1));

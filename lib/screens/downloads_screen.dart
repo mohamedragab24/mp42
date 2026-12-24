@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/auth_state.dart';
 import '../services/download_service.dart';
 import '../theme/app_theme.dart';
 
@@ -16,7 +17,8 @@ class DownloadsScreen extends StatefulWidget {
 class _DownloadsScreenState extends State<DownloadsScreen> {
   late Future<List<DownloadItem>> _f = _load();
 
-  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
+  // على ويندوز مفيش FirebaseAuth، فبناخد المعرّف من جلسة REST.
+  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? AuthState.uid.value;
 
   Future<List<DownloadItem>> _load() => DownloadService.instance.list(_uid);
 
