@@ -361,6 +361,14 @@ class DesktopIstifhamsTab extends StatelessWidget {
       itemsKey: 'istifhams',
       emptyText: 'مفيش استفهامات طلبتها لسه.',
       onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
+      extraActions: [
+        IconButton(
+          key: const ValueKey('desktop-new-istifham'),
+          tooltip: 'طرح استفهام جديد',
+          onPressed: () => context.push('/desktop-istifham-new'),
+          icon: const Icon(Icons.add_circle_outline),
+        ),
+      ],
     );
   }
 }
@@ -411,6 +419,7 @@ class DesktopCategoryList extends StatefulWidget {
     required this.itemsKey,
     required this.emptyText,
     this.onTapItem,
+    this.extraActions = const [],
     this.embedded = false,
   });
 
@@ -420,6 +429,9 @@ class DesktopCategoryList extends StatefulWidget {
   final String itemsKey;
   final String emptyText;
   final void Function(DesktopItem item)? onTapItem;
+
+  /// أزرار إضافية في شريط العنوان (زي «طلب استفهام جديد»).
+  final List<Widget> extraActions;
 
   /// نفس فكرة DesktopList.embedded: التبويب عنده AppBar، فمفيش شريط تاني.
   final bool embedded;

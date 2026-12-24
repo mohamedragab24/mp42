@@ -240,6 +240,21 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
               _row('دوري', role == 'mufhem' ? 'مُفهّم' : (role == 'mustafhem' ? 'مستفهم' : 'إدارة')),
               if (amount is num && amount > 0) _row('المبلغ', '$amount ج.م'),
               if ((d['meetingTime'] ?? '').toString().isNotEmpty) _row('ميعاد الجلسة', d['meetingTime'].toString()),
+              if (role == 'mufhem')
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 6),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      key: const ValueKey('desktop-istifham-offer-btn'),
+                      onPressed: () => context.push(
+                        '/desktop-istifham-offer/${widget.istifhamId}?title=${Uri.encodeComponent(title)}',
+                      ),
+                      icon: const Icon(Icons.local_offer_outlined),
+                      label: const Text('قدّم عرض'),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 18),
               Text('العروض (${_offers.length})', style: const TextStyle(fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),

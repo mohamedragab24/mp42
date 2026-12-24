@@ -17,6 +17,7 @@ import 'screens/course_detail_screen.dart';
 import 'screens/lesson_player_screen.dart';
 import 'screens/desktop/desktop_course_screen.dart';
 import 'screens/desktop/desktop_quiz_screen.dart';
+import 'screens/desktop/desktop_istifham_actions.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
@@ -305,6 +306,14 @@ GoRouter buildRouter() {
       GoRoute(
         path: '/desktop-course/:courseId',
         builder: (context, state) => DesktopCourseScreen(courseId: state.pathParameters['courseId']!),
+      ),
+      GoRoute(path: '/desktop-istifham-new', builder: (context, state) => const DesktopNewIstifhamScreen()),
+      GoRoute(
+        path: '/desktop-istifham-offer/:requestId',
+        builder: (context, state) => DesktopMakeOfferScreen(
+          requestId: state.pathParameters['requestId']!,
+          requestTitle: state.uri.queryParameters['title'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/desktop-quiz/:courseId/:quizId',
