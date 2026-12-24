@@ -164,6 +164,15 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
           centerTitle: true,
           actions: [
             IconButton(
+              key: const ValueKey('teaching-courses-new'),
+              tooltip: 'رفع كورس جديد',
+              onPressed: () async {
+                await context.push('/desktop-course-new');
+                if (context.mounted) _load();
+              },
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+            IconButton(
               key: const ValueKey('teaching-courses-refresh'),
               tooltip: 'تحديث',
               onPressed: _loading ? null : _load,
