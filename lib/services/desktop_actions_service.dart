@@ -109,6 +109,15 @@ class DesktopActionsService {
   }) =>
       call('reportLessonProgress', {'courseId': courseId, 'lessonId': lessonId, 'completed': completed});
 
+  /// تسجيل ثواني مشاهدة فعلية (دفعة ١..١٨٠ ثانية) — بيها بيتحسب التقدم
+  /// بالدقايق (percentByMinutes / watchedSeconds) على السيرفر.
+  Future<Map<String, dynamic>> reportWatchTime({
+    required String courseId,
+    required String lessonId,
+    required int seconds,
+  }) =>
+      call('reportWatchTime', {'courseId': courseId, 'lessonId': lessonId, 'seconds': seconds});
+
   // ------------------------------ الإشعارات ------------------------------
 
   Future<int> markNotificationsRead({List<String> ids = const []}) async {

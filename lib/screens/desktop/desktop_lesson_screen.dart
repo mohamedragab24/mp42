@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/device_lock_service.dart';
 import '../../theme/app_theme.dart';
@@ -30,6 +31,9 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   Player? _player;
   VideoController? _video;
   Timer? _renewTimer;
+  Timer? _progressTimer;
+  StreamSubscription<bool>? _doneSub;
+  bool _reportedDone = false;
   String _sessionId = '';
   String _deviceId = '';
   String _title = '';
@@ -87,6 +91,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       final renewMs = res['renewInMs'];
       final every = renewMs is num && renewMs >= 15000 ? Duration(milliseconds: renewMs.toInt()) : const Duration(minutes: 1);
       _renewTimer = Timer.periodic(every, (_) => _renew());
+      _watchProgress(player);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -94,6 +99,43 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         _error = e is DesktopApiException ? e.message : 'تعذّر تشغيل الدرس: $e';
       });
     }
+  }
+
+  /// التقدم بالدقايق: الموبايل بيسجّل إتمام الدرس بس، وويندوز مكانش بيسجّل أي
+  /// حاجة. بنبعت ثواني المشاهدة الفعلية كل دقيقة (reportWatchTime) عشان نسبة
+  /// التقدم بالدقايق تتحدث، وبنسجّل الإتمام لما الفيديو يخلص (reportLessonProgress).
+  void _watchProgress(Player player) {
+    if (widget.kind != 'course') return;
+    _progressTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!player.state.playing) return;
+      DesktopActionsService.instance
+          .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: 60)
+          .catchError((_) => <String, dynamic>{});
+    });
+    _doneSub = player.stream.completed.listen((done) {
+      if (done && !_reportedDone) _reportCompleted();
+    });
+  }
+
+  void _reportCompleted() {
+    _reportedDone = true;
+    DesktopActionsService.instance
+        .reportLessonProgress(courseId: widget.courseId, lessonId: widget.lessonId, completed: true)
+        .then((res) {
+      if (!mounted) return;
+      final certId = (res['certificateId'] ?? '').toString();
+      if (certId.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('مبروك! الكورس خلص والشهادة جاهزة في «شهاداتي».')),
+        );
+      } else if (res['finalExamRequired'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('باقي الاختبار النهائي عشان تاخد الشهادة.')),
+        );
+      }
+    }).catchError((_) {
+      // رفض من السيرفر (زي اختبار نصفي ناقص) أو انقطاع شبكة: مش بنقفل الفيديو.
+    });
   }
 
   Future<void> _renew() async {
@@ -123,6 +165,8 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   @override
   void dispose() {
     _renewTimer?.cancel();
+    _progressTimer?.cancel();
+    _doneSub?.cancel();
     final p = _player;
     if (p != null) {
       p.dispose();

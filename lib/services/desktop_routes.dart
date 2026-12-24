@@ -35,7 +35,7 @@ String? desktopRouteForNotification(Map<String, dynamic> raw) {
   }
   if (type.startsWith('verification_') || type.startsWith('account_')) return '/desktop-account';
   if (type == 'admin_warning') return '/desktop-support';
-  if (type.startsWith('wallet_') || type.startsWith('refund_')) return null; // المحفظة على الموقع
+  if (type.startsWith('wallet_') || type.startsWith('refund_')) return '/desktop-wallet';
   if (type == 'certificate_issued') return '/desktop-certificates';
   if (type == 'quiz_graded') {
     if (courseId.isNotEmpty) return '/desktop-course/$courseId';
@@ -118,6 +118,6 @@ String? desktopRouteFor(String? mobileRoute) {
   if (path.startsWith('/portfolio/')) return withId('/portfolio/', '/desktop-work');
   if (path.startsWith('/mufhems/')) return withId('/mufhems/', '/desktop-mufhem');
   if (path.startsWith('/teachers/')) return withId('/teachers/', '/desktop-mufhem');
-  if (path.startsWith('/wallet')) return null; // المحفظة على الموقع
+  if (path == '/wallet' || path.startsWith('/wallet/')) return '/desktop-wallet';
   return null;
 }

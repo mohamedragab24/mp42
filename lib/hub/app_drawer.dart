@@ -92,7 +92,13 @@ class AppDrawer extends StatelessWidget {
               ),
               // أعلى «المزيد»: حسابي ثم المحفظة مباشرة تحته
               item(Icons.person_outline, 'حسابي', '/account'),
-              web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet', subtitle: 'الشحن والسحب على صفحة الويب'),
+              // المحفظة: على ويندوز شاشة داخل التطبيق (getMyWallet)، وعلى الموبايل
+              // زي ما كانت — صفحة الويب.
+              if (Platform.isWindows)
+                item(Icons.account_balance_wallet_outlined, 'المحفظة', '/desktop-wallet')
+              else
+                web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet',
+                    subtitle: 'الشحن والسحب على صفحة الويب'),
               item(Icons.groups_outlined, 'المجموعات', '/groups'),
               item(Icons.favorite_border, 'المفضلة', '/favorites'),
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),

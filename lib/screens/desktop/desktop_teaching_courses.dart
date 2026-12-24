@@ -105,7 +105,7 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
     if (ok != true) return;
     setState(() => _busyId = id);
     try {
-      await _actions.call(stop ? 'stopSelling' : 'resumeSelling', {'courseId': id});
+      await _actions.call(stop ? 'stopSelling' : 'resumeSelling', {'id': id});
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(stop ? 'اتوقف بيع الكورس.' : 'رجع الكورس للبيع.')),
@@ -117,6 +117,27 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
       setState(() => _busyId = '');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(e is DesktopApiException ? e.message : 'تعذّر تنفيذ الطلب: $e'),
+      ));
+    }
+  }
+
+  Future<void> _submit(Map<String, dynamic> course) async {
+    final id = (course['id'] ?? '').toString();
+    if (id.isEmpty || _busyId.isNotEmpty) return;
+    setState(() => _busyId = id);
+    try {
+      await _actions.call('submitForReview', {'kind': 'course', 'id': id});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اترسل الكورس للمراجعة. هيظهر للطلاب بعد الموافقة.')),
+      );
+      setState(() => _busyId = '');
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyId = '');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر إرسال الكورس للمراجعة: $e'),
       ));
     }
   }
@@ -245,6 +266,15 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
               ],
             ),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (status == 'draft' || status == 'rejected')
+                TextButton.icon(
+                  key: ValueKey('teaching-course-submit-$id'),
+                  onPressed: _busyId.isEmpty ? () => _submit(c) : null,
+                  icon: _busyId == id
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.send_outlined, size: 18),
+                  label: const Text('إرسال للمراجعة'),
+                ),
               if (canStop || canResume)
                 TextButton.icon(
                   key: ValueKey('teaching-course-${canStop ? 'stop' : 'resume'}-$id'),

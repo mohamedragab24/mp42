@@ -17,6 +17,7 @@ import 'desktop_tabs.dart';
 List<Widget> desktopAppBarActions(BuildContext context) => [
       // تبديل الوضع (مفهم/مستفهم) جنب الإشعارات، وبعده الرسائل، وبعده حسابي.
       const DesktopRoleToggleButton(),
+      const DesktopMessagesButton(),
       IconButton(
         key: const ValueKey('desktop-open-notifications'),
         tooltip: 'الإشعارات',
@@ -30,6 +31,69 @@ List<Widget> desktopAppBarActions(BuildContext context) => [
         onPressed: () => context.push('/desktop-account'),
       ),
     ];
+
+/// أيقونة الرسائل في شريط العنوان مع شارة عدد غير المقروء (directChatUnreadCount).
+class DesktopMessagesButton extends StatefulWidget {
+  const DesktopMessagesButton({super.key});
+
+  @override
+  State<DesktopMessagesButton> createState() => _DesktopMessagesButtonState();
+}
+
+class _DesktopMessagesButtonState extends State<DesktopMessagesButton> {
+  int _unread = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await DesktopActionsService.instance.call('directChatUnreadCount', const {});
+      final c = r['count'];
+      final n = c is num ? c.toInt() : int.tryParse('$c') ?? 0;
+      if (!mounted) return;
+      setState(() => _unread = n < 0 ? 0 : n);
+    } catch (_) {
+      // من غير شبكة أو قبل نشر الدالة: الشارة تفضل مخفية والزر شغال.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          key: const ValueKey('desktop-open-messages'),
+          tooltip: 'الرسائل',
+          icon: const Icon(Icons.chat_bubble_outline),
+          onPressed: () async {
+            await context.push('/desktop-messages');
+            _load();
+          },
+        ),
+        if (_unread > 0)
+          Positioned(
+            top: 6,
+            right: 6,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(10)),
+                child: Text(
+                  _unread > 99 ? '٩٩+' : '$_unread',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 /// زر تبديل الوضع في شريط العنوان: بيعرض الوضع الحالي ويبدّل بين مفهم/مستفهم
 /// بنفس دالة السيرفر desktopRole اللي شاشة «حسابي» بتستخدمها.
