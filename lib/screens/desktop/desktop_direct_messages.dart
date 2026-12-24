@@ -147,7 +147,7 @@ class _DesktopDirectMessagesScreenState extends State<DesktopDirectMessagesScree
                   return ListTile(
                     key: ValueKey('direct-chat-$id'),
                     selected: active,
-                    selectedTileColor: AppColors.primaryLight.withValues(alpha: 0.35),
+                    selectedTileColor: AppColors.primaryLight.withOpacity(0.35),
                     leading: CircleAvatar(
                       backgroundColor: AppColors.primaryLight,
                       backgroundImage: (c['teacherAvatar'] ?? '').toString().isNotEmpty

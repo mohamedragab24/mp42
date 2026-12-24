@@ -231,7 +231,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
                   bottom: 12,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(color: AppColors.primaryDark.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(12)),
+                    decoration: BoxDecoration(color: AppColors.primaryDark.withOpacity(0.9), borderRadius: BorderRadius.circular(12)),
                     child: Text(_notice!, style: const TextStyle(color: Colors.white, fontSize: 13)),
                   ),
                 ),

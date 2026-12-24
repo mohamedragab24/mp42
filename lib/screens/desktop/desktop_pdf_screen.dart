@@ -148,7 +148,7 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
           // العلامة المائية فوق الصفحة، مش بتلتقط أي لمس فالسكرول شغال عادي.
           Positioned.fill(
             child: IgnorePointer(
-              child: MovingWatermark(extra: _who, copies: 4, fontSize: 11, color: AppColors.paper.withValues(alpha: 0.42)),
+              child: MovingWatermark(extra: _who, copies: 4, fontSize: 11, color: AppColors.paper.withOpacity(0.42)),
             ),
           ),
         ]);

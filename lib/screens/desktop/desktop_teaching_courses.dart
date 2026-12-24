@@ -337,7 +337,7 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: _statusColor(status).withValues(alpha: 0.12),
+                      color: _statusColor(status).withOpacity(0.12),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(_statusLabel(status),

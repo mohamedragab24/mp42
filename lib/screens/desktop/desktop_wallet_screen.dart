@@ -145,7 +145,7 @@ class _DesktopWalletScreenState extends State<DesktopWalletScreen> {
                   const SizedBox(height: 12),
                   Text(
                     'الشحن والسحب من صفحة الويب أو تطبيق الموبايل.',
-                    style: TextStyle(color: AppColors.paper.withValues(alpha: 0.8), fontSize: 12),
+                    style: TextStyle(color: AppColors.paper.withOpacity(0.8), fontSize: 12),
                   ),
                 ]),
               ),
