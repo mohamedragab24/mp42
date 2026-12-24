@@ -329,6 +329,42 @@ class DesktopIstifhamScreen extends StatefulWidget {
 }
 
 class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
+
+  /// دخول اجتماع الاستفهام (Agora) بتوكن من الـWorker.
+  Future<void> _joinIstifhamMeeting() async {
+    try {
+      final d = await DesktopAgoraService.instance.meetingToken(widget.istifhamId);
+      final appId = (d['appId'] ?? '').toString().trim();
+      final channel = (d['channel'] ?? '').toString().trim();
+      final token = (d['token'] ?? '').toString().trim();
+      final uidValue = d['uid'];
+      final agoraUid = uidValue is num ? uidValue.toInt() : int.tryParse('$uidValue') ?? 0;
+      if (appId.isEmpty || channel.isEmpty || token.isEmpty || agoraUid <= 0) {
+        throw Exception('بيانات الاجتماع مش مكتملة من السيرفر.');
+      }
+      if (!mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AgoraMeetingRoom(
+            appId: appId,
+            channel: channel,
+            token: token,
+            uid: agoraUid,
+            displayName: AuthState.displayName.value.isEmpty ? 'مستخدم' : AuthState.displayName.value,
+            moderator: d['moderator'] == true,
+            requestId: widget.istifhamId,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر دخول الاجتماع: $e'),
+      ));
+    }
+  }
+
+
   final _api = DesktopApiService();
   Map<String, dynamic>? _data;
   List<Map<String, dynamic>> _offers = const [];
@@ -392,6 +428,20 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
               _row('دوري', role == 'mufhem' ? 'مُفهّم' : (role == 'mustafhem' ? 'مستفهم' : 'إدارة')),
               if (amount is num && amount > 0) _row('المبلغ', '$amount ج.م'),
               if ((d['meetingTime'] ?? '').toString().isNotEmpty) _row('ميعاد الجلسة', d['meetingTime'].toString()),
+              // اجتماع الاستفهام: توكن من Worker بـmeetingToken ثم شاشة الاجتماع.
+              if ((d['meetingTime'] ?? '').toString().isNotEmpty || d['meetingActive'] == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      key: const ValueKey('desktop-istifham-join-meeting'),
+                      onPressed: () => _joinIstifhamMeeting(),
+                      icon: const Icon(Icons.video_call_outlined),
+                      label: const Text('دخول الاجتماع'),
+                    ),
+                  ),
+                ),
               if (role == 'mufhem')
                 Padding(
                   padding: const EdgeInsets.only(top: 6, bottom: 6),
