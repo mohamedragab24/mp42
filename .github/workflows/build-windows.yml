@@ -199,6 +199,20 @@ jobs:
 
       # جولة فحص كاملة: بتلف على كل شاشات الموبايل على نسخة ويندوز وبتسجّل
       # لكل شاشة (فتحت؟ عدد العناصر؟ نصوص خطأ؟) وبتصوّرها.
+      - name: Raise display resolution (for 1920/2560 proofs)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try {
+            Add-Type -AssemblyName System.Windows.Forms
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            Write-Host "display before: $($b.Width)x$($b.Height)"
+            try { Set-DisplayResolution -Width 2560 -Height 1440 -Force -ErrorAction Stop; Write-Host 'Set-DisplayResolution ok' } catch { Write-Host "Set-DisplayResolution unavailable: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 2
+            $a = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            Write-Host "display after: $($a.Width)x$($a.Height)"
+          } catch { Write-Host "display step skipped: $($_.Exception.Message)" }
+
       - name: Full screen walk (real UI)
         shell: pwsh
         continue-on-error: true

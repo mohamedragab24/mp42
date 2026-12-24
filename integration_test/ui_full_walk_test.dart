@@ -3,6 +3,7 @@
 // وبيسجّل لكل واحدة: فتحت ولا لأ، النصوص اللي ظهرت، عدد العناصر، وصورة PNG.
 // النتيجة بتتكتب في ui-walk-report.json وبتترفع مع البيلد.
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -59,32 +60,38 @@ const List<List<String>> kRoutes = [
   ['/desktop-support', 'desktop-support', 'yes'],
 ];
 
-/// تصوير بمقاس منطقي محدد: بيستخدمه إثبات المقاسات (1366/1920/2560).
-Future<void> _captureAt(WidgetTester tester, String path, Size size) async {
+/// تغيير مقاس نافذة ويندوز الحقيقية (Win32) — عشان صور المقاسات تبقى بمقاس
+/// الشاشة فعلاً، مش سطح اختبار وهمي بيصغّر الرسم.
+void _resizeWindow(Size s) {
+  if (!Platform.isWindows) return;
   try {
-    final views = tester.binding.renderViews;
-    if (views.isEmpty) return;
-    final layer = views.first.debugLayer;
-    if (layer is! OffsetLayer) return;
-    final image = await layer.toImage(Offset.zero & size);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    if (bytes == null) return;
-    File(path).writeAsBytesSync(bytes.buffer.asUint8List());
+    final u = ffi.DynamicLibrary.open('user32.dll');
+    final getActiveWindow = u.lookupFunction<ffi.IntPtr Function(), int Function()>('GetActiveWindow');
+    final setWindowPos = u.lookupFunction<
+        ffi.Int32 Function(ffi.IntPtr, ffi.IntPtr, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Uint32),
+        int Function(int, int, int, int, int, int, int)>('SetWindowPos');
+    final hwnd = getActiveWindow();
+    if (hwnd == 0) return;
+    // SWP_NOZORDER | SWP_SHOWWINDOW
+    setWindowPos(hwnd, 0, 0, 0, s.width.toInt(), s.height.toInt(), 0x0004 | 0x0040);
   } catch (_) {}
 }
 
-Future<void> _capture(WidgetTester tester, String path) async {
+Future<String> _capture(WidgetTester tester, String path) async {
   try {
     final views = tester.binding.renderViews;
-    if (views.isEmpty) return;
+    if (views.isEmpty) return 'no-view';
     final view = views.first;
     final layer = view.debugLayer;
-    if (layer is! OffsetLayer) return;
+    if (layer is! OffsetLayer) return 'no-layer';
     final image = await layer.toImage(Offset.zero & view.size);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    if (bytes == null) return;
+    if (bytes == null) return 'no-bytes';
     File(path).writeAsBytesSync(bytes.buffer.asUint8List());
-  } catch (_) {}
+    return '${image.width}x${image.height}';
+  } catch (e) {
+    return 'err:$e';
+  }
 }
 
 List<String> _texts({int max = 12}) {
@@ -164,15 +171,18 @@ void main() {
       [1920.0, 1080.0],
       [2560.0, 1440.0],
     ]) {
-      await tester.binding.setSurfaceSize(Size(sz[0], sz[1]));
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pump(const Duration(milliseconds: 600));
-      await _captureAt(tester, 'walk-size-${sz[0].toInt()}-home.png', Size(sz[0], sz[1]));
-      print('WALK_SIZE ${sz[0].toInt()}x${sz[1].toInt()} rail=${find.byKey(const ValueKey('desktop-rail')).evaluate().isNotEmpty}');
+      _resizeWindow(Size(sz[0], sz[1]));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      final got = await _capture(tester, 'walk-size-${sz[0].toInt()}-home.png');
+      print('WALK_SIZE ${sz[0].toInt()}x${sz[1].toInt()} captured=$got rail=${find.byKey(const ValueKey('desktop-rail')).evaluate().isNotEmpty}');
     }
     // نرجّع المقاس الافتراضي للجولة.
-    await tester.binding.setSurfaceSize(null);
-    await tester.pump(const Duration(milliseconds: 600));
+    _resizeWindow(const Size(1366, 768));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
 
     final results = <Map<String, dynamic>>[];
     for (final r in kRoutes) {
