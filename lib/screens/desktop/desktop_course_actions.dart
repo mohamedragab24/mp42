@@ -38,6 +38,8 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
   Map<String, dynamic> _rating = const {};
   bool _rated = false;
   bool _eligibleToRate = false;
+  bool? _fav;
+  bool _favBusy = false;
 
   @override
   void initState() {
@@ -48,6 +50,7 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final results = await Future.wait<dynamic>([
+      _safe(() => _actions.call('isFavorite', {'kind': 'course', 'id': widget.courseId})),
       _safe(() => _actions.purchasedCourseIds()),
       _safe(() => _actions.courseQuizzes(widget.courseId)),
       _safe(() => _actions.courseFiles(widget.courseId)),
@@ -55,12 +58,14 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
       _safe(() => _actions.myRatingStatus(kind: 'course', courseId: widget.courseId)),
     ]);
     if (!mounted) return;
-    final ids = results[0];
-    final quizzes = results[1];
-    final files = results[2];
-    final ratings = results[3];
-    final status = results[4];
+    final favRes = results[0];
+    final ids = results[1];
+    final quizzes = results[2];
+    final files = results[3];
+    final ratings = results[4];
+    final status = results[5];
     setState(() {
+      _fav = favRes is Map ? favRes['favorite'] == true : null;
       _owned = ids is Set<String> && ids.contains(widget.courseId);
       _quizzes = quizzes is Map
           ? (quizzes['items'] as List? ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
@@ -90,6 +95,24 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
   }
 
   // ------------------------------ الشراء ------------------------------
+
+  Future<void> _toggleFavorite() async {
+    final next = !(_fav == true);
+    setState(() => _favBusy = true);
+    try {
+      await _actions.call(next ? 'addFavorite' : 'removeFavorite', {'kind': 'course', 'id': widget.courseId});
+      if (!mounted) return;
+      setState(() {
+        _fav = next;
+        _favBusy = false;
+      });
+      _snack(next ? 'اتضاف للمفضلة.' : 'اتشال من المفضلة.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _favBusy = false);
+      _snack(e is DesktopApiException ? e.message : 'تعذّر تحديث المفضلة');
+    }
+  }
 
   Future<void> _buy() async {
     final priceText = widget.price > 0 ? '${widget.price.toStringAsFixed(0)} ج.م' : 'الكورس';
@@ -275,6 +298,18 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
     final avg = (_rating['average'] is num) ? (_rating['average'] as num).toDouble() : 0.0;
     final count = (_rating['count'] is num) ? (_rating['count'] as num).toInt() : 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: TextButton.icon(
+          key: const ValueKey('course-favorite-toggle'),
+          onPressed: _favBusy ? null : _toggleFavorite,
+          icon: _favBusy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(_fav == true ? Icons.favorite : Icons.favorite_border,
+                  color: _fav == true ? Colors.red : AppColors.muted),
+          label: Text(_fav == true ? 'في المفضلة' : 'أضف للمفضلة'),
+        ),
+      ),
       if (!_owned)
         Card(
           color: AppColors.primaryLight,
