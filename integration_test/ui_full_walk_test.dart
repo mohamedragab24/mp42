@@ -67,11 +67,18 @@ Future<String> _captureAt(WidgetTester tester, String path, Size size) async {
     if (views.isEmpty) return 'no-view';
     final layer = views.first.debugLayer;
     if (layer is! OffsetLayer) return 'no-layer';
-    // السطح الإجباري بيرسم التطبيق بالمقاس المطلوب ويصغّره للنافذة، فبنصوّر
-    // المنطقة اللي فيها المحتوى بـpixelRatio عالي عشان الصورة تطلع بالمقاس الأصلي.
-    final view = views.first;
-    final ratio = size.width / view.size.width;
-    final rect = Rect.fromLTWH(0, 0, view.size.width, view.size.width * size.height / size.width);
+    // بنصوّر منطقة السطح الإجباري بالظبط (المقاس بعد التصغير) بـpixelRatio
+    // عالي، فالصورة تطلع بمقاس الشاشة المطلوب بالكامل من غير فراغ.
+    var rect = Offset.zero & views.first.size;
+    var ratio = 1.0;
+    final box = forcedSurfaceKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final m = box.getTransformTo(null);
+      final sc = m.getMaxScaleOnAxis();
+      final tl = MatrixUtils.transformPoint(m, Offset.zero);
+      rect = Rect.fromLTWH(tl.dx, tl.dy, box.size.width * sc, box.size.height * sc);
+      ratio = 1 / sc;
+    }
     final image = await layer.toImage(rect, pixelRatio: ratio);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     if (bytes == null) return 'no-bytes';

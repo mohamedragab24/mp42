@@ -8,6 +8,10 @@ import 'package:flutter/material.dart';
 
 final ValueNotifier<Size?> forcedSurface = ValueNotifier<Size?>(null);
 
+/// مفتاح على السطح نفسه — الاختبار بيستخدمه عشان يصوّر المنطقة بالظبط
+/// (المقاس بعد التصغير) بدل تخمين الإحداثيات.
+final GlobalKey forcedSurfaceKey = GlobalKey();
+
 class ForcedSurface extends StatelessWidget {
   const ForcedSurface({super.key, required this.child});
   final Widget child;
@@ -30,7 +34,7 @@ class ForcedSurface extends StatelessWidget {
               alignment: Alignment.topLeft,
               child: MediaQuery(
                 data: MediaQuery.of(context).copyWith(size: size, devicePixelRatio: 1),
-                child: SizedBox(width: size.width, height: size.height, child: child),
+                child: SizedBox(key: forcedSurfaceKey, width: size.width, height: size.height, child: child),
               ),
             );
           },
