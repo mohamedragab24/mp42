@@ -271,7 +271,11 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         'ownerUid': user.uid,
         'instructorName': user.displayName ?? '',
         'lessonsCount': lessonDocs.length,
-        'status': 'pending',
+        // reviewStatus هو الحقل الحاكم دلوقتي: الكورس الجديد مسودة لحد ما صاحبه
+        // يبعته للمراجعة (submitForReview) من لوحة المفهم. status مرآة للتوافق.
+        'reviewStatus': 'draft',
+        'status': 'draft',
+        'sellingPaused': false,
         'createdAt': DateTime.now().toIso8601String(),
       });
       final batch = db.batch();
