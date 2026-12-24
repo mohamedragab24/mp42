@@ -1,12 +1,14 @@
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import '../widgets/smart_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../services/app_update_service.dart';
 import '../services/update_downloader.dart';
+import '../services/update_session.dart';
+import '../services/update_verifier.dart';
+import '../update/windows_updater.dart';
 
 /// ألوان المنصة (نفس ألوان الموقع: أزرق سماوي + برتقالي).
 class _C {
@@ -40,7 +42,9 @@ class AppUpdateScreen extends StatefulWidget {
 }
 
 class _AppUpdateScreenState extends State<AppUpdateScreen> {
-  late final UpdateDownloaderBase _dl = widget.downloader ?? UpdateDownloader.instance;
+  // ويندوز مالوش الخدمة الأصلية بتاعة أندرويد، فبنستخدم تنزيل Dart (WindowsUpdateDownloader).
+  late final UpdateDownloaderBase _dl = widget.downloader ??
+      (Platform.isWindows ? WindowsUpdateDownloader.instance : UpdateDownloader.instance);
 
   UpdateDownloadState _state = const UpdateDownloadState();
   Timer? _poll;
@@ -97,11 +101,41 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     });
   }
 
-  /// اكتمل التنزيل: نفتح مثبّت أندرويد تلقائيًا مرة واحدة.
-  void _onCompleted() {
+  /// اكتمل التنزيل: بنتحقق من الحجم والبصمة قبل أي تثبيت، وبعدها بنفتح المثبّت.
+  Future<void> _onCompleted() async {
     if (_autoInstallTried) return;
     _autoInstallTried = true;
+    if (UpdateSession.isHandled(widget.update.versionCode)) return;
+    final ok = await _verifyDownloaded();
+    if (!ok || !mounted) return;
     _install();
+  }
+
+  /// التحقق من الملف المنزّل مقابل مستند التحديث (الحجم + sha256).
+  /// لو مش مطابق: بنمسح الملف وبنرفض التثبيت.
+  Future<bool> _verifyDownloaded() async {
+    final path = _state.path;
+    if (path == null || path.isEmpty) return false;
+    final u = widget.update;
+    final v = await UpdateVerifier.verify(
+      path: path,
+      expectedSize: u.apkSize,
+      expectedSha256: u.sha256,
+    );
+    if (!v.ok) {
+      try {
+        await File(path).delete();
+      } catch (_) {}
+      UpdateSession.markHandled(u.versionCode);
+      if (mounted) {
+        setState(() {
+          _state = const UpdateDownloadState();
+          _error = 'الملف المنزّل مش مطابق للتحديث (${v.reason}). اتمسح، ومش هنثبّت حاجة مش متأكدين منها. جرّب تنزّله تاني.';
+        });
+      }
+      return false;
+    }
+    return true;
   }
 
   Future<void> _askNotificationPermission() async {
@@ -121,35 +155,23 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     try {
       final u = widget.update;
 
-      // ويندوز: قناة التنزيل/التثبيت الأصلية (fahmt/update_download) لأندرويد بس،
-      // فبنفتح رابط المثبّت في المتصفح — ده اللي بيشتغل فعلًا بدل «تعذر التثبيت».
-      if (Platform.isWindows) {
-        final direct = u.directUrl.trim();
-        if (direct.isEmpty) {
-          setState(() {
-            _starting = false;
-            _error = 'مفيش رابط تنزيل متاح للتحديث ده. جرّب «تحقق من التحديث» تاني، أو نزّل المثبّت من صفحة التطبيق.';
-          });
-          return;
-        }
-        final ok = await launchUrl(Uri.parse(direct), mode: LaunchMode.externalApplication);
-        if (!mounted) return;
+      final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
+      if (url.trim().isEmpty) {
         setState(() {
           _starting = false;
-          _error = ok
-              ? 'اتفتح رابط التنزيل في المتصفح. نزّل المثبّت وشغّله، وبعد ما يخلص اقفل التطبيق وافتحه من جديد.'
-              : 'تعذر فتح المتصفح. انسخ الرابط ده ونزّله بنفسك: $direct';
+          _error = 'مفيش رابط تنزيل متاح للتحديث ده. جرّب «تحقق من التحديث» تاني.';
         });
         return;
       }
 
-      final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
-
+      // التنزيل جوه التطبيق على المنصتين: أندرويد عبر خدمة أصلية، وويندوز عبر Dart.
       final s = await _dl.start(
         url: url,
         versionCode: u.versionCode,
         versionName: u.versionName,
         total: u.apkSize,
+        expectedSize: u.apkSize,
+        expectedSha256: u.sha256,
       );
       if (!mounted) return;
       setState(() {
@@ -199,6 +221,8 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
       setState(() => _error = 'ملف التحديث غير موجود. اضغط «تحديث الآن» لتنزيله من جديد.');
       return;
     }
+    // منع حلقة التنزيل/التثبيت في نفس الجلسة: بعد أول محاولة مش بنعيدها لوحدنا.
+    UpdateSession.markHandled(widget.update.versionCode);
     try {
       final r = await _dl.install(path);
       if (!mounted) return;
@@ -207,6 +231,9 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
             'اسمح لفهمت بتثبيت التطبيقات من الشاشة اللي اتفتحت، ثم ارجع واضغط «تثبيت التحديث».');
       } else if (r == 'missing') {
         setState(() => _error = 'ملف التحديث غير موجود. اضغط «تحديث الآن» لتنزيله من جديد.');
+      } else if (r == 'failed') {
+        setState(() => _error = _state.error ??
+            'الملف مش مطابق للتحديث فمش هنثبّته. اضغط «تحديث الآن» لتنزيله من جديد.');
       } else {
         setState(() => _error = null);
       }

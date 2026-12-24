@@ -63,6 +63,9 @@ abstract class UpdateDownloaderBase {
     required int versionCode,
     required String versionName,
     required int total,
+    // التحقق قبل التثبيت (ويندوز بيستخدمها جوه التنزيل، وأندرويد بيتحقق في الشاشة).
+    int expectedSize = 0,
+    String expectedSha256 = '',
   });
   Future<UpdateDownloadState> pause();
   Future<UpdateDownloadState> resume();
@@ -91,6 +94,8 @@ class UpdateDownloader implements UpdateDownloaderBase {
     required int versionCode,
     required String versionName,
     required int total,
+    int expectedSize = 0,
+    String expectedSha256 = '',
   }) async {
     final r = await _ch.invokeMethod<dynamic>('start', {
       'url': url,

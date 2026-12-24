@@ -15,6 +15,7 @@ import 'hub/hub_common.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
 import 'services/screen_protection_service.dart';
+import 'update/windows_updater.dart';
 import 'widgets/update_gate.dart';
 import 'widgets/mini_player_bar.dart';
 import 'services/notification_service.dart';
@@ -36,6 +37,8 @@ Future<void> main() async {
   // مشغل الفيديو على ويندوز (media_kit) لازم يتهيّأ قبل أي Player.
   if (Platform.isWindows) {
     MediaKit.ensureInitialized();
+    // مثبتات التحديث المؤقتة تتمسح عند الفتح (بعد ما التحديث يتثبت).
+    unawaited(WindowsUpdateDownloader.cleanupStale());
   }
   // وضع التشخيص الآلي لتسجيل الدخول على ويندوز (طلب محمد ٢٣ ديسمبر):
   // يتفعّل بـ--self-test-login أو FAHEMT_SELF_TEST_LOGIN=1، بياخد الإيميل والباسورد

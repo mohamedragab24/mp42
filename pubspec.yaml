@@ -1,7 +1,7 @@
 name: fahmani
 description: تطبيق فهمت
 publish_to: "none"
-version: 1.1.135+1135
+version: 1.1.137+1137
 environment:
   sdk: ">=3.3.0 <4.0.0"
 
@@ -32,6 +32,7 @@ dependencies:
   intl: ^0.19.0
   package_info_plus: ^8.0.2
   http: ^1.2.2
+  crypto: ^3.0.5   # بصمة sha256 لملف التحديث قبل التثبيت
   shared_preferences: ^2.3.2
   path_provider: ^2.1.4   # مسار حفظ تسجيلات الجلسات على الجهاز قبل رفعها
   ffi: ^2.1.3             # DPAPI (تشفير ملف جلسة ويندوز) — مفيش بناء أصلي

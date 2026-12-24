@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'app_update_service.dart';
 import 'session_recorder.dart';
+import 'update_downloader.dart';
 
 /// صيانة تخزين الجهاز: تعمل مرة عند فتح التطبيق (في الخلفية، لا تؤخر الإقلاع).
 /// - تحذف نسخ APK التحديثات القديمة من مساحة التطبيق (كانت تُنزَّل داخليًا وتبقى بعد التثبيت).
@@ -47,6 +50,22 @@ class StorageJanitor {
   /// حذف أي APK منزّل داخل مساحة التطبيق. التثبيت لا يحتاج النسخة بعد اكتماله،
   /// والتحديث الجديد يجلب نسخة جديدة دائمًا (التنزيل الآن عبر المتصفح خارج مساحة التطبيق).
   static Future<void> _deleteUpdateApks() async {
+    // ملف التحديث الجاري تنزيله (أو المنزّل اللي لسه مااتثبتش) ميتحذفش —
+    // كان بيتمسح عند كل فتح للتطبيق فيضيع الاستكمال ويرجع التنزيل من الأول.
+    String? keep;
+    try {
+      final st = await UpdateDownloader.instance.status();
+      if (st.path != null && st.path!.isNotEmpty) {
+        if (st.status == UpdateDownloadStatus.downloading || st.status == UpdateDownloadStatus.paused) {
+          keep = st.path;
+        } else if (st.status == UpdateDownloadStatus.completed) {
+          final info = await PackageInfo.fromPlatform();
+          final current = AppUpdateService.normalizeVersionCode(int.tryParse(info.buildNumber) ?? 0);
+          if (st.versionCode > current) keep = st.path; // لسه مااتثبتش
+        }
+      }
+    } catch (_) {}
+
     final dirs = <Directory?>[
       await _safe(() => getExternalStorageDirectory()),
       await _safe(() => getApplicationSupportDirectory()),
@@ -59,6 +78,7 @@ class StorageJanitor {
       try {
         await for (final e in d.list(recursive: true, followLinks: false)) {
           if (e is! File) continue;
+          if (keep != null && e.path == keep) continue;
           final name = e.path.split('/').last.toLowerCase();
           if (name.endsWith('.apk') || name.endsWith('.apk.tmp') || name.endsWith('.apk.part')) {
             try {

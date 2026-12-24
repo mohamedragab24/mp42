@@ -21,6 +21,8 @@ class AppUpdateInfo {
   final String imageUrl;
   /// رابط تنزيل مباشر (من GitHub Releases). لو فاضي يُطلب الرابط من دالة المنصة.
   final String directUrl;
+  /// بصمة الملف (sha256) من مستند التحديث — بنتحقق منها قبل التثبيت.
+  final String sha256;
 
   const AppUpdateInfo({
     required this.id,
@@ -32,6 +34,7 @@ class AppUpdateInfo {
     required this.apkSize,
     this.imageUrl = '',
     this.directUrl = '',
+    this.sha256 = '',
   });
 }
 
@@ -178,6 +181,7 @@ class AppUpdateService {
         mandatory: false,
         apkSize: (bestAsset['size'] as num?)?.toInt() ?? 0,
         directUrl: url,
+        sha256: (bestAsset['digest'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase(),
       );
     } catch (e) {
       lastError = 'تعذر الوصول لـGitHub: $e';
@@ -226,7 +230,8 @@ class AppUpdateService {
       if (newer.isEmpty) return null;
       final top = newer.first.data();
       // حجم النسخة المناسبة لمعمارية هذا الجهاز (لو الأدمن رفع نسخة لكل معمارية)
-      var size = int.tryParse((top['apkSize'] ?? '0').toString()) ?? 0;
+      // ويندوز بيخزّن installerSize، وأندرويد apkSize — بنقبل الاتنين.
+      var size = int.tryParse((top['apkSize'] ?? top['installerSize'] ?? '0').toString()) ?? 0;
       final apks = top['apks'];
       if (apks is Map) {
         for (final abi in [...await _abis(), 'universal']) {
@@ -246,6 +251,7 @@ class AppUpdateService {
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
         // رابط المثبّت المباشر (ويندوز) — الحقل ده هو اللي بيفتحه التطبيق على ويندوز.
         directUrl: (top['downloadUrl'] ?? top['url'] ?? '').toString().trim(),
+        sha256: (top['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase(),
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه

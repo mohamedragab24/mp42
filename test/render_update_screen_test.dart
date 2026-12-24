@@ -22,6 +22,8 @@ class FakeDownloader implements UpdateDownloaderBase {
     required int versionCode,
     required String versionName,
     required int total,
+    int expectedSize = 0,
+    String expectedSha256 = '',
   }) async =>
       state;
 

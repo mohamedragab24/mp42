@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../screens/app_update_screen.dart';
 import '../services/app_update_service.dart';
 import '../services/firebase_bootstrap.dart';
+import '../services/update_session.dart';
 
 /// يلفّ التطبيق كله: عند الفتح يفحص التحديثات.
 /// - إجباري → يعرض شاشة التحديث فقط ولا يفتح التطبيق.
@@ -52,6 +53,9 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
       }
       if (FirebaseBootstrap.instance.ready.value) u = await AppUpdateService.instance.checkAppUpdatesOnly();
     }
+    // نفس الجلسة: لو جرّبنا التثبيت أو تجاهلنا النسخة خلاص، مش بنعيدها تاني
+    // (مش هنعمل حلقة تنزيل كل ما التطبيق القديم يرجع للمقدمة).
+    if (u != null && UpdateSession.isHandled(u.versionCode)) u = null;
     // التحديث الاختياري: لا يظهر مرة أخرى لنفس الإصدار بعد أن يتجاهله المستخدم
     if (u != null && !u.mandatory) {
       try {
@@ -72,6 +76,7 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
       children: [
         Offstage(offstage: show, child: TickerMode(enabled: !show, child: widget.child)),
         if (show) Positioned.fill(child: AppUpdateScreen(update: u, onSkip: () async {
+          UpdateSession.markHandled(u.versionCode);
           setState(() => _skipped = true);
           try {
             final sp = await SharedPreferences.getInstance();
