@@ -4,6 +4,8 @@
 // النتيجة بتتكتب في ui-walk-report.json وبتترفع مع البيلد.
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+
+import 'package:ffi/ffi.dart' as ffiutil;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -66,14 +68,19 @@ void _resizeWindow(Size s) {
   if (!Platform.isWindows) return;
   try {
     final u = ffi.DynamicLibrary.open('user32.dll');
-    final getActiveWindow = u.lookupFunction<ffi.IntPtr Function(), int Function()>('GetActiveWindow');
+    // نافذة Flutter على ويندوز كلاسها معروف — بنلاقيها بالاسم بدل GetActiveWindow
+    // (اللي بيرجّع نافذة تانية لما الاختبار يشتغل في الديباجر).
+    final findWindow = u.lookupFunction<ffi.IntPtr Function(ffi.Pointer<ffi.Utf16>, ffi.Pointer<ffi.Utf16>),
+        int Function(ffi.Pointer<ffi.Utf16>, ffi.Pointer<ffi.Utf16>)>('FindWindowW');
     final setWindowPos = u.lookupFunction<
         ffi.Int32 Function(ffi.IntPtr, ffi.IntPtr, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Uint32),
         int Function(int, int, int, int, int, int, int)>('SetWindowPos');
-    final hwnd = getActiveWindow();
+    final ptr = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16(allocator: ffiutil.calloc);
+    final hwnd = findWindow(ptr, ffi.nullptr);
+    ffiutil.calloc.free(ptr);
     if (hwnd == 0) return;
-    // SWP_NOZORDER | SWP_SHOWWINDOW
-    setWindowPos(hwnd, 0, 0, 0, s.width.toInt(), s.height.toInt(), 0x0004 | 0x0040);
+    // SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED
+    setWindowPos(hwnd, 0, 0, 0, s.width.toInt(), s.height.toInt(), 0x0004 | 0x0040 | 0x0020);
   } catch (_) {}
 }
 
