@@ -153,6 +153,15 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
   Future<void> _openFile(Map<String, dynamic> f) async {
     final id = (f['id'] ?? '').toString();
     if (id.isEmpty) return;
+    // الـPDF بيتفتح في العارض الداخلي بالعلامة المائية (اسم الطالب ورقمه)،
+    // مش في المتصفح — عشان الحقوق تتحفظ زي الويب والموبايل.
+    final name = (f['name'] ?? f['title'] ?? '').toString();
+    final mime = (f['mimeType'] ?? f['contentType'] ?? '').toString();
+    final isPdf = mime.contains('pdf') || name.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      await context.push('/desktop-pdf/${widget.courseId}/$id?title=${Uri.encodeComponent(name.isEmpty ? 'ملف الكورس' : name)}');
+      return;
+    }
     setState(() => _busy = true);
     try {
       final r = await _actions.courseFileUrl(courseId: widget.courseId, fileId: id);

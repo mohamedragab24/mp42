@@ -22,6 +22,7 @@ import 'screens/desktop/desktop_messages_screen.dart';
 import 'screens/desktop/desktop_teaching_courses.dart';
 import 'screens/desktop/desktop_direct_messages.dart';
 import 'screens/desktop/desktop_course_create.dart';
+import 'screens/desktop/desktop_pdf_screen.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
@@ -245,6 +246,14 @@ GoRouter buildRouter() {
       GoRoute(path: '/desktop-teaching-courses', builder: (context, state) => const DesktopTeachingCoursesScreen()),
       GoRoute(path: '/desktop-messages', builder: (context, state) => const DesktopDirectMessagesScreen()),
       GoRoute(path: '/desktop-course-new', builder: (context, state) => const DesktopCourseCreateScreen()),
+      GoRoute(
+        path: '/desktop-pdf/:courseId/:fileId',
+        builder: (context, state) => DesktopPdfScreen(
+          courseId: state.pathParameters['courseId']!,
+          fileId: state.pathParameters['fileId']!,
+          title: (state.uri.queryParameters['title'] ?? 'ملف الكورس').toString(),
+        ),
+      ),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
       GoRoute(path: '/admin-control', builder: (context, state) => const AdminControlCenterScreen()),
