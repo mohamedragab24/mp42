@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -60,7 +61,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
   @override
   Widget build(BuildContext context) {
     final name = (_group?['name'] ?? '').toString();
-    return Scaffold(
+    return DesktopDetailScaffold(
       appBar: AppBar(
         title: Text(name.isEmpty ? 'المجموعة' : name),
         centerTitle: true,
@@ -213,7 +214,7 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
   @override
   Widget build(BuildContext context) {
     final title = (_data?['title'] ?? '').toString();
-    return Scaffold(
+    return DesktopDetailScaffold(
       appBar: AppBar(
         title: Text(title.isEmpty ? 'الاستفهام' : title),
         centerTitle: true,

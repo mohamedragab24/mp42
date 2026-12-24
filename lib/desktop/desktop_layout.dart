@@ -140,3 +140,26 @@ class DesktopSideRail extends StatelessWidget {
     );
   }
 }
+
+/// هيكل الشاشات الفرعية (تفاصيل مجموعة/استفهام/مفهم/عمل/تحميلات):
+/// نفس الشريط الجانبي الثابت زي الشاشات الرئيسية، عشان الشكل يفضل واحد.
+class DesktopDetailScaffold extends StatelessWidget {
+  const DesktopDetailScaffold({super.key, required this.appBar, required this.body});
+
+  final PreferredSizeWidget appBar;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: appBar,
+      body: Row(
+        children: [
+          const DesktopSideRail(),
+          const VerticalDivider(width: 1),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+}

@@ -110,7 +110,7 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return DesktopDetailScaffold(
       appBar: AppBar(
         title: const Text('التحميلات'),
         centerTitle: true,
@@ -200,7 +200,7 @@ class _DesktopMufhemScreenState extends State<DesktopMufhemScreen> {
   @override
   Widget build(BuildContext context) {
     final name = (_profile['fullName'] ?? '').toString();
-    return Scaffold(
+    return DesktopDetailScaffold(
       appBar: AppBar(
         title: Text(name.isEmpty ? 'المفهم' : name),
         centerTitle: true,
@@ -322,7 +322,7 @@ class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
   @override
   Widget build(BuildContext context) {
     final title = (_work['title'] ?? '').toString();
-    return Scaffold(
+    return DesktopDetailScaffold(
       appBar: AppBar(
         title: Text(title.isEmpty ? 'العمل' : title),
         centerTitle: true,
