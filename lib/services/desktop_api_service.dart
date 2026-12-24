@@ -75,6 +75,10 @@ class DesktopApiService {
   Future<Map<String, dynamic>> publicProfiles({String role = 'mufhem'}) async =>
       _call('getPublicProfiles', await token(), {'role': role});
 
+  /// شهاداتي — نفس دالة getMyCertificates اللي بيستخدمها الموبايل.
+  Future<Map<String, dynamic>> myCertificates() async =>
+      _call('getMyCertificates', await token(), const {});
+
   /// كورس واحد بدروسه (شاشة الكورس على سطح المكتب).
   Future<Map<String, dynamic>> courseDetail(String courseId) async =>
       _call('desktopCourse', await token(), {'courseId': courseId});

@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'desktop_more_screens.dart';
+
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
 import '../../theme/app_theme.dart';
@@ -106,6 +108,7 @@ class _DesktopListState extends State<DesktopList> {
         title: Text(widget.title),
         centerTitle: true,
         actions: [
+          ...desktopAppBarActions(context),
           IconButton(
             key: ValueKey('${widget.keyPrefix}-refresh'),
             tooltip: 'تحديث',
@@ -265,6 +268,7 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
         appBar: AppBar(
           title: const Text('الكورسات'),
           centerTitle: true,
+          actions: desktopAppBarActions(context),
           bottom: const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'كل الكورسات')]),
         ),
         body: TabBarView(

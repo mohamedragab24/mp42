@@ -1,0 +1,306 @@
+// شاشات سطح المكتب الإضافية: الإشعارات، المفضلة، الشهادات، وحسابي.
+// كلها بتقرا من دوال السيرفر بـBearer token (desktopFeed / getMyCertificates /
+// desktopBootstrap) لأن مفيش Firestore على ويندوز.
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../services/desktop_api_service.dart';
+import '../../services/auth_state.dart';
+import '../../services/rest_auth_service.dart';
+import '../../theme/app_theme.dart';
+import 'desktop_tabs.dart';
+
+/// أزرار الإشعارات وحسابي — بتتحط في AppBar تابات سطح المكتب.
+List<Widget> desktopAppBarActions(BuildContext context) => [
+      IconButton(
+        key: const ValueKey('desktop-open-notifications'),
+        tooltip: 'الإشعارات',
+        icon: const Icon(Icons.notifications_none),
+        onPressed: () => context.push('/desktop-notifications'),
+      ),
+      IconButton(
+        key: const ValueKey('desktop-open-account'),
+        tooltip: 'حسابي',
+        icon: const Icon(Icons.person_outline),
+        onPressed: () => context.push('/desktop-account'),
+      ),
+    ];
+
+class DesktopNotificationsScreen extends StatelessWidget {
+  const DesktopNotificationsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopList(
+      keyPrefix: 'desktop-notifications',
+      title: 'الإشعارات',
+      emptyText: 'مفيش إشعارات لسه.',
+      load: () async {
+        final data = await DesktopApiService().feed(section: 'notifications');
+        return _items(data['notifications']);
+      },
+    );
+  }
+}
+
+class DesktopFavoritesScreen extends StatelessWidget {
+  const DesktopFavoritesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopList(
+      keyPrefix: 'desktop-favorites',
+      title: 'المفضلة',
+      emptyText: 'مفيش كورسات في المفضلة.',
+      onTapItem: (item) => context.push('/desktop-course/${item.id}'),
+      load: () async {
+        final data = await DesktopApiService().feed(section: 'favorites');
+        return _items(data['favorites']);
+      },
+    );
+  }
+}
+
+List<DesktopItem> _items(dynamic raw) {
+  if (raw is! List) return const [];
+  return raw.whereType<Map>().map(DesktopItem.fromMap).toList();
+}
+
+/// شهاداتي: نفس دالة getMyCertificates اللي بيستخدمها الموبايل.
+class DesktopCertificatesScreen extends StatefulWidget {
+  const DesktopCertificatesScreen({super.key});
+
+  @override
+  State<DesktopCertificatesScreen> createState() => _DesktopCertificatesScreenState();
+}
+
+class _DesktopCertificatesScreenState extends State<DesktopCertificatesScreen> {
+  final _api = DesktopApiService();
+  List<Map<String, dynamic>> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.myCertificates();
+      final list = (data['items'] as List? ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل الشهادات: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  String _date(dynamic ms) {
+    final v = ms is num ? ms.toInt() : 0;
+    if (v <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(v);
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('شهاداتي'),
+        centerTitle: true,
+        actions: [IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
+      ),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)));
+          }
+          if (_items.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('مفيش شهادات لسه. الشهادة بتتصدر بعد ما تخلص متطلبات الكورس.',
+                    textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+              ),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: _items.map((c) {
+              final title = (c['courseTitle'] ?? c['title'] ?? '').toString();
+              final no = (c['certificationId'] ?? c['certNo'] ?? '').toString();
+              final issued = _date(c['issuedAtMs']);
+              return Card(
+                key: ValueKey('desktop-cert-$no'),
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                child: ListTile(
+                  leading: const Icon(Icons.workspace_premium, color: AppColors.primaryDark, size: 32),
+                  title: Text(title.isEmpty ? 'شهادة' : title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text([if (no.isNotEmpty) no, if (issued.isNotEmpty) issued].join(' · ')),
+                ),
+              );
+            }).toList(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// حسابي: بيانات الحساب من desktopBootstrap + تسجيل الخروج + روابط سريعة.
+class DesktopAccountScreen extends StatefulWidget {
+  const DesktopAccountScreen({super.key});
+
+  @override
+  State<DesktopAccountScreen> createState() => _DesktopAccountScreenState();
+}
+
+class _DesktopAccountScreenState extends State<DesktopAccountScreen> {
+  final _api = DesktopApiService();
+  Map<String, dynamic> _profile = const {};
+  bool _loading = true;
+  String? _error;
+  bool _signingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.bootstrap(await _api.token());
+      final profile = (data['profile'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+      if (!mounted) return;
+      setState(() {
+        _profile = profile;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل بيانات الحساب: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _signingOut = true);
+    try {
+      await RestAuthService().signOut();
+    } finally {
+      AuthState.markSignedOut();
+      if (mounted) {
+        setState(() => _signingOut = false);
+        context.go('/login');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('حسابي'), centerTitle: true),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
+                ]),
+              ),
+            );
+          }
+          final name = (_profile['fullName'] ?? '').toString();
+          final email = (_profile['email'] ?? '').toString();
+          final phone = (_profile['phone'] ?? '').toString();
+          final publicId = (_profile['publicId'] ?? '').toString();
+          final verified = _profile['verified'] == true;
+          return ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              Row(children: [
+                CircleAvatar(radius: 30, backgroundColor: AppColors.emeraldLight, child: Text(
+                  name.isNotEmpty ? name.substring(0, 1) : '؟',
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
+                )),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name.isEmpty ? 'بدون اسم' : name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                    if (email.isNotEmpty) Text(email, style: const TextStyle(color: AppColors.muted)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              _row('رقم الحساب', publicId.isEmpty ? '—' : publicId),
+              _row('الموبايل', phone.isEmpty ? '—' : phone),
+              _row('الحساب موثّق', verified ? 'أيوه' : 'لسه'),
+              const SizedBox(height: 20),
+              ListTile(
+                leading: const Icon(Icons.workspace_premium, color: AppColors.primaryDark),
+                title: const Text('شهاداتي'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-certificates'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.favorite_border, color: AppColors.primaryDark),
+                title: const Text('المفضلة'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-favorites'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.notifications_none, color: AppColors.primaryDark),
+                title: const Text('الإشعارات'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-notifications'),
+              ),
+              const Divider(height: 28),
+              OutlinedButton.icon(
+                key: const ValueKey('desktop-signout'),
+                onPressed: _signingOut ? null : _signOut,
+                icon: const Icon(Icons.logout),
+                label: Text(_signingOut ? 'جارٍ الخروج...' : 'تسجيل الخروج'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Text(label, style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ]),
+      );
+}

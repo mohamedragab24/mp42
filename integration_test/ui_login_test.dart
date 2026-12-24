@@ -183,6 +183,18 @@ void main() {
       } else {
         print('UI_PLAYBACK_OK');
       }
+
+      // ٦) شاشات حسابي والإشعارات من أزرار الـAppBar.
+      await tester.tap(find.byKey(const ValueKey('desktop-open-account')));
+      await _pumpUntil(tester, find.byKey(const ValueKey('desktop-signout')), tries: 60);
+      await tester.pump(const Duration(seconds: 1));
+      await _capture(tester, 'ui-account.png');
+      print('UI_ACCOUNT ok=${find.byKey(const ValueKey('desktop-signout')).evaluate().isNotEmpty} texts=${_visibleTexts()}');
+      await tester.tap(find.byKey(const ValueKey('desktop-open-notifications')));
+      await _pumpUntil(tester, find.byKey(const ValueKey('desktop-notifications-scaffold')), tries: 40);
+      await tester.pump(const Duration(seconds: 1));
+      await _capture(tester, 'ui-notifications.png');
+      print('UI_NOTIFICATIONS ok texts=${_visibleTexts()}');
     }
 
     // إطار الاختبار بيتأكد إن ErrorWidget.builder اتغطى قبل نهاية جسم الاختبار
