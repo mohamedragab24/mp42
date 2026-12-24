@@ -23,6 +23,7 @@ import 'screens/desktop/desktop_teaching_courses.dart';
 import 'screens/desktop/desktop_direct_messages.dart';
 import 'screens/desktop/desktop_course_create.dart';
 import 'screens/desktop/desktop_pdf_screen.dart';
+import 'screens/desktop/desktop_group_invites.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
@@ -289,6 +290,7 @@ GoRouter buildRouter() {
         builder: (context, state) => DesktopMufhemScreen(mufhemId: state.pathParameters['mufhemId']!),
       ),
       GoRoute(path: '/desktop-groups', builder: (context, state) => const DesktopGroupsScreen()),
+      GoRoute(path: '/desktop-group-invites', builder: (context, state) => const DesktopGroupInvitesScreen()),
       GoRoute(path: '/desktop-istifhams', builder: (context, state) => const DesktopIstifhamsScreen()),
       GoRoute(path: '/desktop-mufhems', builder: (context, state) => const DesktopMufhemsScreen()),
       GoRoute(path: '/desktop-portfolio', builder: (context, state) => const DesktopPortfolioScreen()),

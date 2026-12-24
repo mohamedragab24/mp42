@@ -23,6 +23,14 @@ class DesktopGroupsScreen extends StatelessWidget {
         title: 'المجموعات',
         emptyText: 'مفيش مجموعات لسه.',
         onTapItem: (item) => context.push('/desktop-group/${item.id}'),
+        extraActions: [
+          IconButton(
+            key: const ValueKey('desktop-open-group-invites'),
+            tooltip: 'دعواتي',
+            icon: const Icon(Icons.mark_email_unread_outlined),
+            onPressed: () => context.push('/desktop-group-invites'),
+          ),
+        ],
         load: () async => _items((await DesktopApiService().feed(section: 'groups'))['groups']),
       );
 }

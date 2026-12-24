@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../desktop/desktop_layout.dart';
+import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -58,6 +59,53 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     }
   }
 
+  /// دعوة طالب بالرقم التعريفي (٨ حروف/أرقام) — نفس sendGroupInvite في الويب.
+  Future<void> _invite() async {
+    final controller = TextEditingController();
+    final publicId = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('دعوة طالب للمجموعة'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('اكتب الرقم التعريفي للطالب (٨ حروف أو أرقام إنجليزية صغيرة).',
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('group-invite-public-id'),
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'الرقم التعريفي', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(
+            key: const ValueKey('group-invite-send'),
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('إرسال الدعوة'),
+          ),
+        ],
+      ),
+    );
+    if (publicId == null || publicId.isEmpty || !mounted) return;
+    try {
+      final r = await DesktopActionsService.instance.call('sendGroupInvite', {
+        'groupId': widget.groupId,
+        'publicId': publicId.toLowerCase(),
+      });
+      if (!mounted) return;
+      final to = (r['toName'] ?? '').toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(to.isEmpty ? 'اتبعتت الدعوة.' : 'اتبعتت الدعوة لـ$to.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر إرسال الدعوة: $e'),
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = (_group?['name'] ?? '').toString();
@@ -66,7 +114,15 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         title: Text(name.isEmpty ? 'المجموعة' : name),
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
-        actions: [IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(
+            key: const ValueKey('desktop-group-invite'),
+            tooltip: 'دعوة طالب بالرقم التعريفي',
+            onPressed: _loading ? null : _invite,
+            icon: const Icon(Icons.person_add_alt_1),
+          ),
+          IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+        ],
       ),
       body: Builder(
         builder: (context) {
