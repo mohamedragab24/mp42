@@ -70,13 +70,13 @@ void _resizeWindow(Size s) {
     final u = ffi.DynamicLibrary.open('user32.dll');
     // نافذة Flutter على ويندوز كلاسها معروف — بنلاقيها بالاسم بدل GetActiveWindow
     // (اللي بيرجّع نافذة تانية لما الاختبار يشتغل في الديباجر).
-    final findWindow = u.lookupFunction<ffi.IntPtr Function(ffi.Pointer<ffi.Utf16>, ffi.Pointer<ffi.Utf16>),
-        int Function(ffi.Pointer<ffi.Utf16>, ffi.Pointer<ffi.Utf16>)>('FindWindowW');
+    final findWindow = u.lookupFunction<ffi.IntPtr Function(ffi.Pointer<ffi.Uint16>, ffi.Pointer<ffi.Uint16>),
+        int Function(ffi.Pointer<ffi.Uint16>, ffi.Pointer<ffi.Uint16>)>('FindWindowW');
     final setWindowPos = u.lookupFunction<
         ffi.Int32 Function(ffi.IntPtr, ffi.IntPtr, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Uint32),
         int Function(int, int, int, int, int, int, int)>('SetWindowPos');
     final ptr = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16(allocator: ffiutil.calloc);
-    final hwnd = findWindow(ptr, ffi.nullptr);
+    final hwnd = findWindow(ptr.cast<ffi.Uint16>(), ffi.nullptr);
     ffiutil.calloc.free(ptr);
     if (hwnd == 0) return;
     // SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED
