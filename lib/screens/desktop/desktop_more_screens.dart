@@ -8,6 +8,7 @@ import '../../services/desktop_api_service.dart';
 import '../../services/auth_state.dart';
 import '../../services/rest_auth_service.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_account_screens.dart';
 import 'desktop_tabs.dart';
 
 /// أزرار الإشعارات وحسابي — بتتحط في AppBar تابات سطح المكتب.
@@ -263,6 +264,26 @@ class _DesktopAccountScreenState extends State<DesktopAccountScreen> {
               _row('الموبايل', phone.isEmpty ? '—' : phone),
               _row('الحساب موثّق', verified ? 'أيوه' : 'لسه'),
               const SizedBox(height: 20),
+              const DesktopRoleSwitch(),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.lock_outline, color: AppColors.primaryDark),
+                title: const Text('تغيير كلمة السر'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-change-password'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.no_accounts_outlined, color: AppColors.primaryDark),
+                title: const Text('حذف الحساب'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-delete-account'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.support_agent, color: AppColors.primaryDark),
+                title: const Text('الدعم'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/desktop-support'),
+              ),
               ListTile(
                 leading: const Icon(Icons.workspace_premium, color: AppColors.primaryDark),
                 title: const Text('شهاداتي'),

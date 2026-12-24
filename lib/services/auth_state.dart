@@ -48,6 +48,9 @@ class AuthState {
   static final ValueNotifier<String> phone = ValueNotifier<String>('');
   static final ValueNotifier<String> publicId = ValueNotifier<String>('');
 
+  /// وضع الحساب الحالي: mufhem | mustafhem (بيتبدّل من شاشة حسابي).
+  static final ValueNotifier<String> role = ValueNotifier<String>('');
+
   static void setProfile({String? name, String? mail, String? id, String? tel, String? pub}) {
     if (id != null && id.trim().isNotEmpty) uid.value = id.trim();
     if (tel != null && tel.trim().isNotEmpty) phone.value = tel.trim();

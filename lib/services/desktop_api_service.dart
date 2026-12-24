@@ -75,6 +75,21 @@ class DesktopApiService {
   Future<Map<String, dynamic>> publicProfiles({String role = 'mufhem'}) async =>
       _call('getPublicProfiles', await token(), {'role': role});
 
+  /// وضع الحساب الحالي (مفهم/مستفهم).
+  Future<Map<String, dynamic>> myRole() async => _call('desktopRole', await token(), const {});
+
+  /// تبديل الوضع.
+  Future<Map<String, dynamic>> setRole(String role) async =>
+      _call('desktopRole', await token(), {'set': role});
+
+  /// حالة طلب حذف الحساب.
+  Future<Map<String, dynamic>> accountStatus() async =>
+      _call('getDeletionStatus', await token(), const {});
+
+  /// إلغاء طلب حذف الحساب.
+  Future<Map<String, dynamic>> cancelDeletion() async =>
+      _call('cancelDeletionRequest', await token(), const {});
+
   /// شهاداتي — نفس دالة getMyCertificates اللي بيستخدمها الموبايل.
   Future<Map<String, dynamic>> myCertificates() async =>
       _call('getMyCertificates', await token(), const {});

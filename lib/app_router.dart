@@ -20,6 +20,7 @@ import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
 import 'screens/desktop/desktop_group_screen.dart';
+import 'screens/desktop/desktop_account_screens.dart';
 import 'screens/admin_dashboard_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/account_security_screen.dart';
@@ -136,6 +137,14 @@ GoRouter buildRouter() {
           '/portfolio': '/desktop-portfolio',
           '/portfolio/mine': '/desktop-my-works',
           '/downloads': '/desktop-downloads',
+          '/change-password': '/desktop-change-password',
+          '/delete-account': '/desktop-delete-account',
+          '/support-chat': '/desktop-support',
+          '/account-security': '/desktop-account',
+          '/identity-verification': '/desktop-unsupported',
+          '/verify-phone': '/desktop-unsupported',
+          '/admin': '/desktop-unsupported',
+          '/admin-control': '/desktop-unsupported',
         };
         final target = map[loc];
         if (target != null) return target;
@@ -273,6 +282,13 @@ GoRouter buildRouter() {
         path: '/desktop-istifham/:istifhamId',
         builder: (context, state) => DesktopIstifhamScreen(istifhamId: state.pathParameters['istifhamId']!),
       ),
+      GoRoute(
+        path: '/desktop-unsupported',
+        builder: (context, state) => const DesktopUnsupportedScreen(webPath: '/'),
+      ),
+      GoRoute(path: '/desktop-change-password', builder: (context, state) => const DesktopChangePasswordScreen()),
+      GoRoute(path: '/desktop-delete-account', builder: (context, state) => const DesktopDeleteAccountScreen()),
+      GoRoute(path: '/desktop-support', builder: (context, state) => const DesktopSupportScreen()),
       GoRoute(path: '/desktop-notifications', builder: (context, state) => const DesktopNotificationsScreen()),
       GoRoute(path: '/desktop-favorites', builder: (context, state) => const DesktopFavoritesScreen()),
       GoRoute(path: '/desktop-certificates', builder: (context, state) => const DesktopCertificatesScreen()),
