@@ -416,12 +416,14 @@ class DesktopIstifhamsTab extends StatelessWidget {
 
 /// «المفهمين»: نفس دالة getPublicProfiles اللي بيستخدمها الموبايل.
 class DesktopMufhemsTab extends StatelessWidget {
-  const DesktopMufhemsTab({super.key});
+  const DesktopMufhemsTab({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
     return DesktopList(
       keyPrefix: 'desktop-mufhems',
+      embedded: embedded,
       title: 'المفهمين',
       emptyText: 'مفيش مفهمين معروضين دلوقتي.',
       onTapItem: (item) => context.push('/desktop-mufhem/${item.id}'),

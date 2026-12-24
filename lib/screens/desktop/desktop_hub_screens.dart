@@ -8,6 +8,7 @@ import '../../services/desktop_api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_more_screens.dart';
 import 'desktop_tabs.dart';
 
 List<DesktopItem> _items(dynamic raw) {
@@ -15,46 +16,176 @@ List<DesktopItem> _items(dynamic raw) {
   return raw.whereType<Map>().map(DesktopItem.fromMap).toList();
 }
 
-class DesktopGroupsScreen extends StatelessWidget {
+/// هل المحتوى ده بتاع صاحب الحساب؟ السيرفر بيرجّع أكتر من اسم للحقل حسب النوع،
+/// فبنفحص كل الأسماء المحتملة (مفيش أقسام منفصلة في desktopFeed).
+bool _ownedBy(Map m, String uid) {
+  if (uid.isEmpty) return false;
+  for (final k in const ['ownerUid', 'ownerId', 'createdBy', 'uid', 'mufhemId', 'teacherId', 'studentId', 'userId']) {
+    if ((m[k] ?? '').toString() == uid) return true;
+  }
+  return false;
+}
+
+/// uid صاحب الحساب من desktopBootstrap (بأكتر من اسم محتمل).
+Future<String> _myUid() async {
+  try {
+    final api = DesktopApiService();
+    final b = await api.bootstrap(await api.token());
+    for (final k in const ['uid', 'id', 'localId', 'userId']) {
+      final v = (b[k] ?? '').toString();
+      if (v.isNotEmpty) return v;
+    }
+  } catch (_) {}
+  return '';
+}
+
+/// المجموعات: قسمين — «أنشأتها» و«انضممت لها»، بالفلترة على العميل.
+class DesktopGroupsScreen extends StatefulWidget {
   const DesktopGroupsScreen({super.key});
   @override
-  Widget build(BuildContext context) => DesktopList(
-        keyPrefix: 'desktop-groups',
-        title: 'المجموعات',
-        emptyText: 'مفيش مجموعات لسه.',
-        onTapItem: (item) => context.push('/desktop-group/${item.id}'),
-        extraActions: [
-          IconButton(
-            key: const ValueKey('desktop-open-group-invites'),
-            tooltip: 'دعواتي',
-            icon: const Icon(Icons.mark_email_unread_outlined),
-            onPressed: () => context.push('/desktop-group-invites'),
-          ),
-        ],
-        load: () async => _items((await DesktopApiService().feed(section: 'groups'))['groups']),
-      );
+  State<DesktopGroupsScreen> createState() => _DesktopGroupsScreenState();
 }
 
-class DesktopIstifhamsScreen extends StatelessWidget {
+class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
+  String _uid = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _myUid().then((v) {
+      if (mounted) setState(() => _uid = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('المجموعات'),
+          centerTitle: true,
+          actions: [
+            IconButton(
+              key: const ValueKey('desktop-open-group-invites'),
+              tooltip: 'دعواتي',
+              icon: const Icon(Icons.mark_email_unread_outlined),
+              onPressed: () => context.push('/desktop-group-invites'),
+            ),
+            ...desktopAppBarActions(context),
+          ],
+          bottom: const TabBar(tabs: [Tab(text: 'مجموعات أنشأتها'), Tab(text: 'مجموعات انضممت لها')]),
+        ),
+        body: TabBarView(children: [
+          DesktopList(
+            keyPrefix: 'desktop-groups-owned',
+            embedded: true,
+            title: 'مجموعات أنشأتها',
+            emptyText: 'معملتش مجموعة لسه.',
+            onTapItem: (item) => context.push('/desktop-group/${item.id}'),
+            load: () async {
+              final all = await DesktopApiService().feed(section: 'groups');
+              return _items(all['groups']).where((i) => _ownedBy(i.raw, _uid)).toList();
+            },
+          ),
+          DesktopList(
+            keyPrefix: 'desktop-groups-joined',
+            embedded: true,
+            title: 'مجموعات انضممت لها',
+            emptyText: 'مش عضو في مجموعة لسه. الدعوات بتظهر في «دعواتي».',
+            onTapItem: (item) => context.push('/desktop-group/${item.id}'),
+            load: () async {
+              final all = await DesktopApiService().feed(section: 'groups');
+              return _items(all['groups']).where((i) => !_ownedBy(i.raw, _uid)).toList();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// الاستفهامات: «طرحتها» (اللي هو صاحبها) و«جميع الاستفهامات» (المتاحة للعرض).
+class DesktopIstifhamsScreen extends StatefulWidget {
   const DesktopIstifhamsScreen({super.key});
   @override
-  Widget build(BuildContext context) => DesktopList(
-        keyPrefix: 'desktop-istifhams',
-        title: 'استفهاماتي',
-        emptyText: 'مفيش استفهامات طلبتها لسه.',
-        onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
-        load: () async => _items((await DesktopApiService().feed(section: 'istifhams'))['istifhams']),
-      );
+  State<DesktopIstifhamsScreen> createState() => _DesktopIstifhamsScreenState();
 }
 
+class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
+  String _uid = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _myUid().then((v) {
+      if (mounted) setState(() => _uid = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('الاستفهامات'),
+          centerTitle: true,
+          actions: desktopAppBarActions(context),
+          bottom: const TabBar(tabs: [Tab(text: 'استفهامات طرحتها'), Tab(text: 'جميع الاستفهامات')]),
+        ),
+        body: TabBarView(children: [
+          DesktopList(
+            keyPrefix: 'desktop-istifhams-mine',
+            embedded: true,
+            title: 'استفهامات طرحتها',
+            emptyText: 'مفيش استفهامات طرحتها لسه.',
+            onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
+            load: () async {
+              final all = await DesktopApiService().feed(section: 'istifhams');
+              return _items(all['istifhams']).where((i) => _ownedBy(i.raw, _uid)).toList();
+            },
+          ),
+          DesktopList(
+            keyPrefix: 'desktop-istifhams-all',
+            embedded: true,
+            title: 'جميع الاستفهامات',
+            emptyText: 'مفيش استفهامات متاحة دلوقتي.',
+            onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
+            load: () async => _items((await DesktopApiService().feed(section: 'openRequests'))['openRequests']),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// المفهمين: قسمين — «المفهمين» و«أعمال المفهمين» (مع فلتر التصنيف على الأعمال).
 class DesktopMufhemsScreen extends StatelessWidget {
   const DesktopMufhemsScreen({super.key});
   @override
-  Widget build(BuildContext context) => const DesktopMufhemsTab();
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('المفهمين'),
+          centerTitle: true,
+          actions: desktopAppBarActions(context),
+          bottom: const TabBar(tabs: [Tab(text: 'المفهمين'), Tab(text: 'أعمال المفهمين')]),
+        ),
+        body: const TabBarView(children: [
+          DesktopMufhemsTab(embedded: true),
+          DesktopPortfolioScreen(embedded: true),
+        ]),
+      ),
+    );
+  }
 }
 
 class DesktopPortfolioScreen extends StatelessWidget {
-  const DesktopPortfolioScreen({super.key});
+  const DesktopPortfolioScreen({super.key, this.embedded = false});
+  final bool embedded;
   @override
   Widget build(BuildContext context) => DesktopCategoryList(
         keyPrefix: 'desktop-portfolio',
@@ -62,6 +193,7 @@ class DesktopPortfolioScreen extends StatelessWidget {
         section: 'portfolio',
         itemsKey: 'portfolio',
         emptyText: 'مفيش أعمال معتمدة لسه.',
+        embedded: embedded,
         onTapItem: (item) => context.push('/desktop-work/${item.id}'),
       );
 }
