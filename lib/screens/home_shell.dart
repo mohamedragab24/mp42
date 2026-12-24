@@ -149,10 +149,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     );
   }
-}
 
-/// هيكل سطح المكتب: شريط تنقل ثابت على الجنب + المحتوى.
-extension _DesktopShell on _HomeShellState {
+  /// هيكل سطح المكتب: شريط تنقل ثابت على الجنب + المحتوى.
   Widget _buildDesktopShell(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final extended = width >= 1500;

@@ -9,7 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/auth_state.dart';
 import '../../services/desktop_api_service.dart';
-import '../../services/rest_auth_service.dart';
 import '../../theme/app_theme.dart';
 
 /// تغيير كلمة السر على سطح المكتب: Identity Toolkit accounts:update بالتوكن الحالي.

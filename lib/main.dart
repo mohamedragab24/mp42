@@ -246,8 +246,6 @@ class _MasarAppState extends State<MasarApp> {
     return MaterialApp.router(
       title: 'فهمت',
       debugShowCheckedModeBanner: false,
-      // على سطح المكتب: خطوط أكبر بمقياس محسوب من عرض الشاشة.
-      builder: (context, child) => DesktopTextScale(child: child ?? const SizedBox.shrink()),
       theme: AppTheme.light,
       routerConfig: router,
       locale: const Locale('ar'),
@@ -260,8 +258,10 @@ class _MasarAppState extends State<MasarApp> {
       supportedLocales: const [Locale('ar'), Locale('en')],
       builder: (context, child) {
         // Force RTL app-wide regardless of device locale, matching the
-        // brand's primary language.
-        return Directionality(
+        // brand's primary language. وعلى سطح المكتب بنكبّر الخطوط بمقياس
+        // محسوب من عرض الشاشة (طلب محمد: الخط صغير على الكمبيوتر).
+        return DesktopTextScale(
+          child: Directionality(
           textDirection: TextDirection.rtl,
           child: Stack(
             children: [
@@ -289,6 +289,7 @@ class _MasarAppState extends State<MasarApp> {
               // بطاقات الأخطاء: تظهر فوق أي شاشة بسبب الخطأ والمطلوب لحله
               const ErrorOverlay(),
             ],
+          ),
           ),
         );
       },
