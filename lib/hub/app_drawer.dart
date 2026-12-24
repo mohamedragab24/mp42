@@ -74,10 +74,15 @@ class AppDrawer extends StatelessWidget {
                   if (uid != null && !AdminViewModeService.instance.isActive)
                     OutlinedButton.icon(
                       onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
                         try {
                           await setWebRole(uid, isMufhem ? 'mustafhem' : 'mufhem');
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(isMufhem ? 'بقيت في وضع المستفهم' : 'بقيت في وضع المُفهم')),
+                          );
                         } catch (e) {
-                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تبديل الوضع حاليًا')));
+                          // بنعرض سبب الرفض الحقيقي بدل رسالة عامة (كانت بتخفي الباج).
+                          messenger.showSnackBar(SnackBar(content: Text(friendlyError(e))));
                         }
                       },
                       icon: const Icon(Icons.swap_horiz),
@@ -93,8 +98,10 @@ class AppDrawer extends StatelessWidget {
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),
               item(Icons.workspace_premium_outlined, 'شهاداتي', '/certificates'),
               item(Icons.notifications_none, 'الإشعارات', '/notifications'),
-              if (isMufhem) item(Icons.video_library_outlined, 'أعمالي', '/portfolio/mine'),
-              if (isMufhem) item(Icons.bolt, 'عروضي', '/offers/mine'),
+              // طلب محمد: عروضي وأعمالي واستفهاماتي تظهر دايمًا في «المزيد»
+              // بنفس وظيفتها على الويب (مش مربوطة بوضع الحساب).
+              item(Icons.video_library_outlined, 'أعمالي', '/portfolio/mine'),
+              item(Icons.bolt, 'عروضي', '/offers/mine'),
               item(Icons.help_outline, 'استفهاماتي', '/requests/mine'),
               heading('المساعدة والمعلومات'),
               web(Icons.menu_book_outlined, 'الدليل الإرشادي', '/guide'),

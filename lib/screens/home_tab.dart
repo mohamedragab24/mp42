@@ -61,7 +61,17 @@ class HomeTab extends StatelessWidget {
                               ],
                             ),
                           ),
-                          IconButton(onPressed: () => context.push('/notifications'), icon: const Icon(Icons.notifications_none)),
+                          IconButton(
+                            key: const Key('home_messages'),
+                            tooltip: 'الرسائل',
+                            onPressed: () => context.push('/support-chat'),
+                            icon: const Icon(Icons.chat_bubble_outline),
+                          ),
+                          IconButton(
+                            key: const Key('home_notifications'),
+                            onPressed: () => context.push('/notifications'),
+                            icon: const Icon(Icons.notifications_none),
+                          ),
                         ],
                       ),
                     ),
