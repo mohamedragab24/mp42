@@ -43,10 +43,12 @@ class DesktopApiService {
         message.toString().isEmpty ? 'تعذّر تحميل بياناتك (${res.statusCode})' : message.toString(),
       );
     }
-    final result = body['result'];
-    if (result is Map<String, dynamic>) return result;
-    if (body.containsKey('result') && body['result'] is Map) {
-      return Map<String, dynamic>.from(body['result'] as Map);
+    // الجسر /api/fn بيرجّع {"data": ...} (شكل firebase functions)، وبعض المسارات
+    // بترجّع {"result": ...}. بنقبل الاتنين، وإلا كل القوايم كانت بتطلع فاضية.
+    for (final key in const ['result', 'data']) {
+      final v = body[key];
+      if (v is Map<String, dynamic>) return v;
+      if (v is Map) return Map<String, dynamic>.from(v);
     }
     return body;
   }

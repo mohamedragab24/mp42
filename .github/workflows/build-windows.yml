@@ -203,7 +203,7 @@ jobs:
         with:
           name: ui-login-proof
           path: |
-            ui-login-*.png
+            ui-*.png
             ui-login-test.log
           if-no-files-found: warn
 

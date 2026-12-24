@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/desktop_api_service.dart';
+import '../../services/r2_worker_service.dart';
 import '../../theme/app_theme.dart';
 
 /// عنصر واحد في أي قائمة على سطح المكتب.
@@ -150,6 +151,26 @@ class _DesktopListState extends State<DesktopList> {
   }
 }
 
+/// أغلفة الكورسات بتيجي من السيرفر كـtoken (r2cover:...) مش رابط جاهز،
+/// فبنحوّلها لرابط العامل، وأي حاجة تانية بنستخدمها زي ما هي.
+Widget _image(String raw) {
+  final url = R2WorkerService.tokenToUrl(raw) ?? raw;
+  if (url.trim().isEmpty) {
+    return Container(
+      color: AppColors.emeraldLight,
+      child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
+    );
+  }
+  return Image.network(
+    url,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => Container(
+      color: AppColors.emeraldLight,
+      child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
+    ),
+  );
+}
+
 class _ItemCard extends StatelessWidget {
   const _ItemCard({required this.item, required this.keyPrefix});
 
@@ -171,19 +192,7 @@ class _ItemCard extends StatelessWidget {
               child: SizedBox(
                 width: 64,
                 height: 64,
-                child: item.imageUrl.isEmpty
-                    ? Container(
-                        color: AppColors.emeraldLight,
-                        child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
-                      )
-                    : Image.network(
-                        item.imageUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: AppColors.emeraldLight,
-                          child: const Icon(Icons.school_outlined, color: AppColors.primaryDark),
-                        ),
-                      ),
+                child: _image(item.imageUrl),
               ),
             ),
             const SizedBox(width: 12),
