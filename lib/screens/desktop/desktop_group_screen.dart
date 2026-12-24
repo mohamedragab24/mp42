@@ -1,0 +1,271 @@
+// شاشة المجموعة وشاشة الاستفهام على سطح المكتب: بيانات من دوال السيرفر
+// (desktopGroup / desktopIstifham) بدل Firestore.
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../services/desktop_api_service.dart';
+import '../../theme/app_theme.dart';
+
+class DesktopGroupScreen extends StatefulWidget {
+  const DesktopGroupScreen({super.key, required this.groupId});
+  final String groupId;
+
+  @override
+  State<DesktopGroupScreen> createState() => _DesktopGroupScreenState();
+}
+
+class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
+  final _api = DesktopApiService();
+  Map<String, dynamic>? _group;
+  List<Map<String, dynamic>> _members = const [];
+  List<Map<String, dynamic>> _videos = const [];
+  List<Map<String, dynamic>> _files = const [];
+  List<Map<String, dynamic>> _sessions = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.groupDetail(widget.groupId);
+      List<Map<String, dynamic>> l(String k) =>
+          (data[k] as List? ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+      if (!mounted) return;
+      setState(() {
+        _group = (data['group'] as Map?)?.cast<String, dynamic>() ?? const {};
+        _members = l('members');
+        _videos = l('videos');
+        _files = l('files');
+        _sessions = l('sessions');
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل المجموعة: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (_group?['name'] ?? '').toString();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(name.isEmpty ? 'المجموعة' : name),
+        centerTitle: true,
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+        actions: [IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
+      ),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 12),
+                  OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
+                ]),
+              ),
+            );
+          }
+          final ownerName = (_group?['ownerName'] ?? '').toString();
+          final count = _group?['memberCount'];
+          return ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              if (ownerName.isNotEmpty)
+                Text('المُفهم: $ownerName', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 14),
+              _section('الأعضاء (${_members.length})', [
+                ..._members.map((m) => ListTile(
+                      key: ValueKey('desktop-group-member-${m['id']}'),
+                      dense: true,
+                      leading: const Icon(Icons.person_outline),
+                      title: Text((m['name'] ?? '').toString()),
+                      subtitle: Text((m['publicId'] ?? '').toString()),
+                    )),
+                if (_members.isEmpty) const _Empty('مفيش أعضاء ظاهرين'),
+              ]),
+              _section('الفيديوهات (${_videos.length})', [
+                ..._videos.map((v) => ListTile(
+                      key: ValueKey('desktop-group-video-${v['id']}'),
+                      leading: const Icon(Icons.play_circle_fill, color: AppColors.primaryDark),
+                      title: Text((v['title'] ?? '').toString()),
+                      trailing: (v['hasFile'] == true) ? const Icon(Icons.chevron_left) : const Text('لسه'),
+                      onTap: (v['hasFile'] == true)
+                          ? () => context.push('/desktop-group-video/${widget.groupId}/${v['id']}')
+                          : null,
+                    )),
+                if (_videos.isEmpty) const _Empty('مفيش فيديوهات لسه'),
+              ]),
+              _section('الملفات (${_files.length})', [
+                ..._files.map((f) => ListTile(
+                      key: ValueKey('desktop-group-file-${f['id']}'),
+                      leading: const Icon(Icons.picture_as_pdf_outlined),
+                      title: Text((f['title'] ?? '').toString()),
+                    )),
+                if (_files.isEmpty) const _Empty('مفيش ملفات لسه'),
+              ]),
+              _section('الجلسات (${_sessions.length})', [
+                ..._sessions.map((s) => ListTile(
+                      key: ValueKey('desktop-group-session-${s['id']}'),
+                      leading: const Icon(Icons.videocam_outlined),
+                      title: Text((s['title'] ?? '').toString()),
+                      subtitle: Text((s['status'] ?? '').toString()),
+                    )),
+                if (_sessions.isEmpty) const _Empty('مفيش جلسات مجدولة'),
+              ]),
+              if (count is num)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('عدد الأعضاء المسجّل: $count', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _section(String title, List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+              child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+            ),
+            ...children,
+            const SizedBox(height: 6),
+          ]),
+        ),
+      );
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+        child: Text(text, style: const TextStyle(color: AppColors.muted)),
+      );
+}
+
+class DesktopIstifhamScreen extends StatefulWidget {
+  const DesktopIstifhamScreen({super.key, required this.istifhamId});
+  final String istifhamId;
+
+  @override
+  State<DesktopIstifhamScreen> createState() => _DesktopIstifhamScreenState();
+}
+
+class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
+  final _api = DesktopApiService();
+  Map<String, dynamic>? _data;
+  List<Map<String, dynamic>> _offers = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.istifhamDetail(widget.istifhamId);
+      if (!mounted) return;
+      setState(() {
+        _data = (data['istifham'] as Map?)?.cast<String, dynamic>() ?? const {};
+        _offers = (data['offers'] as List? ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل الاستفهام: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = (_data?['title'] ?? '').toString();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title.isEmpty ? 'الاستفهام' : title),
+        centerTitle: true,
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+      ),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)));
+          }
+          final d = _data ?? const {};
+          final desc = (d['description'] ?? '').toString();
+          final status = (d['status'] ?? '').toString();
+          final role = (d['role'] ?? '').toString();
+          final amount = d['amount'];
+          return ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              if (desc.isNotEmpty) Text(desc, style: const TextStyle(height: 1.6)),
+              const SizedBox(height: 14),
+              _row('الحالة', status.isEmpty ? '—' : status),
+              _row('دوري', role == 'mufhem' ? 'مُفهّم' : (role == 'mustafhem' ? 'مستفهم' : 'إدارة')),
+              if (amount is num && amount > 0) _row('المبلغ', '$amount ج.م'),
+              if ((d['meetingTime'] ?? '').toString().isNotEmpty) _row('ميعاد الجلسة', d['meetingTime'].toString()),
+              const SizedBox(height: 18),
+              Text('العروض (${_offers.length})', style: const TextStyle(fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              if (_offers.isEmpty)
+                const Padding(padding: EdgeInsets.all(12), child: Text('مفيش عروض على الطلب ده.', style: TextStyle(color: AppColors.muted))),
+              ..._offers.map((o) => Card(
+                    key: ValueKey('desktop-offer-${o['id']}'),
+                    child: ListTile(
+                      leading: const Icon(Icons.local_offer_outlined, color: AppColors.primaryDark),
+                      title: Text((o['mufhemName'] ?? '').toString()),
+                      subtitle: Text((o['note'] ?? '').toString()),
+                      trailing: Text(o['amount'] is num ? '${o['amount']} ج.م' : ''),
+                    ),
+                  )),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Text(label, style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ]),
+      );
+}

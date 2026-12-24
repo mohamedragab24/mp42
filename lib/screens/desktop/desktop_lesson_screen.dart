@@ -14,10 +14,12 @@ import '../../theme/app_theme.dart';
 import '../../widgets/moving_watermark.dart';
 
 class DesktopLessonScreen extends StatefulWidget {
-  const DesktopLessonScreen({super.key, required this.courseId, required this.lessonId});
+  const DesktopLessonScreen({super.key, required this.courseId, required this.lessonId, this.kind = 'course'});
 
   final String courseId;
   final String lessonId;
+  /// course | group — بيحدد مصدر الصلاحية على السيرفر.
+  final String kind;
 
   @override
   State<DesktopLessonScreen> createState() => _DesktopLessonScreenState();
@@ -48,7 +50,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     });
     try {
       _deviceId = await DeviceLockService.deviceId();
-      final res = await _api.playback(courseId: widget.courseId, lessonId: widget.lessonId, deviceId: _deviceId);
+      final res = await _api.playback(courseId: widget.courseId, lessonId: widget.lessonId, deviceId: _deviceId, kind: widget.kind);
       if (res['allowed'] != true) {
         if (!mounted) return;
         setState(() {
@@ -102,6 +104,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         lessonId: widget.lessonId,
         sessionId: _sessionId,
         deviceId: _deviceId,
+        kind: widget.kind,
       );
       final ok = res['ok'] != false;
       if (!ok) {

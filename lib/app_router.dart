@@ -18,6 +18,8 @@ import 'screens/lesson_player_screen.dart';
 import 'screens/desktop/desktop_course_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
+import 'screens/desktop/desktop_hub_screens.dart';
+import 'screens/desktop/desktop_group_screen.dart';
 import 'screens/admin_dashboard_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/account_security_screen.dart';
@@ -116,6 +118,46 @@ GoRouter buildRouter() {
         return loggedIn ? '/home' : '/login';
       }
 
+      // على ويندوز: مسارات الموبايل اللي ليها بديل سطح مكتب بنحوّلها للبديل،
+      // عشان أزرار القائمة الجانبية تفتح شاشات شغالة بدل شاشات Firestore فاضية.
+      if (Platform.isWindows && loggedIn) {
+        final loc = state.matchedLocation;
+        final map = <String, String>{
+          '/account': '/desktop-account',
+          '/favorites': '/desktop-favorites',
+          '/certificates': '/desktop-certificates',
+          '/notifications': '/desktop-notifications',
+          '/groups': '/desktop-groups',
+          '/my-courses': '/home',
+          '/mufhems': '/desktop-mufhems',
+          '/requests/mine': '/desktop-istifhams',
+          '/requests/browse': '/desktop-browse-requests',
+          '/offers/mine': '/desktop-offers',
+          '/portfolio': '/desktop-portfolio',
+          '/portfolio/mine': '/desktop-my-works',
+          '/downloads': '/desktop-downloads',
+        };
+        final target = map[loc];
+        if (target != null) return target;
+        if (loc.startsWith('/course/') && loc.contains('/lesson/')) {
+          final parts = loc.split('/');
+          // /course/<id>/lesson/<lid>
+          if (parts.length >= 6) return '/desktop-lesson/${parts[2]}/${parts[4]}';
+        }
+        if (loc.startsWith('/course/')) {
+          final parts = loc.split('/');
+          if (parts.length >= 3 && parts[2].isNotEmpty) return '/desktop-course/${parts[2]}';
+        }
+        if (loc.startsWith('/group/')) {
+          final parts = loc.split('/');
+          if (parts.length >= 3 && parts[2].isNotEmpty) return '/desktop-group/${parts[2]}';
+        }
+        if (loc.startsWith('/requests/') && !loc.startsWith('/requests/mine') && !loc.startsWith('/requests/browse')) {
+          final parts = loc.split('/');
+          if (parts.length >= 3 && parts[2].isNotEmpty) return '/desktop-istifham/${parts[2]}';
+        }
+      }
+
       if (loggedIn && ['/login', '/signup', '/forgot-password', '/'].contains(state.matchedLocation)) {
         return '/home';
       }
@@ -207,6 +249,30 @@ GoRouter buildRouter() {
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.
+      GoRoute(path: '/desktop-groups', builder: (context, state) => const DesktopGroupsScreen()),
+      GoRoute(path: '/desktop-istifhams', builder: (context, state) => const DesktopIstifhamsScreen()),
+      GoRoute(path: '/desktop-mufhems', builder: (context, state) => const DesktopMufhemsScreen()),
+      GoRoute(path: '/desktop-portfolio', builder: (context, state) => const DesktopPortfolioScreen()),
+      GoRoute(path: '/desktop-my-works', builder: (context, state) => const DesktopMyWorksScreen()),
+      GoRoute(path: '/desktop-offers', builder: (context, state) => const DesktopOffersScreen()),
+      GoRoute(path: '/desktop-browse-requests', builder: (context, state) => const DesktopBrowseRequestsScreen()),
+      GoRoute(path: '/desktop-downloads', builder: (context, state) => const DesktopDownloadsScreen()),
+      GoRoute(
+        path: '/desktop-group-video/:groupId/:videoId',
+        builder: (context, state) => DesktopLessonScreen(
+          courseId: state.pathParameters['groupId']!,
+          lessonId: state.pathParameters['videoId']!,
+          kind: 'group',
+        ),
+      ),
+      GoRoute(
+        path: '/desktop-group/:groupId',
+        builder: (context, state) => DesktopGroupScreen(groupId: state.pathParameters['groupId']!),
+      ),
+      GoRoute(
+        path: '/desktop-istifham/:istifhamId',
+        builder: (context, state) => DesktopIstifhamScreen(istifhamId: state.pathParameters['istifhamId']!),
+      ),
       GoRoute(path: '/desktop-notifications', builder: (context, state) => const DesktopNotificationsScreen()),
       GoRoute(path: '/desktop-favorites', builder: (context, state) => const DesktopFavoritesScreen()),
       GoRoute(path: '/desktop-certificates', builder: (context, state) => const DesktopCertificatesScreen()),

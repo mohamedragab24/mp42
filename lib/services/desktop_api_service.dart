@@ -79,6 +79,14 @@ class DesktopApiService {
   Future<Map<String, dynamic>> myCertificates() async =>
       _call('getMyCertificates', await token(), const {});
 
+  /// مجموعة واحدة بكل محتواها.
+  Future<Map<String, dynamic>> groupDetail(String groupId) async =>
+      _call('desktopGroup', await token(), {'groupId': groupId});
+
+  /// استفهام واحد + عروضه.
+  Future<Map<String, dynamic>> istifhamDetail(String istifhamId) async =>
+      _call('desktopIstifham', await token(), {'istifhamId': istifhamId});
+
   /// كورس واحد بدروسه (شاشة الكورس على سطح المكتب).
   Future<Map<String, dynamic>> courseDetail(String courseId) async =>
       _call('desktopCourse', await token(), {'courseId': courseId});
@@ -88,9 +96,10 @@ class DesktopApiService {
     required String courseId,
     required String lessonId,
     required String deviceId,
+    String kind = 'course',
   }) async =>
       _call('getDesktopPlayback', await token(), {
-        'kind': 'course',
+        'kind': kind,
         'id': courseId,
         'itemId': lessonId,
         'deviceId': deviceId,
@@ -102,9 +111,10 @@ class DesktopApiService {
     required String lessonId,
     required String sessionId,
     required String deviceId,
+    String kind = 'course',
   }) async =>
       _call('renewDesktopPlayback', await token(), {
-        'kind': 'course',
+        'kind': kind,
         'id': courseId,
         'itemId': lessonId,
         'sessionId': sessionId,
@@ -116,10 +126,11 @@ class DesktopApiService {
     required String courseId,
     required String lessonId,
     required String deviceId,
+    String kind = 'course',
   }) async {
     try {
       await _call('endDesktopPlayback', await token(), {
-        'kind': 'course',
+        'kind': kind,
         'id': courseId,
         'itemId': lessonId,
         'deviceId': deviceId,
