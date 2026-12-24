@@ -67,7 +67,12 @@ Future<String> _captureAt(WidgetTester tester, String path, Size size) async {
     if (views.isEmpty) return 'no-view';
     final layer = views.first.debugLayer;
     if (layer is! OffsetLayer) return 'no-layer';
-    final image = await layer.toImage(Offset.zero & size);
+    // السطح الإجباري بيرسم التطبيق بالمقاس المطلوب ويصغّره للنافذة، فبنصوّر
+    // المنطقة اللي فيها المحتوى بـpixelRatio عالي عشان الصورة تطلع بالمقاس الأصلي.
+    final view = views.first;
+    final ratio = size.width / view.size.width;
+    final rect = Rect.fromLTWH(0, 0, view.size.width, view.size.width * size.height / size.width);
+    final image = await layer.toImage(rect, pixelRatio: ratio);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     if (bytes == null) return 'no-bytes';
     File(path).writeAsBytesSync(bytes.buffer.asUint8List());
