@@ -10,6 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'app_router.dart';
 import 'desktop/desktop_layout.dart';
+import 'desktop/forced_surface.dart';
 import 'hub/hub_common.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
@@ -260,7 +261,8 @@ class _MasarAppState extends State<MasarApp> {
         // Force RTL app-wide regardless of device locale, matching the
         // brand's primary language. وعلى سطح المكتب بنكبّر الخطوط بمقياس
         // محسوب من عرض الشاشة (طلب محمد: الخط صغير على الكمبيوتر).
-        return DesktopTextScale(
+        return ForcedSurface(
+          child: DesktopTextScale(
           child: Directionality(
           textDirection: TextDirection.rtl,
           child: Stack(
@@ -289,6 +291,7 @@ class _MasarAppState extends State<MasarApp> {
               // بطاقات الأخطاء: تظهر فوق أي شاشة بسبب الخطأ والمطلوب لحله
               const ErrorOverlay(),
             ],
+          ),
           ),
           ),
         );

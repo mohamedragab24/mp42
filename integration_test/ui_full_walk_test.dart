@@ -3,9 +3,6 @@
 // وبيسجّل لكل واحدة: فتحت ولا لأ، النصوص اللي ظهرت، عدد العناصر، وصورة PNG.
 // النتيجة بتتكتب في ui-walk-report.json وبتترفع مع البيلد.
 import 'dart:convert';
-import 'dart:ffi' as ffi;
-
-import 'package:ffi/ffi.dart' as ffiutil;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -15,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'package:fahmani/desktop/forced_surface.dart';
 import 'package:fahmani/main.dart' as app;
 
 /// الشاشات اللي بنلف عليها: (المسار، اسم للصورة، هل متوقع بيانات؟)
@@ -62,26 +60,21 @@ const List<List<String>> kRoutes = [
   ['/desktop-support', 'desktop-support', 'yes'],
 ];
 
-/// تغيير مقاس نافذة ويندوز الحقيقية (Win32) — عشان صور المقاسات تبقى بمقاس
-/// الشاشة فعلاً، مش سطح اختبار وهمي بيصغّر الرسم.
-void _resizeWindow(Size s) {
-  if (!Platform.isWindows) return;
+/// تصوير بمقاس محدد (بيستخدمه إثبات المقاسات).
+Future<String> _captureAt(WidgetTester tester, String path, Size size) async {
   try {
-    final u = ffi.DynamicLibrary.open('user32.dll');
-    // نافذة Flutter على ويندوز كلاسها معروف — بنلاقيها بالاسم بدل GetActiveWindow
-    // (اللي بيرجّع نافذة تانية لما الاختبار يشتغل في الديباجر).
-    final findWindow = u.lookupFunction<ffi.IntPtr Function(ffi.Pointer<ffi.Uint16>, ffi.Pointer<ffi.Uint16>),
-        int Function(ffi.Pointer<ffi.Uint16>, ffi.Pointer<ffi.Uint16>)>('FindWindowW');
-    final setWindowPos = u.lookupFunction<
-        ffi.Int32 Function(ffi.IntPtr, ffi.IntPtr, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Uint32),
-        int Function(int, int, int, int, int, int, int)>('SetWindowPos');
-    final ptr = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16(allocator: ffiutil.calloc);
-    final hwnd = findWindow(ptr.cast<ffi.Uint16>(), ffi.nullptr);
-    ffiutil.calloc.free(ptr);
-    if (hwnd == 0) return;
-    // SWP_NOZORDER | SWP_SHOWWINDOW | SWP_FRAMECHANGED
-    setWindowPos(hwnd, 0, 0, 0, s.width.toInt(), s.height.toInt(), 0x0004 | 0x0040 | 0x0020);
-  } catch (_) {}
+    final views = tester.binding.renderViews;
+    if (views.isEmpty) return 'no-view';
+    final layer = views.first.debugLayer;
+    if (layer is! OffsetLayer) return 'no-layer';
+    final image = await layer.toImage(Offset.zero & size);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (bytes == null) return 'no-bytes';
+    File(path).writeAsBytesSync(bytes.buffer.asUint8List());
+    return '${image.width}x${image.height}';
+  } catch (e) {
+    return 'err:$e';
+  }
 }
 
 Future<String> _capture(WidgetTester tester, String path) async {
@@ -178,15 +171,17 @@ void main() {
       [1920.0, 1080.0],
       [2560.0, 1440.0],
     ]) {
-      _resizeWindow(Size(sz[0], sz[1]));
+      // سطح إجباري بالمقاس المطلوب: نافذة الـrunner أصغر من 1920/2560،
+      // فبنرسم التطبيق بالمقاس الحقيقي جوه نافذة صغيرة ونصوّره كامل.
+      forcedSurface.value = Size(sz[0], sz[1]);
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 250));
       }
-      final got = await _capture(tester, 'walk-size-${sz[0].toInt()}-home.png');
+      final got = await _captureAt(tester, 'walk-size-${sz[0].toInt()}-home.png', Size(sz[0], sz[1]));
       print('WALK_SIZE ${sz[0].toInt()}x${sz[1].toInt()} captured=$got rail=${find.byKey(const ValueKey('desktop-rail')).evaluate().isNotEmpty}');
     }
     // نرجّع المقاس الافتراضي للجولة.
-    _resizeWindow(const Size(1366, 768));
+    forcedSurface.value = null;
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
