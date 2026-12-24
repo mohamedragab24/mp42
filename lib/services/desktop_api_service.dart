@@ -102,6 +102,10 @@ class DesktopApiService {
   Future<Map<String, dynamic>> myCertificates() async =>
       _call('getMyCertificates', await token(), const {});
 
+  /// عمل بورتفوليو واحد.
+  Future<Map<String, dynamic>> workDetail(String workId) async =>
+      _call('desktopWork', await token(), {'workId': workId});
+
   /// بروفايل مفهم + أعماله.
   Future<Map<String, dynamic>> mufhemProfile(String mufhemId) async =>
       _call('desktopMufhem', await token(), {'mufhemId': mufhemId});

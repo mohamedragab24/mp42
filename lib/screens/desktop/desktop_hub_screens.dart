@@ -48,12 +48,13 @@ class DesktopMufhemsScreen extends StatelessWidget {
 class DesktopPortfolioScreen extends StatelessWidget {
   const DesktopPortfolioScreen({super.key});
   @override
-  Widget build(BuildContext context) => const DesktopCategoryList(
+  Widget build(BuildContext context) => DesktopCategoryList(
         keyPrefix: 'desktop-portfolio',
         title: 'أعمال المفهمين',
         section: 'portfolio',
         itemsKey: 'portfolio',
         emptyText: 'مفيش أعمال معتمدة لسه.',
+        onTapItem: (item) => context.push('/desktop-work/${item.id}'),
       );
 }
 
@@ -266,6 +267,101 @@ class _DesktopMufhemScreenState extends State<DesktopMufhemScreen> {
                               ),
                             ))
                         .toList(),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// تفاصيل عمل بورتفوليو: العنوان والوصف والمفهم والوسائط.
+class DesktopWorkScreen extends StatefulWidget {
+  const DesktopWorkScreen({super.key, required this.workId});
+  final String workId;
+
+  @override
+  State<DesktopWorkScreen> createState() => _DesktopWorkScreenState();
+}
+
+class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
+  final _api = DesktopApiService();
+  Map<String, dynamic> _work = const {};
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.workDetail(widget.workId);
+      if (!mounted) return;
+      setState(() {
+        _work = (data['work'] as Map?)?.cast<String, dynamic>() ?? const {};
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر تحميل العمل: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = (_work['title'] ?? '').toString();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title.isEmpty ? 'العمل' : title),
+        centerTitle: true,
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+      ),
+      body: Builder(
+        builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)));
+          }
+          final desc = (_work['description'] ?? '').toString();
+          final mufhem = (_work['mufhemName'] ?? '').toString();
+          final mufhemId = (_work['mufhemId'] ?? '').toString();
+          final media = (_work['mediaUrl'] ?? '').toString();
+          final thumb = (_work['thumbnailUrl'] ?? '').toString();
+          final img = thumb.isNotEmpty ? thumb : media;
+          return DesktopPage(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                if (mufhem.isNotEmpty)
+                  InkWell(
+                    onTap: mufhemId.isEmpty ? null : () => context.push('/desktop-mufhem/$mufhemId'),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text('للمفهم: $mufhem', style: const TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                if (img.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.network(img, height: 320, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  ),
+                if (desc.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(desc, style: const TextStyle(height: 1.7)),
                   ),
               ],
             ),

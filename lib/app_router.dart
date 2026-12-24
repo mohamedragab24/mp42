@@ -259,6 +259,10 @@ GoRouter buildRouter() {
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.
       GoRoute(
+        path: '/desktop-work/:workId',
+        builder: (context, state) => DesktopWorkScreen(workId: state.pathParameters['workId']!),
+      ),
+      GoRoute(
         path: '/desktop-mufhem/:mufhemId',
         builder: (context, state) => DesktopMufhemScreen(mufhemId: state.pathParameters['mufhemId']!),
       ),
