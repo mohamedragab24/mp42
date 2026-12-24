@@ -68,8 +68,16 @@ class DesktopApiService {
   }
 
   /// بيانات تابات سطح المكتب: courses / groups / istifhams (أو all).
-  Future<Map<String, dynamic>> feed({String section = 'all'}) async =>
-      _call('desktopFeed', await token(), {'section': section});
+  Future<Map<String, dynamic>> feed({String section = 'all', String category = ''}) async =>
+      _call('desktopFeed', await token(), {'section': section, 'category': category});
+
+  /// التصنيفات المتاحة للفلترة.
+  Future<List<String>> categories() async {
+    final data = await _call('desktopFeed', await token(), {'section': 'categories'});
+    final raw = data['categories'];
+    if (raw is! List) return const [];
+    return raw.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList();
+  }
 
   /// المفهمين — نفس دالة السيرفر اللي بيستخدمها الموبايل والويب.
   Future<Map<String, dynamic>> publicProfiles({String role = 'mufhem'}) async =>

@@ -47,11 +47,12 @@ class DesktopMufhemsScreen extends StatelessWidget {
 class DesktopPortfolioScreen extends StatelessWidget {
   const DesktopPortfolioScreen({super.key});
   @override
-  Widget build(BuildContext context) => DesktopList(
+  Widget build(BuildContext context) => const DesktopCategoryList(
         keyPrefix: 'desktop-portfolio',
         title: 'أعمال المفهمين',
+        section: 'portfolio',
+        itemsKey: 'portfolio',
         emptyText: 'مفيش أعمال معتمدة لسه.',
-        load: () async => _items((await DesktopApiService().feed(section: 'portfolio'))['portfolio']),
       );
 }
 

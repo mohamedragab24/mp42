@@ -289,15 +289,13 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
                 return _itemsOf(data['courses']);
               },
             ),
-            DesktopList(
+            DesktopCategoryList(
               keyPrefix: 'desktop-all-courses',
               title: 'كل الكورسات',
+              section: 'courses',
+              itemsKey: 'courses',
               emptyText: 'مفيش كورسات منشورة دلوقتي.',
               onTapItem: (item) => context.push('/desktop-course/${item.id}'),
-              load: () async {
-                final data = await _api.feed(section: 'courses');
-                return _itemsOf(data['courses']);
-              },
             ),
           ],
         ),
@@ -372,6 +370,155 @@ class DesktopMufhemsTab extends StatelessWidget {
           );
         }).toList();
       },
+    );
+  }
+}
+
+/// قائمة بقسم واحد + فلتر تصنيف (زي الموبايل): بتقرا التصنيفات من السيرفر
+/// وتفلتر عليه بدل ما تجيب كل حاجة وتفلتر في الواجهة.
+class DesktopCategoryList extends StatefulWidget {
+  const DesktopCategoryList({
+    super.key,
+    required this.keyPrefix,
+    required this.title,
+    required this.section,
+    required this.itemsKey,
+    required this.emptyText,
+    this.onTapItem,
+  });
+
+  final String keyPrefix;
+  final String title;
+  final String section;
+  final String itemsKey;
+  final String emptyText;
+  final void Function(DesktopItem item)? onTapItem;
+
+  @override
+  State<DesktopCategoryList> createState() => _DesktopCategoryListState();
+}
+
+class _DesktopCategoryListState extends State<DesktopCategoryList> {
+  final _api = DesktopApiService();
+  List<String> _categories = const [];
+  String _selected = '';
+  List<DesktopItem> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCategories();
+    _loadItems();
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final list = await _api.categories();
+      if (!mounted) return;
+      setState(() => _categories = list);
+    } catch (_) {}
+  }
+
+  Future<void> _loadItems() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _api.feed(section: widget.section, category: _selected);
+      if (!mounted) return;
+      setState(() {
+        _items = _itemsOf(data[widget.itemsKey]);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is DesktopApiException ? e.message : 'تعذّر التحميل: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      key: ValueKey('${widget.keyPrefix}-scaffold'),
+      appBar: AppBar(
+        title: Text(widget.title),
+        centerTitle: true,
+        actions: [
+          ...desktopAppBarActions(context),
+          IconButton(onPressed: _loading ? null : _loadItems, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: DesktopPage(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_categories.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: ValueKey('${widget.keyPrefix}-cat-all'),
+                      label: const Text('الكل'),
+                      selected: _selected.isEmpty,
+                      onSelected: (_) {
+                        setState(() => _selected = '');
+                        _loadItems();
+                      },
+                    ),
+                    ..._categories.map((c) => ChoiceChip(
+                          key: ValueKey('${widget.keyPrefix}-cat-$c'),
+                          label: Text(c),
+                          selected: _selected == c,
+                          onSelected: (_) {
+                            setState(() => _selected = c);
+                            _loadItems();
+                          },
+                        )),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  if (_loading) return const Center(child: CircularProgressIndicator());
+                  if (_error != null) {
+                    return Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                        const SizedBox(height: 10),
+                        OutlinedButton(onPressed: _loadItems, child: const Text('حاول تاني')),
+                      ]),
+                    );
+                  }
+                  if (_items.isEmpty) {
+                    return Center(child: Text(widget.emptyText, style: const TextStyle(color: AppColors.muted)));
+                  }
+                  return SingleChildScrollView(
+                    child: DesktopGrid(
+                      items: _items
+                          .map((it) => _ItemCard(
+                                item: it,
+                                keyPrefix: widget.keyPrefix,
+                                onTap: widget.onTapItem == null ? null : () => widget.onTapItem!(it),
+                              ))
+                          .toList(),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
