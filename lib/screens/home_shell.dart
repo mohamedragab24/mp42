@@ -94,6 +94,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ];
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!Platform.isWindows) return;
+    // الشريط الجانبي في الشاشات الفرعية بينادي /home?tab=N
+    final tab = GoRouterState.of(context).uri.queryParameters['tab'];
+    final i = int.tryParse(tab ?? '');
+    if (i != null && i >= 0 && i < _tabs.length && i != _index) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _index = i);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     // سطح المكتب: شريط تنقل ثابت على الجنب (مش درج مخفي ولا شريط سفلي).
     if (Platform.isWindows) {

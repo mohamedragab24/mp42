@@ -3,6 +3,9 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../theme/app_theme.dart';
 
 class DesktopMetrics {
   DesktopMetrics._();
@@ -11,11 +14,11 @@ class DesktopMetrics {
 
   /// مقياس الخط: موبايل = 1.0، لابتوب صغير 1.12، شاشة 1080p = 1.25، شاشات عريضة 1.4.
   static double textScale(double width) {
-    if (width >= 2400) return 1.4;
-    if (width >= 1700) return 1.28;
-    if (width >= 1200) return 1.15;
-    if (width >= 900) return 1.08;
-    return 1.0;
+    if (width >= 2400) return 1.6;
+    if (width >= 1700) return 1.45;
+    if (width >= 1200) return 1.34;
+    if (width >= 900) return 1.26;
+    return 1.12;
   }
 
   /// أقصى عرض للمحتوى: النص مايمتدش على 1400 بكسل.
@@ -91,13 +94,49 @@ class DesktopGrid extends StatelessWidget {
           cols--;
         }
         final gap = DesktopMetrics.gap(width);
-        final itemWidth = (c.maxWidth - gap * (cols - 1)) / cols;
+        var itemWidth = (c.maxWidth - gap * (cols - 1)) / cols;
+        // سقف لعرض الكارت: كارت واحد مايمدّدش نفسه على نص الشاشة.
+        if (itemWidth > 380) itemWidth = 380;
         return Wrap(
           spacing: gap,
           runSpacing: gap,
           children: items.map((e) => SizedBox(width: itemWidth, child: e)).toList(),
         );
       },
+    );
+  }
+}
+
+/// الشريط الجانبي الثابت — بيستخدم في الشاشات اللي بره الهيكل (تفاصيل كورس،
+/// تفاصيل مجموعة، إلخ) عشان الشكل يفضل واحد في كل الشاشات.
+class DesktopSideRail extends StatelessWidget {
+  const DesktopSideRail({super.key, this.selected = -1});
+
+  /// رقم التبويب المحدد (0..3)، أو -1 لو مفيش تحديد.
+  final int selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final extended = width >= 1500;
+    return NavigationRail(
+      extended: extended,
+      minExtendedWidth: 220,
+      selectedIndex: selected >= 0 ? selected : null,
+      onDestinationSelected: (i) => context.go('/home?tab=$i'),
+      leading: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: extended
+            ? const Text('فهمت', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: AppColors.primaryDark))
+            : const Icon(Icons.school, color: AppColors.primaryDark),
+      ),
+      destinations: const [
+        NavigationRailDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
+        NavigationRailDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
+        NavigationRailDestination(icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
+        NavigationRailDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
+        NavigationRailDestination(icon: Icon(Icons.menu), label: Text('المزيد')),
+      ],
     );
   }
 }

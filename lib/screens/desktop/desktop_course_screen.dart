@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -64,7 +65,11 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
       ),
-      body: Builder(
+      body: Row(
+        children: [
+          const DesktopSideRail(),
+          const VerticalDivider(width: 1),
+          Expanded(child: Builder(
         builder: (context) {
           if (_loading) return const Center(child: CircularProgressIndicator());
           if (_error != null) {
@@ -80,9 +85,80 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
             );
           }
           final desc = (_course?['description'] ?? '').toString();
+          final cover = (_course?['coverUrl'] ?? '').toString().trim();
+          final instructor = (_course?['instructorName'] ?? '').toString().trim();
+          final price = _course?['price'];
+          final expiresAt = _course?['expiresAt'];
+          final owned = expiresAt == null;
+          final priceText = (price is num && price > 0) ? '${price.toStringAsFixed(0)} ج.م' : '';
           return ListView(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(22),
             children: [
+              // هيدر الكورس: غلاف + عنوان + مفهم + سعر + حالة الوصول
+              Card(
+                key: const ValueKey('desktop-course-header'),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox(
+                          width: 220,
+                          height: 132,
+                          child: cover.isEmpty
+                              ? Container(
+                                  color: AppColors.emeraldLight,
+                                  child: const Icon(Icons.school, size: 44, color: AppColors.primaryDark),
+                                )
+                              : Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(
+                                  color: AppColors.emeraldLight,
+                                  child: const Icon(Icons.school, size: 44, color: AppColors.primaryDark),
+                                )),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title.isEmpty ? 'الكورس' : title,
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 24)),
+                            if (instructor.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(children: [
+                                  const Icon(Icons.person_outline, size: 20, color: AppColors.muted),
+                                  const SizedBox(width: 6),
+                                  Text(instructor, style: const TextStyle(color: AppColors.muted, fontSize: 16)),
+                                ]),
+                              ),
+                            const SizedBox(height: 10),
+                            Wrap(spacing: 10, runSpacing: 8, children: [
+                              if (priceText.isNotEmpty)
+                                Chip(
+                                  label: Text(priceText, style: const TextStyle(fontWeight: FontWeight.w900)),
+                                  backgroundColor: AppColors.emeraldLight,
+                                ),
+                              Chip(
+                                label: Text(owned ? 'وصول كامل' : 'مشترك',
+                                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                                backgroundColor: owned ? AppColors.emeraldLight : Colors.orange.shade100,
+                              ),
+                              Chip(
+                                label: Text('${_lessons.length} درس', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              ),
+                            ]),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               if (desc.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -121,6 +197,8 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
             ],
           );
         },
+          )),
+        ],
       ),
     );
   }
