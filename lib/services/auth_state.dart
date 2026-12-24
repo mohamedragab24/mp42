@@ -1,7 +1,10 @@
 import 'dart:io' show Platform;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import 'desktop_api_service.dart';
 import 'rest_auth_service.dart';
 
 /// حالة تسجيل الدخول على المنصة الحالية.
@@ -24,7 +27,12 @@ class AuthState {
     try {
       final session = await RestAuthService().restore();
       windowsSignedIn.value = session != null;
-      if (session != null) setProfile(name: session.displayName, mail: session.email, id: session.uid);
+      if (session != null) {
+        setProfile(name: session.displayName, mail: session.email, id: session.uid);
+        // الرقم التعريفي والموبايل مش في ملف الجلسة، فبنجيبهم من السيرفر في الخلفية
+        // عشان العلامة المائية تبقى كاملة من أول فتح.
+        unawaited(_loadProfileFromServer());
+      }
     } catch (_) {
       windowsSignedIn.value = false;
     }
@@ -37,11 +45,31 @@ class AuthState {
   /// اسم المستخدم وإيميله — للعرض في القائمة الجانبية بدل ما يفضلوا فاضيين.
   static final ValueNotifier<String> displayName = ValueNotifier<String>('');
   static final ValueNotifier<String> email = ValueNotifier<String>('');
+  static final ValueNotifier<String> phone = ValueNotifier<String>('');
+  static final ValueNotifier<String> publicId = ValueNotifier<String>('');
 
-  static void setProfile({String? name, String? mail, String? id}) {
+  static void setProfile({String? name, String? mail, String? id, String? tel, String? pub}) {
     if (id != null && id.trim().isNotEmpty) uid.value = id.trim();
+    if (tel != null && tel.trim().isNotEmpty) phone.value = tel.trim();
+    if (pub != null && pub.trim().isNotEmpty) publicId.value = pub.trim();
     if (name != null && name.trim().isNotEmpty) displayName.value = name.trim();
     if (mail != null && mail.trim().isNotEmpty) email.value = mail.trim();
+  }
+
+  static Future<void> _loadProfileFromServer() async {
+    try {
+      final data = await DesktopApiService().bootstrap(await DesktopApiService().token());
+      final p = (data['profile'] as Map?) ?? const {};
+      setProfile(
+        name: (p['fullName'] ?? '').toString(),
+        mail: (p['email'] ?? '').toString(),
+        id: (p['uid'] ?? '').toString(),
+        tel: (p['phone'] ?? '').toString(),
+        pub: (p['publicId'] ?? '').toString(),
+      );
+    } catch (_) {
+      // فشل شبكة: العلامة المائية هتشتغل بالاسم والإيميل لحد ما يحصل دخول تاني.
+    }
   }
 
   static void markSignedIn() => windowsSignedIn.value = true;
@@ -49,6 +77,8 @@ class AuthState {
   static void markSignedOut() {
     windowsSignedIn.value = false;
     uid.value = '';
+    phone.value = '';
+    publicId.value = '';
     displayName.value = '';
     email.value = '';
   }

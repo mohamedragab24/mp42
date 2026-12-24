@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -6,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_functions.dart';
+import 'auth_state.dart';
 import 'device_lock_service.dart';
 
 /// هوية المشاهد الحالية (IP + رقم الهاتف + البريد) لعرضها كعلامة مائية متحركة
@@ -41,6 +43,24 @@ class ViewerIdentity {
   }
 
   static Future<ViewerIdentity> _fetch() async {
+    // ويندوز: مفيش FirebaseAuth/Firestore، فبناخد الاسم والموبايل والإيميل
+    // والرقم التعريفي من جلسة REST (نفس اللي بيتحفظ بعد الدخول).
+    if (Platform.isWindows) {
+      final ip = await _publicIp();
+      var device = '';
+      try { device = await DeviceLockService.shortCode(); } catch (_) {}
+      final id = ViewerIdentity(
+        ip: ip,
+        phone: AuthState.phone.value,
+        email: AuthState.email.value,
+        device: device,
+        name: AuthState.displayName.value,
+        publicId: AuthState.publicId.value,
+      );
+      _cached = id;
+      _cachedAt = DateTime.now();
+      return id;
+    }
     final user = FirebaseAuth.instance.currentUser;
     var phone = '';
     var name = '';

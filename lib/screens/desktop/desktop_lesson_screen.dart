@@ -11,6 +11,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/device_lock_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/moving_watermark.dart';
 
 class DesktopLessonScreen extends StatefulWidget {
   const DesktopLessonScreen({super.key, required this.courseId, required this.lessonId});
@@ -30,7 +31,6 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   String _sessionId = '';
   String _deviceId = '';
   String _title = '';
-  String _watermark = '';
   bool _loading = true;
   String? _error;
   String? _notice;
@@ -68,11 +68,6 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       }
       _sessionId = (res['sessionId'] ?? '').toString();
       _title = (res['itemTitle'] ?? '').toString();
-      final wm = (res['watermark'] as Map?) ?? const {};
-      final wmName = (wm['name'] ?? '').toString();
-      final wmId = (wm['publicId'] ?? '').toString();
-      _watermark = [wmName, wmId].where((e) => e.isNotEmpty).join(' • ');
-
       final player = Player();
       final video = VideoController(player);
       await player.open(Media(url), play: true);
@@ -179,17 +174,9 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
                         key: const ValueKey('desktop-video'),
                       ),
               ),
-              if (_watermark.isNotEmpty)
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: IgnorePointer(
-                    child: Text(
-                      _watermark,
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.35), fontSize: 13, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
+              // نفس علامة الموبايل بالحرف: نسخ متعددة بتتنقل مكانها كل ٥ ثواني،
+              // وفيها الاسم والرقم التعريفي والموبايل والإيميل والـIP.
+              const Positioned.fill(child: MovingWatermark(extra: '', copies: 3)),
               if (_notice != null)
                 Positioned(
                   left: 12,
