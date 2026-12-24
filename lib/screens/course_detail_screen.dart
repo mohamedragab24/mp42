@@ -155,6 +155,52 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     pinned: true,
                     backgroundColor: AppColors.primaryDark,
                     leading: IconButton(icon: const Icon(Icons.arrow_forward, color: Colors.white), onPressed: () => context.pop()),
+                    actions: [
+                      // المفضلة: نفس مسار السيرفر (users/{uid}/favorites/{courseId}).
+                      StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                        stream: FirebaseAuth.instance.currentUser == null
+                            ? null
+                            : FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(FirebaseAuth.instance.currentUser!.uid)
+                                .collection('favorites')
+                                .doc(course.id)
+                                .snapshots(),
+                        builder: (context, snap) {
+                          final fav = snap.data?.exists == true;
+                          return IconButton(
+                            tooltip: fav ? 'شيل من المفضلة' : 'أضف للمفضلة',
+                            icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
+                                color: fav ? Colors.redAccent : Colors.white),
+                            onPressed: () async {
+                              final uid = FirebaseAuth.instance.currentUser?.uid;
+                              if (uid == null) return;
+                              final ref = FirebaseFirestore.instance
+                                  .collection('users')
+                                  .doc(uid)
+                                  .collection('favorites')
+                                  .doc(course.id);
+                              try {
+                                if (fav) {
+                                  await ref.delete();
+                                } else {
+                                  await ref.set({
+                                    'courseId': course.id,
+                                    'title': course.title,
+                                    'createdAt': DateTime.now().toIso8601String(),
+                                  });
+                                }
+                              } catch (_) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('تعذّر تحديث المفضلة')),
+                                );
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ],
                     flexibleSpace: FlexibleSpaceBar(
                       background: SmartImage(course.thumbnailUrl, fit: BoxFit.cover),
                     ),
