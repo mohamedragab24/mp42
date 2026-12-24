@@ -15,8 +15,9 @@ class ForcedSurface extends StatelessWidget {
       valueListenable: forcedSurface,
       builder: (context, size, _) {
         if (size == null) return child;
-        return ClipRect(
-          child: OverflowBox(
+        // بدون ClipRect: الـClipRect بيقصّ على مقاس النافذة الحقيقي،
+        // فالمحتوى كان بيتقصّ عند عرض النافذة بدل المقاس المطلوب.
+        return OverflowBox(
             alignment: AlignmentDirectional.topStart,
             minWidth: size.width,
             maxWidth: size.width,
@@ -26,7 +27,6 @@ class ForcedSurface extends StatelessWidget {
               data: MediaQuery.of(context).copyWith(size: size, devicePixelRatio: 1),
               child: SizedBox(width: size.width, height: size.height, child: child),
             ),
-          ),
         );
       },
     );
