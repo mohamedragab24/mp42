@@ -126,7 +126,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                       key: ValueKey('desktop-group-session-${s['id']}'),
                       leading: const Icon(Icons.videocam_outlined),
                       title: Text((s['title'] ?? '').toString()),
-                      subtitle: Text((s['status'] ?? '').toString()),
+                      subtitle: Text(arabicStatus((s['status'] ?? '').toString())),
                     )),
                 if (_sessions.isEmpty) const _Empty('مفيش جلسات مجدولة'),
               ]),
@@ -236,7 +236,7 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
             children: [
               if (desc.isNotEmpty) Text(desc, style: const TextStyle(height: 1.6)),
               const SizedBox(height: 14),
-              _row('الحالة', status.isEmpty ? '—' : status),
+              _row('الحالة', arabicStatus(status)),
               _row('دوري', role == 'mufhem' ? 'مُفهّم' : (role == 'mustafhem' ? 'مستفهم' : 'إدارة')),
               if (amount is num && amount > 0) _row('المبلغ', '$amount ج.م'),
               if ((d['meetingTime'] ?? '').toString().isNotEmpty) _row('ميعاد الجلسة', d['meetingTime'].toString()),
@@ -263,10 +263,21 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
 
   Widget _row(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(children: [
-          Text(label, style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
-        ]),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // الليبل على اليمين بعرض ثابت، والقيمة جنبه — مش على أقصى الشمال.
+            SizedBox(
+              width: 140,
+              child: Text(label, textAlign: TextAlign.start,
+                  style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(value, textAlign: TextAlign.start,
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
       );
 }

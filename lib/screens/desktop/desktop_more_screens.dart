@@ -318,10 +318,21 @@ class _DesktopAccountScreenState extends State<DesktopAccountScreen> {
 
   Widget _row(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Text(label, style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
-          const Spacer(),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
-        ]),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // الليبل على اليمين بعرض ثابت، والقيمة جنبه — مش على أقصى الشمال.
+            SizedBox(
+              width: 140,
+              child: Text(label, textAlign: TextAlign.start,
+                  style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(value, textAlign: TextAlign.start,
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
       );
 }

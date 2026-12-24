@@ -163,3 +163,31 @@ class DesktopDetailScaffold extends StatelessWidget {
     );
   }
 }
+
+/// حالات السيرفر بالإنجليزي (pending/approved/...) بتتعرض بالعربي زي الموبايل.
+String arabicStatus(String raw) {
+  const map = {
+    'pending': 'قيد المراجعة',
+    'approved': 'مقبول',
+    'rejected': 'مرفوض',
+    'stopped': 'متوقف',
+    'published': 'منشور',
+    'draft': 'مسودة',
+    'active': 'نشط',
+    'open': 'مفتوح',
+    'closed': 'مغلق',
+    'completed': 'مكتمل',
+    'cancelled': 'ملغي',
+    'canceled': 'ملغي',
+    'accepted': 'مقبول',
+    'in_progress': 'جاري',
+    'scheduled': 'مجدولة',
+    'live': 'مباشر',
+    'ended': 'منتهية',
+    'paid': 'مدفوع',
+    'unpaid': 'غير مدفوع',
+  };
+  final k = raw.trim().toLowerCase();
+  if (k.isEmpty) return '—';
+  return map[k] ?? raw;
+}
