@@ -102,24 +102,31 @@ void main() {
     app.main();
 
     final emailField = find.byKey(const Key('login_email'));
-    for (var i = 0; i < 60 && emailField.evaluate().isEmpty; i++) {
+    // ممكن التطبيق يفتح داخل الجلسة المحفوظة (الاختبار اللي قبله سجّل دخول).
+    for (var i = 0; i < 60 && emailField.evaluate().isEmpty && find.byType(NavigationBar).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
-    expect(emailField, findsOneWidget, reason: 'شاشة الدخول مظهرتش');
-    await tester.enterText(emailField, email);
-    await tester.enterText(find.byKey(const Key('login_password')), password);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const Key('login_submit')));
-    for (var i = 0; i < 80 && emailField.evaluate().isNotEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 500));
-    }
-    await tester.pump(const Duration(seconds: 1));
     if (emailField.evaluate().isNotEmpty) {
-      print('WALK_FAIL code=login');
-      await _capture(tester, 'walk-login-failed.png');
-      fail('الدخول فشل');
+      await tester.enterText(emailField, email);
+      await tester.enterText(find.byKey(const Key('login_password')), password);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('login_submit')));
+      for (var i = 0; i < 80 && emailField.evaluate().isNotEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await tester.pump(const Duration(seconds: 1));
+      if (emailField.evaluate().isNotEmpty) {
+        print('WALK_FAIL code=login');
+        await _capture(tester, 'walk-login-failed.png');
+        fail('الدخول فشل');
+      }
+      print('WALK_LOGIN_OK');
+    } else if (find.byType(NavigationBar).evaluate().isNotEmpty) {
+      print('WALK_ALREADY_SIGNED_IN');
+    } else {
+      await _capture(tester, 'walk-no-screen.png');
+      fail('مفيش شاشة دخول ولا شاشة رئيسية');
     }
-    print('WALK_LOGIN_OK');
 
     final results = <Map<String, dynamic>>[];
     for (final r in kRoutes) {
