@@ -122,6 +122,10 @@ class DesktopSideRail extends StatelessWidget {
     return NavigationRail(
       extended: extended,
       minExtendedWidth: 220,
+      minWidth: 92,
+      // الاسم تحت الأيقونة في كل الأوضاع (طلب محمد) مع مسافة بين كل قسم والتاني.
+      labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+      groupAlignment: -0.9,
       selectedIndex: selected >= 0 ? selected : null,
       onDestinationSelected: (i) => context.go('/home?tab=$i'),
       leading: Padding(
@@ -131,11 +135,11 @@ class DesktopSideRail extends StatelessWidget {
             : const Icon(Icons.school, color: AppColors.primaryDark),
       ),
       destinations: const [
-        NavigationRailDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
-        NavigationRailDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
-        NavigationRailDestination(icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
-        NavigationRailDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
-        NavigationRailDestination(icon: Icon(Icons.menu), label: Text('المزيد')),
+        NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
+        NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
+        NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
+        NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
+        NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.menu), label: Text('المزيد')),
       ],
     );
   }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../services/desktop_api_service.dart';
 import '../../services/desktop_actions_service.dart';
+import '../../services/desktop_routes.dart';
 import '../../services/auth_state.dart';
 import '../../services/rest_auth_service.dart';
 import '../../theme/app_theme.dart';
@@ -14,11 +15,19 @@ import 'desktop_tabs.dart';
 
 /// أزرار الإشعارات وحسابي — بتتحط في AppBar تابات سطح المكتب.
 List<Widget> desktopAppBarActions(BuildContext context) => [
+      // تبديل الوضع (مفهم/مستفهم) جنب الإشعارات، وبعده الرسائل، وبعده حسابي.
+      const DesktopRoleToggleButton(),
       IconButton(
         key: const ValueKey('desktop-open-notifications'),
         tooltip: 'الإشعارات',
         icon: const Icon(Icons.notifications_none),
         onPressed: () => context.push('/desktop-notifications'),
+      ),
+      IconButton(
+        key: const ValueKey('desktop-open-messages'),
+        tooltip: 'الرسائل',
+        icon: const Icon(Icons.chat_bubble_outline),
+        onPressed: () => context.push('/desktop-messages'),
       ),
       IconButton(
         key: const ValueKey('desktop-open-account'),
@@ -27,6 +36,74 @@ List<Widget> desktopAppBarActions(BuildContext context) => [
         onPressed: () => context.push('/desktop-account'),
       ),
     ];
+
+/// زر تبديل الوضع في شريط العنوان: بيعرض الوضع الحالي ويبدّل بين مفهم/مستفهم
+/// بنفس دالة السيرفر desktopRole اللي شاشة «حسابي» بتستخدمها.
+class DesktopRoleToggleButton extends StatefulWidget {
+  const DesktopRoleToggleButton({super.key});
+
+  @override
+  State<DesktopRoleToggleButton> createState() => _DesktopRoleToggleButtonState();
+}
+
+class _DesktopRoleToggleButtonState extends State<DesktopRoleToggleButton> {
+  String _role = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await DesktopApiService().myRole();
+      if (!mounted) return;
+      final role = (r['role'] ?? '').toString();
+      setState(() => _role = role);
+      if (role.isNotEmpty) AuthState.role.value = role;
+    } catch (_) {
+      // من غير شبكة: الزر بيفضل يظهر بالوضع المحفوظ.
+    }
+  }
+
+  Future<void> _toggle() async {
+    final target = _role == 'mufhem' ? 'mustafhem' : 'mufhem';
+    setState(() => _busy = true);
+    try {
+      await DesktopApiService().setRole(target);
+      if (!mounted) return;
+      setState(() => _role = target);
+      AuthState.role.value = target;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(target == 'mufhem' ? 'بقيت في وضع المُفهم' : 'بقيت في وضع المستفهم')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is DesktopApiException ? e.message : 'تعذّر تبديل الوضع')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isMufhem = _role == 'mufhem';
+    final label = _role.isEmpty ? 'الوضع' : (isMufhem ? 'مُفهّم' : 'مستفهم');
+    return TextButton.icon(
+      key: const ValueKey('desktop-role-toggle'),
+      onPressed: _busy ? null : _toggle,
+      icon: _busy
+          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.swap_horiz),
+      label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+      style: TextButton.styleFrom(foregroundColor: AppColors.primaryDark),
+    );
+  }
+}
 
 class DesktopNotificationsScreen extends StatefulWidget {
   const DesktopNotificationsScreen({super.key});
@@ -79,6 +156,27 @@ class _DesktopNotificationsScreenState extends State<DesktopNotificationsScreen>
       load: () async {
         final data = await DesktopApiService().feed(section: 'notifications');
         return _items(data['notifications']);
+      },
+      // «عرض التفاصيل»: بنعلّمه مقروء وبعدين نفتح الشاشة اللي الإشعار بيشير لها
+      // بنفس منطق الموبايل (NotificationRouter) بس بمسار سطح المكتب.
+      onTapItem: (item) async {
+        final id = item.id;
+        if (id.isNotEmpty) {
+          try {
+            await DesktopActionsService.instance.markNotificationsRead(ids: [id]);
+          } catch (_) {
+            // التحديد مش شرط للفتح.
+          }
+        }
+        final route = desktopRouteForNotification(item.raw);
+        if (!context.mounted) return;
+        if (route == null || route.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('الإشعار مالوش شاشة مخصصة — التفاصيل متاحة على الموقع.')),
+          );
+          return;
+        }
+        context.push(route);
       },
     );
   }

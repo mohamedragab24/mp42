@@ -183,6 +183,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             key: const ValueKey('desktop-rail'),
             extended: extended,
             minExtendedWidth: 220,
+            minWidth: 92,
+            // اسم القسم تحت الأيقونة في كل الأوضاع + مسافة بين الأقسام (طلب محمد).
+            labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+            groupAlignment: -0.9,
             selectedIndex: _index,
             onDestinationSelected: (index) {
               if (index == _tabs.length) {
@@ -198,11 +202,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   : const Icon(Icons.school, color: AppColors.primaryDark),
             ),
             destinations: const [
-              NavigationRailDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
-              NavigationRailDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
-              NavigationRailDestination(icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
-              NavigationRailDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
-              NavigationRailDestination(icon: Icon(Icons.menu), label: Text('المزيد')),
+              NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: Text('الكورسات')),
+              NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: Text('المجموعات')),
+              NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.help_outline), selectedIcon: Icon(Icons.help), label: Text('الاستفهامات')),
+              NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: Text('المفهمين')),
+              NavigationRailDestination(padding: EdgeInsets.symmetric(vertical: 10), icon: Icon(Icons.menu), label: Text('المزيد')),
             ],
           ),
           const VerticalDivider(width: 1),

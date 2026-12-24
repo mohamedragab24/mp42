@@ -13,6 +13,9 @@ import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:fahmani/desktop/forced_surface.dart';
+import 'package:fahmani/services/desktop_actions_service.dart';
+import 'package:fahmani/services/desktop_api_service.dart';
+import 'package:fahmani/services/desktop_routes.dart';
 import 'package:fahmani/main.dart' as app;
 
 /// الشاشات اللي بنلف عليها: (المسار، اسم للصورة، هل متوقع بيانات؟)
@@ -58,6 +61,7 @@ const List<List<String>> kRoutes = [
   ['/desktop-change-password', 'desktop-change-password', 'yes'],
   ['/desktop-delete-account', 'desktop-delete-account', 'yes'],
   ['/desktop-support', 'desktop-support', 'yes'],
+  ['/desktop-messages', 'desktop-messages', 'no'],
 ];
 
 /// تصوير بمقاس محدد (بيستخدمه إثبات المقاسات).
@@ -175,6 +179,32 @@ void main() {
     } else {
       await _capture(tester, 'walk-no-screen.png');
       fail('مفيش شاشة دخول ولا شاشة رئيسية');
+    }
+
+    // فحص عقود الدوال اللي البازل الجديد بيعتمد عليها (إشعارات/رسائل/وضع الحساب).
+    try {
+      final feed = await DesktopApiService().feed(section: 'notifications');
+      final list = (feed['notifications'] as List?) ?? const [];
+      final first = list.isNotEmpty && list.first is Map
+          ? Map<String, dynamic>.from(list.first as Map)
+          : <String, dynamic>{};
+      print('WALK_PROBE notifications count=${list.length} keys=${first.keys.toList()}');
+      print('WALK_PROBE notifications route=${desktopRouteForNotification(first)}');
+    } catch (e) {
+      print('WALK_PROBE notifications error=$e');
+    }
+    try {
+      final t = await DesktopActionsService.instance.call('supportMyTickets');
+      final items = (t['items'] as List?) ?? const [];
+      print('WALK_PROBE messages ok count=${items.length}');
+    } catch (e) {
+      print('WALK_PROBE messages error=$e');
+    }
+    try {
+      final r = await DesktopApiService().myRole();
+      print('WALK_PROBE role=${r['role']}');
+    } catch (e) {
+      print('WALK_PROBE role error=$e');
     }
 
     // مقاسات الشاشات: لازم التصميم يتناسب مع 1366 و1920 و2560.

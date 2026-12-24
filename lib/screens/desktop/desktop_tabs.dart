@@ -20,6 +20,7 @@ class DesktopItem {
     this.subtitle = '',
     this.imageUrl = '',
     this.meta = '',
+    this.raw = const {},
   });
 
   final String id;
@@ -28,12 +29,16 @@ class DesktopItem {
   final String imageUrl;
   final String meta;
 
+  /// المستند الخام زي ما رجع من السيرفر (للإشعارات: link/type/refId).
+  final Map<String, dynamic> raw;
+
   static DesktopItem fromMap(Map m) => DesktopItem(
         id: (m['id'] ?? '').toString(),
         title: (m['title'] ?? '').toString().trim(),
         subtitle: (m['subtitle'] ?? '').toString().trim(),
         imageUrl: (m['imageUrl'] ?? '').toString().trim(),
         meta: (m['meta'] ?? '').toString().trim(),
+        raw: Map<String, dynamic>.from(m),
       );
 }
 

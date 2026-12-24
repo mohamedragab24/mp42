@@ -1,7 +1,7 @@
 name: fahmani
 description: تطبيق فهمت
 publish_to: "none"
-version: 1.1.131+1131
+version: 1.1.132+1132
 environment:
   sdk: ">=3.3.0 <4.0.0"
 
