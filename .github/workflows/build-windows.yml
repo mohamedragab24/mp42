@@ -197,6 +197,22 @@ jobs:
             Write-Host '::warning::UI_LOGIN_OK not found in the UI login test log'
           }
 
+      # جولة فحص كاملة: بتلف على كل شاشات الموبايل على نسخة ويندوز وبتسجّل
+      # لكل شاشة (فتحت؟ عدد العناصر؟ نصوص خطأ؟) وبتصوّرها.
+      - name: Full screen walk (real UI)
+        shell: pwsh
+        continue-on-error: true
+        env:
+          FAHEMT_TEST_EMAIL: ${{ secrets.WINDOWS_TEST_EMAIL }}
+          FAHEMT_TEST_PASSWORD: ${{ secrets.WINDOWS_TEST_PASSWORD }}
+        run: |
+          flutter test integration_test/ui_full_walk_test.dart -d windows --reporter expanded --dart-define=UPDATE_PUBKEY="$env:UPDATE_PUBKEY" 2>&1 | Tee-Object -FilePath ui-walk.log
+          if (Select-String -Path ui-walk.log -Pattern 'WALK_DONE' -Quiet) {
+            Write-Host 'WALK_DONE confirmed'
+          } else {
+            Write-Host '::warning::walk did not finish'
+          }
+
       - name: Upload UI login proof
         if: always()
         uses: actions/upload-artifact@v4
@@ -204,7 +220,10 @@ jobs:
           name: ui-login-proof
           path: |
             ui-*.png
+            walk-*.png
+            ui-walk-report.json
             ui-login-test.log
+            ui-walk.log
           if-no-files-found: warn
 
       # تطبيق Flutter على ويندوز محتاج Visual C++ runtime (msvcp140/vcruntime140)،
