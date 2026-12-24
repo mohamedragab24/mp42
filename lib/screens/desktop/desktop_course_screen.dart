@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_course_actions.dart';
 
 class DesktopCourseScreen extends StatefulWidget {
   const DesktopCourseScreen({super.key, required this.courseId});
@@ -194,6 +195,12 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                   ),
                 );
               }),
+              const SizedBox(height: 22),
+              DesktopCourseExtras(
+                courseId: widget.courseId,
+                price: (price is num) ? price.toDouble() : 0,
+                onChanged: _load,
+              ),
             ],
           );
         },

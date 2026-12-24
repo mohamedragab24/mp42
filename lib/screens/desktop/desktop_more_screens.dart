@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/desktop_api_service.dart';
+import '../../services/desktop_actions_service.dart';
 import '../../services/auth_state.dart';
 import '../../services/rest_auth_service.dart';
 import '../../theme/app_theme.dart';
@@ -27,15 +28,54 @@ List<Widget> desktopAppBarActions(BuildContext context) => [
       ),
     ];
 
-class DesktopNotificationsScreen extends StatelessWidget {
+class DesktopNotificationsScreen extends StatefulWidget {
   const DesktopNotificationsScreen({super.key});
+
+  @override
+  State<DesktopNotificationsScreen> createState() => _DesktopNotificationsScreenState();
+}
+
+class _DesktopNotificationsScreenState extends State<DesktopNotificationsScreen> {
+  int _nonce = 0;
+  bool _busy = false;
+
+  /// نفس زر الموبايل: تحويل كل الإشعارات لمقروءة (دالة السيرفر markNotificationsRead).
+  Future<void> _markAll() async {
+    setState(() => _busy = true);
+    try {
+      final n = await DesktopActionsService.instance.markNotificationsRead();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(n > 0 ? 'اتحدد $n إشعار كمقروء' : 'كل الإشعارات مقروءة بالفعل')),
+      );
+      setState(() {
+        _nonce++;
+        _busy = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is DesktopApiException ? e.message : 'تعذّر تحديث الإشعارات')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return DesktopList(
+      key: ValueKey('desktop-notifications-$_nonce'),
       keyPrefix: 'desktop-notifications',
       title: 'الإشعارات',
       emptyText: 'مفيش إشعارات لسه.',
+      extraActions: [
+        IconButton(
+          key: const ValueKey('desktop-notifications-mark-all'),
+          tooltip: 'تحديد الكل كمقروء',
+          onPressed: _busy ? null : _markAll,
+          icon: const Icon(Icons.done_all),
+        ),
+      ],
       load: () async {
         final data = await DesktopApiService().feed(section: 'notifications');
         return _items(data['notifications']);

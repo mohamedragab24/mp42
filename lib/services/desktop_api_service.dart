@@ -53,6 +53,11 @@ class DesktopApiService {
     return body;
   }
 
+  /// نداء أي دالة onCall بنفس اسمها وحمولتها (نفس اللي الموبايل بيناديها).
+  /// مستخدم في أفعال سطح المكتب: شراء، اختبارات، ملفات، تقييمات، شهادات...
+  Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> data = const {}]) async =>
+      _call(name, await token(), data);
+
   /// ملخص الحساب + الكورسات المشتراة (بيتحقق من التوكن على السيرفر).
   Future<Map<String, dynamic>> bootstrap(String idToken) =>
       _call('desktopBootstrap', idToken);

@@ -16,6 +16,7 @@ import 'screens/home_shell.dart';
 import 'screens/course_detail_screen.dart';
 import 'screens/lesson_player_screen.dart';
 import 'screens/desktop/desktop_course_screen.dart';
+import 'screens/desktop/desktop_quiz_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
@@ -304,6 +305,13 @@ GoRouter buildRouter() {
       GoRoute(
         path: '/desktop-course/:courseId',
         builder: (context, state) => DesktopCourseScreen(courseId: state.pathParameters['courseId']!),
+      ),
+      GoRoute(
+        path: '/desktop-quiz/:courseId/:quizId',
+        builder: (context, state) => DesktopQuizScreen(
+          courseId: state.pathParameters['courseId']!,
+          quizId: state.pathParameters['quizId']!,
+        ),
       ),
       GoRoute(
         path: '/desktop-lesson/:courseId/:lessonId',

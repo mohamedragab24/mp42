@@ -56,6 +56,7 @@ class DesktopList extends StatefulWidget {
     this.header,
     this.keyPrefix = 'desktop',
     this.onTapItem,
+    this.extraActions = const [],
     this.embedded = false,
   });
 
@@ -65,6 +66,9 @@ class DesktopList extends StatefulWidget {
   final Widget? header;
   final String keyPrefix;
   final void Function(DesktopItem item)? onTapItem;
+
+  /// أزرار إضافية في شريط العنوان (زي «تحديد الكل كمقروء» في الإشعارات).
+  final List<Widget> extraActions;
 
   /// داخل تبويب في هيكل سطح المكتب: التبويب عنده AppBar أصلاً، فمن غير
   /// شريط تاني (كان بيطلع شريطين فوق بعض في نفس الشاشة).
@@ -116,6 +120,7 @@ class _DesktopListState extends State<DesktopList> {
               title: Text(widget.title),
               centerTitle: true,
               actions: [
+                ...widget.extraActions,
                 ...desktopAppBarActions(context),
                 IconButton(
                   key: ValueKey('${widget.keyPrefix}-refresh'),
