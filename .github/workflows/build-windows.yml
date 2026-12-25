@@ -4,6 +4,11 @@ name: Build Fahemt Desktop (Windows)
 # التوقيع (signtool) والتوقيع EdDSA بيحصلوا بس لو الأسرار موجودة — مفيش توقيع تلقائي.
 on:
   workflow_dispatch:
+    inputs:
+      publish_manifest:
+        description: "نشر مانيفست ويندوز (أطفيها لبناء تشخيصي مايلمسش التحديث المنشور)"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -350,6 +355,9 @@ jobs:
       # W-53: نشر مانيفست التحديث على الدومين. بيتفعّل أول ما سرّ الرفع يتحط،
       # ومن غير سر بيسجّل تحذير والبناء بيكمّل عادي.
       - name: Publish desktop/latest.json
+        # بناء تشخيصي (publish_manifest=false) مبيلمسش المانيفست المنشور، لأن
+        # الملف اللي بيطلع منه مابيترفعش كريل فأي بصمة جديدة هتبقى مش مطابقة.
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_manifest }}
         shell: pwsh
         env:
           MANIFESTS_KEY: ${{ secrets.MANIFESTS_KEY }}

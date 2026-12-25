@@ -63,9 +63,11 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _signInWindows(String email, String password) async {
     try {
       final session = await RestAuthService().signIn(email, password);
+      debugPrint('LOGIN_DIAG step=rest-signin-ok uid=${session.uid}');
       Map<String, dynamic> data;
       try {
         data = await DesktopApiService().bootstrap(session.idToken);
+        debugPrint('LOGIN_DIAG step=bootstrap-ok keys=${data.keys.join(",")}');
       } catch (_) {
         // الدخول نجح بس السيرفر رفض التحقق (واقع/500): مفيش جلسة تتحفظ،
         // ومفيش دخول للرئيسية — المستخدم يفضل على شاشة الدخول (W-05).
@@ -78,6 +80,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // W-38: قفل الجهاز — نفس الحساب على جهاز ويندوز تاني بيقفل على شاشة
       // «الحساب مسجّل على جهاز آخر» مع مسار طلب النقل.
       final lock = await DeviceLockService.claim();
+      debugPrint('LOGIN_DIAG step=device-lock locked=${lock.locked} unknown=${lock.unknown}');
       if (lock.locked) {
         AuthState.markSignedIn();
         if (!mounted) return;
@@ -120,18 +123,22 @@ class _LoginScreenState extends State<LoginScreen> {
       context.go('/home');
     } on RestAuthException catch (e) {
       if (!mounted) return;
+      // تشخيص: الكود الحقيقي والتفاصيل التقنية في السجل (مفيش باسورد هنا).
+      debugPrint('LOGIN_DIAG kind=rest code=${e.code} msg=${e.messageAr} detail=${e.detail ?? ""}');
       setState(() {
         _loading = false;
         _error = e.messageAr;
       });
     } on DesktopApiException catch (e) {
       if (!mounted) return;
+      debugPrint('LOGIN_DIAG kind=api code=${e.code} msg=${e.message}');
       setState(() {
         _loading = false;
         _error = e.message;
       });
     } catch (e) {
       if (!mounted) return;
+      debugPrint('LOGIN_DIAG kind=other err=$e');
       setState(() {
         _loading = false;
         _error = 'تعذّر تسجيل الدخول: $e';
@@ -433,6 +440,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       SelectableText(
                         _error!,
+                        key: const Key('login_error'),
                         style: const TextStyle(
                           color: AppColors.coral,
                           fontSize: 12.5,

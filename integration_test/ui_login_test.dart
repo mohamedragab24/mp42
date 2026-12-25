@@ -38,7 +38,24 @@ String _visibleTexts({int max = 16}) {
     if (d != null && d.trim().isNotEmpty) out.add(d.trim());
     if (out.length >= max) break;
   }
+  // رسالة الخطأ في شاشة الدخول SelectableText مش Text، وكانت بتضيع من اللوج.
+  for (final e in find.byType(SelectableText).evaluate()) {
+    final d = (e.widget as SelectableText).data;
+    if (d != null && d.trim().isNotEmpty) out.add(d.trim());
+    if (out.length >= max) break;
+  }
   return out.join(' | ');
+}
+
+/// نص رسالة الخطأ الظاهرة تحت زرار الدخول (Key('login_error')) — بتطبع كاملة
+/// في اللوج عشان نعرف سبب الفشل الحقيقي (كود السيرفر/الرسالة) مش بس إننا فضلنا
+/// على الشاشة.
+String _loginErrorText() {
+  final f = find.byKey(const Key('login_error'));
+  if (f.evaluate().isEmpty) return '';
+  final w = f.evaluate().first.widget;
+  if (w is SelectableText) return (w.data ?? '').trim();
+  return '';
 }
 
 Finder _cardsWithPrefix(String prefix) => find.byWidgetPredicate((w) {
@@ -104,7 +121,8 @@ void main() {
     final stillOnLogin = emailField.evaluate().isNotEmpty;
     if (stillOnLogin) {
       await _capture(tester, 'ui-login-failed.png');
-      print('UI_LOGIN_FAIL code=stayed-on-login texts=${_visibleTexts()}');
+      print('UI_LOGIN_ERROR ${_loginErrorText()}');
+      print('UI_LOGIN_FAIL code=stayed-on-login texts=${_visibleTexts(max: 40)}');
       fail('بعد الضغط على تسجيل الدخول لسه على شاشة الدخول');
     }
     print('UI_LOGIN_OK');
