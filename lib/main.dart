@@ -227,12 +227,20 @@ class _MasarAppState extends State<MasarApp> {
       return;
     }
     try {
-      // Wait briefly for Firebase bootstrap, but never block the UI.
-      for (var i = 0; i < 20; i++) {
-        if (FirebaseBootstrap.instance.ready.value) break;
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+      // A-03: بنستنى إشارة الجاهزية نفسها (مش ٥ ثواني عدّ) بمهلة ٦٠ ثانية،
+      // عشان الأجهزة البطيئة/الشبكة الضعيفة تلحق تهيّئ الإشعارات.
+      if (!FirebaseBootstrap.instance.ready.value) {
+        try {
+          await FirebaseBootstrap.instance.waitUntilReady(timeout: const Duration(seconds: 60));
+        } catch (_) {
+          ErrorCenter.instance.report(
+            StateError('الإشعارات اتأخرت في التهيئة (Firebase مش جاهز)'),
+            where: 'تهيئة الإشعارات',
+          );
+          return;
+        }
       }
-      if (!mounted || !FirebaseBootstrap.instance.ready.value) return;
+      if (!mounted) return;
 
       try {
         await NotificationService().init(router: router);

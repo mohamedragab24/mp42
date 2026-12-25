@@ -92,7 +92,11 @@ class SessionRecorder {
     for (final it in list) {
       final isActive = _active != null && _active!['id'] == it['id'];
       final started = (it['startedMs'] is num) ? (it['startedMs'] as num).toInt() : 0;
-      if (!isActive && started > 0 && now - started > maxAge.inMilliseconds) {
+      // A-08: لو فيه محاولة رفع فشلت خلال آخر ٣ أيام، مانمسحش التسجيل — يمكن
+      // النت يرجع ونرفعه بدل ما يضيع.
+      final lastTry = (it['lastUploadAttemptMs'] is num) ? (it['lastUploadAttemptMs'] as num).toInt() : 0;
+      final recentlyTried = lastTry > 0 && now - lastTry < const Duration(days: 3).inMilliseconds;
+      if (!isActive && !recentlyTried && started > 0 && now - started > maxAge.inMilliseconds) {
         await _removeFiles(it);
         removed++;
       } else {
@@ -297,6 +301,8 @@ class SessionRecorder {
           // نبقيه في الانتظار ونعيد المحاولة لاحقًا (بنفس المفتاح فلا تتكرر التسجيلات)
           final attempts = ((it['attempts'] is num) ? (it['attempts'] as num).toInt() : 0) + 1;
           it['attempts'] = attempts;
+          // A-08: طابع آخر محاولة فاشلة — بيحمي التسجيل من الحذف لمدة ٣ أيام.
+          it['lastUploadAttemptMs'] = DateTime.now().millisecondsSinceEpoch;
           await _upsert(it);
           if (attempts == 3 || attempts % 10 == 0) await reportFailure(meta, 'تعذر رفع التسجيل (محاولة $attempts): $e');
         }

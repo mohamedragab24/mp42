@@ -19,7 +19,8 @@ class StorageJanitor {
   static const int _maxTempBytes = 120 * 1024 * 1024; // 120MB
 
   /// أقصى عمر لتسجيل لم يكتمل رفعه قبل التخلي عنه محليًا.
-  static const Duration _recordingMaxAge = Duration(days: 7);
+  // A-08: ٣٠ يوم بدل ٧ — الرفع ممكن يفشل أسبوع بحاله والنت يرجع بعدها.
+  static const Duration _recordingMaxAge = Duration(days: 30);
 
   static Future<void> run() async {
     try {
