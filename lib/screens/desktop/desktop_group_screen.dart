@@ -290,6 +290,17 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
         actions: [
+          // W-44: إدارة المجموعة (مالك/مشرف بس).
+          if (_isOwnerOrAdmin)
+            IconButton(
+              key: const ValueKey('desktop-group-admin'),
+              tooltip: 'إدارة المجموعة',
+              onPressed: _loading ? null : () async {
+                await context.push('/desktop-group-admin/${widget.groupId}');
+                if (mounted) _load();
+              },
+              icon: const Icon(Icons.settings_outlined),
+            ),
           IconButton(
             key: const ValueKey('desktop-group-invite'),
             tooltip: 'دعوة طالب بالرقم التعريفي',
