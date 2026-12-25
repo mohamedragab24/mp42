@@ -368,7 +368,7 @@ jobs:
             --arg notes "تحديث فهمت $APP_VERSION_NAME لأندرويد" \
             '{versionName:$versionName, versionCode:$versionCode,
               url:$u64, sha256:$s64, size:$z64,
-              apks:{arm64:{url:$u64,sha256:$s64,size:$z64},"armeabi-v7a":{url:$u32,sha256:$s32,size:$z32}},
+              apks:{"arm64-v8a":{url:$u64,sha256:$s64,size:$z64,name:"fahemt-arm64-v8a-release.apk"},"armeabi-v7a":{url:$u32,sha256:$s32,size:$z32,name:"fahemt-armeabi-v7a-release.apk"}},
               notes:$notes, critical:false, mandatory:false}')
           echo "$BODY"
           curl -sS -X POST "https://www.fahemt.online/api/admin/manifests?platform=android" \
