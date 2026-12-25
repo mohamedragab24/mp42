@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/device/windows_fingerprint.dart';
@@ -117,20 +118,27 @@ class DeviceLockService {
     if (Platform.isWindows) {
       try {
         final id = await _deviceId();
+        debugPrint('LOGIN_DIAG device-lock step=device-id ok len=${id.length}');
         final fp = await _fingerprint();
+        debugPrint('LOGIN_DIAG device-lock step=fingerprint len=${fp.fingerprint.length} name=${fp.name}');
         await DesktopApiService().call('claimDeviceSession', {
           'deviceId': id,
           'fingerprint': fp.fingerprint,
           'deviceName': fp.name,
         });
+        debugPrint('LOGIN_DIAG device-lock step=claim-ok');
         return const DeviceLockResult();
       } on DesktopApiException catch (e) {
+        debugPrint('LOGIN_DIAG device-lock api-error code=${e.code} msg=${e.message}');
         if (e.code == 'device-locked') {
           return DeviceLockResult(locked: true, message: e.message.isEmpty ? _msg : e.message);
         }
         // A-01: أي فشل تاني (شبكة/سيرفر) = مش قادرين نتأكد، مش «مفتوح».
         return DeviceLockResult(unknown: true, message: e.message);
-      } catch (_) {
+      } catch (e) {
+        // نوع الاستثناء مهم: TimeoutException أو MissingPluginException مش نفس
+        // خطأ السيرفر، وكل واحد له إصلاح مختلف.
+        debugPrint('LOGIN_DIAG device-lock other-error type=${e.runtimeType} err=$e');
         return const DeviceLockResult(unknown: true);
       }
     }
