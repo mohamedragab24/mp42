@@ -408,14 +408,20 @@ class MainActivity : FlutterActivity() {
     }
 
     // ===== تسجيل الشاشة =====
-    private var pendingRecordResult: MethodChannel.Result? = null
+    // A-13: نتيجة لكل requestCode — نداء تاني مايدهسش الأول.
+    private val pendingResults = mutableMapOf<Int, MethodChannel.Result>()
     private var pendingRecordPath: String = ""
     private val recordRequestCode = 7711
 
     private fun startScreenRecord(path: String, result: MethodChannel.Result) {
         if (path.isEmpty()) { result.success(false); return }
         if (ScreenRecordService.instance?.recording == true) { result.success(true); return }
-        pendingRecordResult = result
+        // A-13: طلب تسجيل لسه معلّق → نرد على الجديد فورًا بدل ما نعلّقه للأبد.
+        if (pendingResults.containsKey(recordRequestCode)) {
+            result.error("busy", "فيه طلب تسجيل شغال", null)
+            return
+        }
+        pendingResults[recordRequestCode] = result
         pendingRecordPath = path
         recordingStarting = true
         disableScreenProtection() // بدونه يُسجَّل فيديو أسود؛ يعود الحجب فور انتهاء تسجيل فهمت
@@ -429,7 +435,7 @@ class MainActivity : FlutterActivity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, recordRequestCode)
         } catch (e: Exception) {
-            pendingRecordResult = null
+            pendingResults.remove(recordRequestCode)
             recordingStarting = false
             applyProtection()
             result.success(false)
@@ -443,8 +449,7 @@ class MainActivity : FlutterActivity() {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
-        val res = pendingRecordResult
-        pendingRecordResult = null
+        val res = pendingResults.remove(requestCode)
         if (res == null) { recordingStarting = false; applyProtection(); return }
         if (resultCode != RESULT_OK || data == null) { recordingStarting = false; applyProtection(); res.success(false); return }
         try {
