@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_admin_extras.dart';
 
 class DesktopAdminScreen extends StatelessWidget {
   const DesktopAdminScreen({super.key});
@@ -21,6 +22,9 @@ class DesktopAdminScreen extends StatelessWidget {
       (icon: Icons.insights_outlined, title: 'إحصائيات وسجلات', subtitle: 'نظرة عامة وسجلات الجلسات والقرارات', route: '/desktop-admin-stats', ready: true),
       (icon: Icons.account_balance_outlined, title: 'المالية', subtitle: 'مدفوعات وإيصالات واسترداد وسحب', route: '/desktop-admin-finance', ready: true),
       (icon: Icons.badge_outlined, title: 'توثيق الهوية', subtitle: 'مراجعة مستندات التوثيق', route: '/desktop-admin-identity', ready: true),
+      // W-48: تسجيلات المحاضرات وشكاوى الجلسات.
+      (icon: Icons.video_library_outlined, title: 'تسجيلات المحاضرات', subtitle: 'مراجعة وحذف التسجيلات', route: '/desktop-admin-recordings', ready: true),
+      (icon: Icons.report_gmailerrorred_outlined, title: 'شكاوى الجلسات', subtitle: 'حل شكاوى الجلسات', route: '/desktop-admin-complaints', ready: true),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('لوحة التحكم'), centerTitle: true),
@@ -58,6 +62,8 @@ class DesktopAdminScreen extends StatelessWidget {
         '/desktop-admin-broadcast' => const DesktopAdminBroadcastScreen(),
         '/desktop-admin-finance' => const DesktopAdminFinanceScreen(),
         '/desktop-admin-identity' => const DesktopAdminIdentityReviewScreen(),
+        '/desktop-admin-recordings' => const DesktopAdminRecordingsScreen(),
+        '/desktop-admin-complaints' => const DesktopAdminComplaintsScreen(),
         _ => const DesktopAdminStatsScreen(),
       };
 }
@@ -382,6 +388,61 @@ class _DesktopAdminUsersScreenState extends State<DesktopAdminUsersScreen> {
             onTap: () async {
               Navigator.pop(ctx);
               await _act('adminSetUserVerification', {'uid': uid, 'verified': true}, 'اتعلم كموثّق.');
+              await _load(search: true);
+            },
+          ),
+          // W-48: حظر بسبب مكتوب (setUserBan) ومنح أدمن (grantAdmin).
+          ListTile(
+            key: ValueKey('admin-ban-$uid'),
+            leading: const Icon(Icons.gavel_outlined),
+            title: const Text('حظر مع سبب وعدد أيام'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              final reason = TextEditingController();
+              final days = TextEditingController(text: '7');
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (dctx) => AlertDialog(
+                  title: const Text('حظر الحساب'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextField(controller: reason, decoration: const InputDecoration(labelText: 'السبب')),
+                    TextField(controller: days, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأيام')),
+                  ]),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('إلغاء')),
+                    FilledButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('حظر')),
+                  ],
+                ),
+              );
+              final reasonText = reason.text.trim();
+              final daysN = int.tryParse(days.text.trim()) ?? 7;
+              reason.dispose();
+              days.dispose();
+              if (ok != true || reasonText.isEmpty) return;
+              await _act('setUserBan', {'uid': uid, 'reason': reasonText, 'days': daysN}, 'اتحظر الحساب.');
+              await _load(search: true);
+            },
+          ),
+          ListTile(
+            key: ValueKey('admin-grant-$uid'),
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            title: const Text('منح صلاحية أدمن'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              final identifier = (u['publicId'] ?? u['email'] ?? uid).toString();
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (dctx) => AlertDialog(
+                  title: const Text('منح أدمن'),
+                  content: Text('هيدّي صلاحية أدمن لـ «$identifier». متأكد؟'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('إلغاء')),
+                    FilledButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('منح')),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+              await _act('grantAdmin', {'identifier': identifier, 'type': 'admin'}, 'اتمنح أدمن.');
               await _load(search: true);
             },
           ),
