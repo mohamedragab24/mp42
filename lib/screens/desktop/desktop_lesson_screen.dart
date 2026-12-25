@@ -2,10 +2,12 @@
 // (getDesktopPlayback) وبيجدده كل دقيقة (renewDesktopPlayback)، وبيقفل الجلسة
 // لما الشاشة تتقفل. العلامة المائية باسم الطالب ورقمه التعريفي بتتعرض فوق الفيديو.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../desktop/desktop_video_controls.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -48,6 +50,11 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   bool _downloading = false;
   double _downloadProgress = 0;
   String _remoteUrl = '';
+
+  /// W-46: ملاحظات الدرس (بتتحفظ على السيرفر) + ملف الترجمة المؤقت.
+  List<Map<String, dynamic>> _notes = const [];
+  File? _captionFile;
+  bool _captionsOn = false;
 
   /// سقف مساحة التحميلات على الجهاز (٥ جيجا).
   static const int _maxBytes = 5 * 1024 * 1024 * 1024;
@@ -115,6 +122,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         _notice = (res['replacedOther'] == true) ? 'الجلسة كانت مفتوحة على جهاز تاني، واتنقلت للجهاز ده.' : null;
       });
 
+      unawaited(_loadNotes());
       final renewMs = res['renewInMs'];
       final every = renewMs is num && renewMs >= 15000 ? Duration(milliseconds: renewMs.toInt()) : const Duration(minutes: 1);
       _renewTimer = Timer.periodic(every, (_) => _renew());
@@ -250,6 +258,198 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     );
   }
 
+  /// W-46: ملاحظات الدرس من getCourseAnnotations.
+  Future<void> _loadNotes() async {
+    try {
+      final data = await _api.call('getCourseAnnotations', {
+        'courseId': widget.courseId,
+        'lessonId': widget.lessonId,
+      });
+      final raw = data['annotations'] ?? data['items'];
+      if (raw is List && mounted) {
+        setState(() => _notes = raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList());
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveNotes(List<Map<String, dynamic>> notes) async {
+    try {
+      await _api.call('saveCourseAnnotations', {
+        'courseId': widget.courseId,
+        'lessonId': widget.lessonId,
+        'annotations': notes,
+      });
+      if (mounted) setState(() => _notes = notes);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذّر حفظ الملاحظة: ${e is DesktopApiException ? e.message : e}')),
+      );
+    }
+  }
+
+  Future<void> _addNote() async {
+    final player = _player;
+    if (player == null) return;
+    final at = player.state.position.inSeconds;
+    final ctrl = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('ملاحظة عند ${_mmss(at)}'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'الملاحظة'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (text == null || text.isEmpty) return;
+    await _saveNotes([
+      ..._notes,
+      {'atSeconds': at, 'text': text},
+    ]);
+  }
+
+  String _mmss(int seconds) =>
+      '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+  Future<void> _showNotes() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF15181B),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                const Expanded(
+                  child: Text('ملاحظاتي', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await _addNote();
+                  },
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('أضف ملاحظة'),
+                ),
+              ]),
+              if (_notes.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('مفيش ملاحظات على الدرس ده.', style: TextStyle(color: Colors.white70)),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: _notes.map((n) {
+                      final at = int.tryParse('${n['atSeconds'] ?? n['at'] ?? 0}') ?? 0;
+                      final text = (n['text'] ?? n['note'] ?? '').toString();
+                      return ListTile(
+                        dense: true,
+                        leading: Text(_mmss(at), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        title: Text(text, style: const TextStyle(color: Colors.white)),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, color: Colors.white54),
+                          onPressed: () async {
+                            final next = _notes.where((x) => !identical(x, n)).toList();
+                            await _saveNotes(next);
+                            setSheet(() {});
+                          },
+                        ),
+                        onTap: () {
+                          _player?.seek(Duration(seconds: at));
+                          Navigator.of(ctx).pop();
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// W-46: الترجمة — getLessonCaptions ثم ملف SRT مؤقت على المشغل.
+  Future<void> _toggleCaptions() async {
+    final player = _player;
+    if (player == null) return;
+    if (_captionsOn) {
+      await player.setSubtitleTrack(SubtitleTrack.no());
+      setState(() => _captionsOn = false);
+      return;
+    }
+    try {
+      final data = await _api.call('getLessonCaptions', {
+        'courseId': widget.courseId,
+        'lessonId': widget.lessonId,
+      });
+      final raw = (data['captions'] ?? data['items'] ?? data['cues']) as List?;
+      if (raw == null || raw.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('مفيش ترجمة متاحة للدرس ده.')),
+        );
+        return;
+      }
+      final srt = StringBuffer();
+      for (var i = 0; i < raw.length; i++) {
+        final c = raw[i] is Map ? (raw[i] as Map) : const {};
+        final start = _srtTime(c['start'] ?? c['startMs'] ?? c['from']);
+        final end = _srtTime(c['end'] ?? c['endMs'] ?? c['to']);
+        srt.writeln('${i + 1}');
+        srt.writeln('$start --> $end');
+        srt.writeln((c['text'] ?? c['caption'] ?? '').toString());
+        srt.writeln();
+      }
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/fahemt-captions-${widget.lessonId}.srt');
+      await f.writeAsString(srt.toString(), flush: true);
+      _captionFile = f;
+      await player.setSubtitleTrack(SubtitleTrack.uri(f.path, title: 'العربية'));
+      if (mounted) setState(() => _captionsOn = true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذّر تحميل الترجمة: ${e is DesktopApiException ? e.message : e}')),
+      );
+    }
+  }
+
+  /// ثواني أو مللي ثواني → HH:MM:SS,mmm
+  String _srtTime(dynamic v) {
+    var ms = 0;
+    if (v is num) {
+      ms = v < 100000 ? (v * 1000).round() : v.round();
+    } else {
+      final s = v?.toString() ?? '';
+      final parts = s.split(':');
+      if (parts.length == 3) {
+        final sec = double.tryParse(parts[2]) ?? 0;
+        ms = ((int.tryParse(parts[0]) ?? 0) * 3600 + (int.tryParse(parts[1]) ?? 0) * 60) * 1000 + (sec * 1000).round();
+      } else {
+        ms = ((double.tryParse(s) ?? 0) * 1000).round();
+      }
+    }
+    final h = ms ~/ 3600000;
+    final m = (ms % 3600000) ~/ 60000;
+    final sec = (ms % 60000) ~/ 1000;
+    final milli = ms % 1000;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:'
+        '${sec.toString().padLeft(2, '0')},${milli.toString().padLeft(3, '0')}';
+  }
+
   Future<void> _renew() async {
     if (_sessionId.isEmpty) return;
     try {
@@ -276,6 +476,9 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
 
   @override
   void dispose() {
+    try {
+      _captionFile?.deleteSync();
+    } catch (_) {}
     _renewTimer?.cancel();
     _progressTimer?.cancel();
     _doneSub?.cancel();
@@ -299,6 +502,20 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
         actions: [
+          if (_player != null)
+            IconButton(
+              key: const ValueKey('desktop-lesson-notes'),
+              tooltip: 'ملاحظاتي',
+              onPressed: _showNotes,
+              icon: const Icon(Icons.sticky_note_2_outlined),
+            ),
+          if (_player != null && widget.kind != 'group')
+            IconButton(
+              key: const ValueKey('desktop-lesson-captions'),
+              tooltip: _captionsOn ? 'إخفاء الترجمة' : 'الترجمة',
+              onPressed: _toggleCaptions,
+              icon: Icon(_captionsOn ? Icons.subtitles : Icons.subtitles_off_outlined),
+            ),
           if (_downloading)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
