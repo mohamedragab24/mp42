@@ -435,6 +435,16 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                           icon: const Icon(Icons.stop_circle_outlined, size: 18),
                           label: const Text('إنهاء للجميع'),
                         ),
+                      // W-47 (بند ٤): مشاهدة تسجيل الجلسة من ويندوز.
+                      if (!live)
+                        TextButton.icon(
+                          key: ValueKey('desktop-watch-recording-${s['id']}'),
+                          onPressed: () => context.push(
+                            '/desktop-recording/${s['id']}?title=${Uri.encodeQueryComponent((s['title'] ?? '').toString())}',
+                          ),
+                          icon: const Icon(Icons.play_circle_outline, size: 18),
+                          label: const Text('شاهد التسجيل'),
+                        ),
                     ]),
                   );
                 }),
