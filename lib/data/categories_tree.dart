@@ -65,27 +65,50 @@ class CategoryChoice {
   final String sub;
   final String opt;
   final String custom;
-  const CategoryChoice({this.main = '', this.sub = '', this.opt = '', this.custom = ''});
+
+  /// W-56: أسماء العرض للمعرّفات اللي جاية من الشجرة الموحدة. فاضية لو القيمة
+  /// جاية من بيانات قديمة (أسماء عربية محفوظة)، وساعتها بنعرض المعرّف زي ما هو.
+  final String mainLabel;
+  final String subLabel;
+  final String optLabel;
+  const CategoryChoice({
+    this.main = '',
+    this.sub = '',
+    this.opt = '',
+    this.custom = '',
+    this.mainLabel = '',
+    this.subLabel = '',
+    this.optLabel = '',
+  });
 
   bool get isEmpty => main.isEmpty;
 
   /// أدق اسم للقسم (للعرض والفلترة).
   String get leaf {
     if (custom.isNotEmpty) return custom;
-    if (opt.isNotEmpty) return opt;
-    if (sub.isNotEmpty) return sub;
-    return main;
+    if (opt.isNotEmpty) return optLabel.isNotEmpty ? optLabel : opt;
+    if (sub.isNotEmpty) return subLabel.isNotEmpty ? subLabel : sub;
+    return mainLabel.isNotEmpty ? mainLabel : main;
   }
 
   /// يُحفظ في Firestore بنفس حقول الويب + `categoryCustom`.
+  /// المعرّفات بس — `categoryOpt` مابتبعتش فاضية عشان السيرفر مايرفضهاش.
   Map<String, dynamic> toFields() => {
         'category': main,
         'categorySub': sub,
-        'categoryOpt': opt,
+        if (opt.isNotEmpty) 'categoryOpt': opt,
         if (custom.isNotEmpty) 'categoryCustom': custom,
       };
 
-  String get label => [main, sub, opt, custom].where((e) => e.isNotEmpty).join(' › ');
+  String get label {
+    final parts = <String>[
+      mainLabel.isNotEmpty ? mainLabel : main,
+      if (sub.isNotEmpty) (subLabel.isNotEmpty ? subLabel : sub),
+      if (opt.isNotEmpty) (optLabel.isNotEmpty ? optLabel : opt),
+      if (custom.isNotEmpty) custom,
+    ];
+    return parts.where((e) => e.isNotEmpty).join(' › ');
+  }
 
   static CategoryChoice fromMap(Map<String, dynamic> m) => CategoryChoice(
         main: (m['category'] ?? '').toString(),

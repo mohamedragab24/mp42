@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/categories_tree.dart';
+import '../services/taxonomy_service.dart';
 import '../services/gender_rules.dart';
 import '../services/offer_rules.dart';
 import '../services/offers_service.dart';
@@ -133,7 +134,7 @@ class RequestCard extends StatelessWidget {
             Wrap(spacing: 14, runSpacing: 4, children: [
               _meta(Icons.person_outline, who.toString()),
               _meta(Icons.access_time, 'منذ ${timeAgo(data['createdAt'])}'),
-              if ((data['category'] ?? '').toString().isNotEmpty) _meta(Icons.category_outlined, CategoryChoice.fromMap(data).leaf),
+              if ((data['category'] ?? '').toString().isNotEmpty) _meta(Icons.category_outlined, prettyCategoryLeaf(CategoryChoice.fromMap(data))),
             ]),
           ]),
         ),

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/categories_tree.dart';
+
 /// W-56: شجرة التصنيفات الموحدة — مصدر واحد للتطبيق والويب والديسكتوب.
 ///
 /// السيرفر: `GET /api/taxonomy` → `{version, updatedAt, tree:[{id, label,
@@ -116,6 +118,13 @@ class TaxonomyService {
   /// بترجّع الشجرة: من الذاكرة، ثم من الكاش المحفوظ، ثم من الشبكة.
   /// [force] بتتخطى الكاش (سحب للتحديث).
   Future<Taxonomy> load({bool force = false}) async {
+    final t = await _load(force: force);
+    // الشاشات بتعرض أسماء الأقسام بشكل متزامن من غير ما تستنى الشبكة.
+    TaxonomyLabels.remember(t);
+    return t;
+  }
+
+  Future<Taxonomy> _load({bool force = false}) async {
     final now = DateTime.now();
     if (!force && _memory != null && _memoryAt != null && now.difference(_memoryAt!) < ttl) {
       return _memory!;
@@ -176,4 +185,41 @@ class TaxonomyService {
       await sp.setInt(_fetchedKey, DateTime.now().millisecondsSinceEpoch);
     } catch (_) {}
   }
+}
+
+/// W-56: آخر شجرة اتقرأت — عشان الشاشات تعرض الأسماء العربية للمعرّفات
+/// بشكل متزامن (العناصر في القوايم بتيجي من السيرفر بمعرّفات بس).
+class TaxonomyLabels {
+  TaxonomyLabels._();
+
+  static Taxonomy? _t;
+
+  static void remember(Taxonomy? t) {
+    if (t != null && !t.isEmpty) _t = t;
+  }
+
+  static String of(String id) {
+    if (id.isEmpty) return '';
+    return _t?.labelOf(id) ?? id;
+  }
+}
+
+/// نص عرض لاختيار قسم: أسماء عربية بدل المعرّفات (`academic › academic-university`).
+String prettyCategory(CategoryChoice c) {
+  if (c.main.isEmpty) return '';
+  final parts = <String>[
+    c.mainLabel.isNotEmpty ? c.mainLabel : TaxonomyLabels.of(c.main),
+    if (c.sub.isNotEmpty) (c.subLabel.isNotEmpty ? c.subLabel : TaxonomyLabels.of(c.sub)),
+    if (c.opt.isNotEmpty) (c.optLabel.isNotEmpty ? c.optLabel : TaxonomyLabels.of(c.opt)),
+    if (c.custom.isNotEmpty) c.custom,
+  ];
+  return parts.where((e) => e.isNotEmpty).join(' › ');
+}
+
+/// أدق اسم للقسم (لعنصر بيتعرض في قائمة).
+String prettyCategoryLeaf(CategoryChoice c) {
+  if (c.custom.isNotEmpty) return c.custom;
+  if (c.opt.isNotEmpty) return c.optLabel.isNotEmpty ? c.optLabel : TaxonomyLabels.of(c.opt);
+  if (c.sub.isNotEmpty) return c.subLabel.isNotEmpty ? c.subLabel : TaxonomyLabels.of(c.sub);
+  return c.mainLabel.isNotEmpty ? c.mainLabel : TaxonomyLabels.of(c.main);
 }
