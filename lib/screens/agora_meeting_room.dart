@@ -1,6 +1,7 @@
 import '../widgets/copy_error.dart';
 import '../services/session_recorder.dart';
 import '../services/session_telemetry.dart';
+import '../services/desktop_screen_share.dart';
 import '../services/auth_state.dart';
 import '../services/istifham_session_service.dart';
 import '../services/pricing_service.dart';
@@ -565,10 +566,21 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     final engine = _engine;
     if (engine == null) return;
     if (on) {
-      final st = await Permission.microphone.request();
-      if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف'); return; }
-      await engine.enableLocalAudio(true);
-      await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: true));
+      if (!Platform.isWindows) {
+        final st = await Permission.microphone.request();
+        if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف'); return; }
+      }
+      try {
+        await engine.enableLocalAudio(true);
+        await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: true));
+      } catch (e) {
+        // W-26: على ويندوز مفيش حوار صلاحيات — الرسالة بتقول السبب الحقيقي.
+        _toast(Platform.isWindows
+            ? 'مش قادرين نفتح المايك. لو مستخدم من تطبيق تاني اقفله، أو اسمح بالوصول من إعدادات ويندوز ← الخصوصية ← الميكروفون.'
+            : 'اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف');
+        debugPrint('[mic] enable failed: $e');
+        return;
+      }
     } else {
       await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: false));
     }
@@ -586,11 +598,23 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     final engine = _engine;
     if (engine == null) return;
     if (on) {
-      final st = await Permission.camera.request();
-      if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف'); return; }
-      await engine.enableLocalVideo(true);
-      await engine.startPreview();
-      await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: true));
+      if (!Platform.isWindows) {
+        final st = await Permission.camera.request();
+        if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف'); return; }
+      }
+      try {
+        await engine.enableLocalVideo(true);
+        await engine.startPreview();
+        await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: true));
+      } catch (e) {
+        // W-26: مفيش كاميرا متاحة (أو مستخدمة من تطبيق تاني) — الجلسة تكمل بالصوت.
+        _toast(Platform.isWindows
+            ? 'مفيش كاميرا متاحة على الجهاز. الجلسة هتكمّل بالصوت، وتقدر تسمح بالكاميرا من إعدادات ويندوز ← الخصوصية ← الكاميرا.'
+            : 'اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف');
+        debugPrint('[cam] enable failed: $e');
+        if (mounted) setState(() => _cameraOff = true);
+        return;
+      }
     } else {
       await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: false));
       await engine.stopPreview();
@@ -670,29 +694,68 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           );
           if (go != true) return;
         }
-        await engine.startScreenCapture(const ScreenCaptureParameters2(
-          captureAudio: true,
-          captureVideo: true,
-          videoParams: ScreenVideoParameters(
-            dimensions: VideoDimensions(width: 1280, height: 720),
-            frameRate: 15,
-            bitrate: 0,
-          ),
-        ));
-        await engine.updateChannelMediaOptions(const ChannelMediaOptions(
-          publishScreenCaptureVideo: true,
-          publishScreenCaptureAudio: true,
-          publishCameraTrack: false,
-        ));
+        if (Platform.isWindows) {
+          // W-24: ويندوز بيستخدم startScreenCaptureByDisplayId/WindowId، فبنعرض
+          // قائمة الشاشات والنوافذ وبعدها نبدأ بالمصدر المختار.
+          final list = await DesktopScreenShare.sources(engine);
+          if (!mounted) return;
+          if (list.isEmpty) {
+            _toast('مفيش شاشة أو نافذة متاحة للمشاركة.');
+            return;
+          }
+          final picked = await showDialog<ScreenCaptureSourceInfo>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: const Text('اختار اللي تشاركه'),
+              children: [
+                for (final src in list.take(30))
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(ctx, src),
+                    child: Row(children: [
+                      Icon(
+                        src.type == ScreenCaptureSourceType.screencapturesourcetypeWindow
+                            ? Icons.window_outlined
+                            : Icons.desktop_windows_outlined,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(DesktopScreenShare.label(src))),
+                    ]),
+                  ),
+              ],
+            ),
+          );
+          if (picked == null) return;
+          await DesktopScreenShare.start(engine, picked);
+        } else {
+          await engine.startScreenCapture(const ScreenCaptureParameters2(
+            captureAudio: true,
+            captureVideo: true,
+            videoParams: ScreenVideoParameters(
+              dimensions: VideoDimensions(width: 1280, height: 720),
+              frameRate: 15,
+              bitrate: 0,
+            ),
+          ));
+          await engine.updateChannelMediaOptions(const ChannelMediaOptions(
+            publishScreenCaptureVideo: true,
+            publishScreenCaptureAudio: true,
+            publishCameraTrack: false,
+          ));
+        }
         if (mounted) setState(() => _sharingScreen = true);
         SessionTelemetryService.instance.mediaState(screenSharing: true);
       } else {
-        await engine.stopScreenCapture();
-        await engine.updateChannelMediaOptions(ChannelMediaOptions(
-          publishScreenCaptureVideo: false,
-          publishScreenCaptureAudio: false,
-          publishCameraTrack: !_cameraOff,
-        ));
+        if (Platform.isWindows) {
+          await DesktopScreenShare.stop(engine);
+        } else {
+          await engine.stopScreenCapture();
+          await engine.updateChannelMediaOptions(ChannelMediaOptions(
+            publishScreenCaptureVideo: false,
+            publishScreenCaptureAudio: false,
+            publishCameraTrack: !_cameraOff,
+          ));
+        }
         if (mounted) setState(() => _sharingScreen = false);
         SessionTelemetryService.instance.mediaState(screenSharing: false);
         _ensureRecording(); // استكمال تسجيل الفيديو بعد انتهاء المشاركة
@@ -1256,6 +1319,33 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
                 ),
               ),
             const Positioned(top: 8, right: 12, child: FahmtLogoBadge(size: 30)),
+            // W-24: شريط أحمر ثابت طول مدة مشاركة الشاشة، وفيه زر إيقاف.
+            if (_sharingScreen)
+              Positioned(
+                top: 48,
+                left: 12,
+                right: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDC2626),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(children: [
+                    const Icon(Icons.screen_share, color: Colors.white, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text('انت بتشارك شاشتك',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ),
+                    TextButton(
+                      onPressed: _toggleScreenShare,
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: const Text('إيقاف المشاركة'),
+                    ),
+                  ]),
+                ),
+              ),
             // الشريط العلوي
             Positioned(
               top: 0, left: 0, right: 0,
