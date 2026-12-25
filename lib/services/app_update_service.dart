@@ -167,6 +167,10 @@ class AppUpdateService {
     final manifest = await _checkManifest(manifestUrl, isWindows ? 'windows' : 'android')
         .timeout(const Duration(seconds: 12), onTimeout: () => null);
     if (manifest != null) return manifest;
+    // بديل ١: نفس المانيفست من السيرفر (لو R2 وقع).
+    final viaApi = await _checkManifest(manifestApiUrl(windows: isWindows), isWindows ? 'windows' : 'android')
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    if (viaApi != null) return viaApi;
     // فحص Firestore محتاج Firebase جاهز. التطبيق بيهيّئ Firebase في الخلفية عشان مايتأخرش
     // الفتح، فلو الفحص سبق التهيئة كان بيفشل بـ[core/no-app] ويسجّل خطأ مش حقيقي.
     if (!FirebaseBootstrap.instance.ready.value) {
@@ -230,6 +234,11 @@ class AppUpdateService {
   static const String manifestBase = 'https://fahmny-r2.mohamedragabewiess.workers.dev';
   static const String windowsManifestUrl = '$manifestBase/desktop/latest.json';
   static const String androidManifestUrl = '$manifestBase/android/latest.json';
+
+  /// بديل جاهز لو R2 اتعطل: نفس شكل المانيفست من السيرفر.
+  static const String manifestApiBase = 'https://www.fahemt.online/api/app/manifest';
+  static String manifestApiUrl({required bool windows}) =>
+      '$manifestApiBase?platform=${windows ? 'windows' : 'android'}';
 
   /// فحص نسخ GitHub: أعلى build-N فيه ملف APK. رقم الإصدار = 3000 + N (نفس قاعدة الـ CI).
   Future<AppUpdateInfo?> _checkGithub() async {

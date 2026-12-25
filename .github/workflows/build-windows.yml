@@ -358,10 +358,12 @@ jobs:
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+').Matches[0].Groups[1].Value)
           $build = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*[0-9.]+\+([0-9]+)').Matches[0].Groups[1].Value)
+          # اسم التاج بيستخدم رقم البناء (138) مش versionCode الكامل (1138).
+          $tagN = if ([int]$build -ge 1000) { [int]$build % 1000 } else { [int]$build }
           $json = [ordered]@{
             versionName = $ver
             versionCode = [int]$build
-            url         = "https://github.com/mohamedragab24/mp42/releases/download/build-$build-windows/$($exe.Name)"
+            url         = "https://github.com/mohamedragab24/mp42/releases/download/build-$tagN-windows/$($exe.Name)"
             sha256      = $hash
             size        = $exe.Length
             notes       = "تحديث فهمت $ver لويندوز"
