@@ -102,9 +102,12 @@ class AppDrawer extends StatelessWidget {
               // زي ما كانت — صفحة الويب.
               if (Platform.isWindows)
                 item(Icons.account_balance_wallet_outlined, 'المحفظة', '/desktop-wallet')
-              else
+              else ...[
                 web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet',
                     subtitle: 'الشحن والسحب على صفحة الويب'),
+                // A-15: شحن الرصيد بقي جوه التطبيق (نفس دالة السيرفر).
+                item(Icons.add_card_outlined, 'شحن الرصيد', '/wallet-topup'),
+              ],
               item(Icons.groups_outlined, 'المجموعات', '/groups'),
               item(Icons.favorite_border, 'المفضلة', '/favorites'),
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),

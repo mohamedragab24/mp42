@@ -29,6 +29,7 @@ import 'screens/desktop/desktop_group_quiz.dart';
 import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
+import 'screens/wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
@@ -278,6 +279,8 @@ GoRouter buildRouter() {
         ),
       ),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
+      // A-15: شحن المحفظة داخل التطبيق (بدل صفحة الويب).
+      GoRoute(path: '/wallet-topup', builder: (context, state) => const WalletTopUpScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
       GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
