@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../services/admin_service.dart';
 import '../services/owner_profile_service.dart';
 import '../services/r2_worker_service.dart';
+import 'admin_stats_finance_screens.dart';
 
 class AdminControlCenterScreen extends StatefulWidget {
   const AdminControlCenterScreen({super.key});
@@ -209,19 +210,21 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      _meetings(),
-      _courses(),
-      _mufahems(),
-      _users(),
-      _notifications(),
-      if (isOwner) _admins(),
-      _sessionRecordings(),
-      // A-14: توثيق الهوية + السجلات (كانوا على ويندوز بس).
-      _identityDocs(),
-      _adminLogs(),
+    // A-14: كل تبويب شايل عنوانه، فإضافة تبويب مابتحركش أرقام الباقي.
+    final pages = <({String title, Widget page})>[
+      (title: 'المحاضرات', page: _meetings()),
+      (title: 'مراجعة الكورسات', page: _courses()),
+      (title: 'المفهّمين', page: _mufahems()),
+      (title: 'المستخدمون', page: _users()),
+      (title: 'الإشعارات', page: _notifications()),
+      if (isOwner) (title: 'حسابات الأدمن', page: _admins()),
+      (title: 'تسجيلات الاستفهام والشكاوى', page: _sessionRecordings()),
+      // A-14: توثيق الهوية + السجلات + الإحصائيات + المالية (كانوا على ويندوز بس).
+      (title: 'توثيق الهوية', page: _identityDocs()),
+      (title: 'السجلات', page: _adminLogs()),
+      (title: 'الإحصائيات', page: const AdminStatsTab()),
+      (title: 'المالية', page: const AdminFinanceTab()),
     ];
-    final lastIndex = pages.length - 1;
     return Scaffold(
       appBar: AppBar(
         title: const Text('مركز الاعتماد الموحد'),
@@ -233,19 +236,11 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _tab('المحاضرات', 0),
-                _tab('مراجعة الكورسات', 1),
-                _tab('المفهّمين', 2),
-                _tab('المستخدمون', 3),
-                _tab('الإشعارات', 4),
-                if (isOwner) _tab('حسابات الأدمن', 5),
-                _tab('تسجيلات الاستفهام والشكاوى', lastIndex - 2),
-                _tab('توثيق الهوية', lastIndex - 1),
-                _tab('السجلات', lastIndex),
+                for (var i = 0; i < pages.length; i++) _tab(pages[i].title, i),
               ],
             ),
           ),
-          Expanded(child: pages[tab]),
+          Expanded(child: pages[tab.clamp(0, pages.length - 1)].page),
         ],
       ),
     );
