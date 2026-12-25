@@ -630,6 +630,16 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
           final status = (d['status'] ?? '').toString();
           final role = (d['role'] ?? '').toString();
           final amount = d['amount'];
+          // W-70: زر «دخول الاجتماع» مش لكل حد. بيظهر بس للمستفهم صاحب الاستفهام
+          // أو للمُفهّم اللي عرضه اتقبل، وبعد ما الدفع يتأكد. السيرفر بيرجّع role
+          // منسوب للطلب (mustafhem|mufhem|admin) مع paid/paymentStatus.
+          final paidFlag = d['paid'] == true ||
+              const {'paid', 'completed', 'confirmed', 'success'}
+                  .contains((d['paymentStatus'] ?? '').toString().toLowerCase());
+          final participant = role == 'mustafhem' || role == 'mufhem';
+          final meetingScheduled =
+              (d['meetingTime'] ?? '').toString().isNotEmpty || d['meetingActive'] == true;
+          final canJoinMeeting = participant && paidFlag && meetingScheduled;
           return ListView(
             padding: const EdgeInsets.all(18),
             children: [
@@ -640,7 +650,8 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
               if (amount is num && amount > 0) _row('المبلغ', '$amount ج.م'),
               if ((d['meetingTime'] ?? '').toString().isNotEmpty) _row('ميعاد الجلسة', d['meetingTime'].toString()),
               // اجتماع الاستفهام: توكن من Worker بـmeetingToken ثم شاشة الاجتماع.
-              if ((d['meetingTime'] ?? '').toString().isNotEmpty || d['meetingActive'] == true)
+              // W-70: للمشاركين المدفوعين بس (مستفهم صاحب الاستفهام أو مُفهّم مقبول).
+              if (canJoinMeeting)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Align(

@@ -18,7 +18,7 @@ class DesktopApiService {
   final http.Client _client;
 
   /// يبعت الطلب مرة واحدة بالتوكن المحدد.
-  Future<http.Response> _send(String name, String idToken, Map<String, dynamic>? data) {
+  Future<http.Response> _send(String name, String idToken, Map<String, dynamic>? data, Duration timeout) {
     return _client
         .post(
           Uri.parse('$_baseUrl/api/fn/$name'),
@@ -28,14 +28,14 @@ class DesktopApiService {
           },
           body: jsonEncode({'data': data ?? const <String, dynamic>{}}),
         )
-        .timeout(const Duration(seconds: 25));
+        .timeout(timeout);
   }
 
   /// W-07: أي 401 بيجرّب تجديد الجلسة مرة واحدة ويعيد نفس الطلب، بدل ما كل
   /// الشاشات تقفل برسالة 401 لحد ما المستخدم يعمل خروج ودخول.
-  Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data]) async {
+  Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data, Duration timeout = const Duration(seconds: 25)]) async {
     var token = idToken;
-    var res = await _send(name, token, data);
+    var res = await _send(name, token, data, timeout);
     if (res.statusCode == 401) {
       String? fresh;
       try {
@@ -46,7 +46,7 @@ class DesktopApiService {
         throw DesktopApiException('انتهت الجلسة، سجّل الدخول تاني', code: 'session-expired');
       }
       token = fresh;
-      res = await _send(name, token, data);
+      res = await _send(name, token, data, timeout);
     }
 
     Map<String, dynamic> body;
@@ -75,8 +75,8 @@ class DesktopApiService {
 
   /// نداء أي دالة onCall بنفس اسمها وحمولتها (نفس اللي الموبايل بيناديها).
   /// مستخدم في أفعال سطح المكتب: شراء، اختبارات، ملفات، تقييمات، شهادات...
-  Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> data = const {}]) async =>
-      _call(name, await token(), data);
+  Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> data = const {}, Duration timeout = const Duration(seconds: 25)]) async =>
+      _call(name, await token(), data, timeout);
 
   /// ملخص الحساب + الكورسات المشتراة (بيتحقق من التوكن على السيرفر).
   Future<Map<String, dynamic>> bootstrap(String idToken) =>

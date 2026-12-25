@@ -93,7 +93,9 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
         setState(() {
           _loading = false;
-          _error = 'مش قادرين نتأكد من الجهاز. اتأكد من الإنترنت واضغط «دخول» تاني.';
+          _error = lock.message.isNotEmpty
+              ? lock.message
+              : 'مش قادرين نتأكد من الجهاز. اتأكد من الإنترنت واضغط «دخول» تاني.';
         });
         return;
       }

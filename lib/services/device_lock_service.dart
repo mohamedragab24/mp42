@@ -121,25 +121,47 @@ class DeviceLockService {
         debugPrint('LOGIN_DIAG device-lock step=device-id ok len=${id.length}');
         final fp = await _fingerprint();
         debugPrint('LOGIN_DIAG device-lock step=fingerprint len=${fp.fingerprint.length} name=${fp.name}');
-        await DesktopApiService().call('claimDeviceSession', {
-          'deviceId': id,
-          'fingerprint': fp.fingerprint,
-          'deviceName': fp.name,
-        });
-        debugPrint('LOGIN_DIAG device-lock step=claim-ok');
-        return const DeviceLockResult();
-      } on DesktopApiException catch (e) {
-        debugPrint('LOGIN_DIAG device-lock api-error code=${e.code} msg=${e.message}');
-        if (e.code == 'device-locked') {
-          return DeviceLockResult(locked: true, message: e.message.isEmpty ? _msg : e.message);
+        // محاولتين بمهلة ٤٥ ثانية: تسامح مع شبكة بطيئة، والقفل نفسه مايتغيرش.
+        Object? lastError;
+        for (var attempt = 1; attempt <= 2; attempt++) {
+          try {
+            await DesktopApiService().call(
+              'claimDeviceSession',
+              {'deviceId': id, 'fingerprint': fp.fingerprint, 'deviceName': fp.name},
+              const Duration(seconds: 45),
+            );
+            debugPrint('LOGIN_DIAG device-lock step=claim-ok attempt=$attempt');
+            return const DeviceLockResult();
+          } on DesktopApiException catch (e) {
+            debugPrint('LOGIN_DIAG device-lock api-error attempt=$attempt code=${e.code} msg=${e.message}');
+            if (e.code == 'device-locked') {
+              return DeviceLockResult(locked: true, message: e.message.isEmpty ? _msg : e.message);
+            }
+            lastError = e;
+          } catch (e) {
+            // نوع الاستثناء مهم: TimeoutException أو MissingPluginException مش نفس
+            // خطأ السيرفر، وكل واحد له إصلاح مختلف.
+            debugPrint('LOGIN_DIAG device-lock other-error attempt=$attempt type=${e.runtimeType} err=$e');
+            lastError = e;
+          }
         }
-        // A-01: أي فشل تاني (شبكة/سيرفر) = مش قادرين نتأكد، مش «مفتوح».
-        return DeviceLockResult(unknown: true, message: e.message);
+        // A-01: فضلنا مش قادرين نتأكد بعد محاولتين — الدخول ممنوع، والرسالة
+        // بتوضّح نوع المشكلة والكود بدل رسالة مبهمة.
+        final detail = switch (lastError) {
+          DesktopApiException e => '${e.code}${e.message.isEmpty ? '' : ' — ${e.message}'}',
+          null => '',
+          final other => '${other.runtimeType}',
+        };
+        return DeviceLockResult(
+          unknown: true,
+          message: 'تعذّر التحقق من الجهاز بعد محاولتين ($detail). اتأكد من الإنترنت واضغط «دخول» تاني.',
+        );
       } catch (e) {
-        // نوع الاستثناء مهم: TimeoutException أو MissingPluginException مش نفس
-        // خطأ السيرفر، وكل واحد له إصلاح مختلف.
-        debugPrint('LOGIN_DIAG device-lock other-error type=${e.runtimeType} err=$e');
-        return const DeviceLockResult(unknown: true);
+        debugPrint('LOGIN_DIAG device-lock outer-error type=${e.runtimeType} err=$e');
+        return DeviceLockResult(
+          unknown: true,
+          message: 'تعذّر التحقق من الجهاز (${e.runtimeType}). اتأكد من الإنترنت واضغط «دخول» تاني.',
+        );
       }
     }
     if (FirebaseAuth.instance.currentUser == null) return const DeviceLockResult();
