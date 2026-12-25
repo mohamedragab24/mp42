@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/auth_state.dart';
 import '../services/download_service.dart';
@@ -44,6 +45,54 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     _refresh();
   }
 
+  Widget _list(List<DownloadItem> items, {required bool isPdf}) {
+    if (items.isEmpty) {
+      return ListView(children: [
+        Padding(
+          padding: const EdgeInsets.all(32),
+          child: Center(
+            child: Text(
+              isPdf ? 'مفيش ملفات PDF محفوظة. افتح أي ملف PDF مرة وهيتحفظ هنا للقراءة أوفلاين.' : 'مفيش فيديوهات محفوظة.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.muted),
+            ),
+          ),
+        ),
+      ]);
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: items.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, i) {
+        final it = items[i];
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: AppColors.primaryLight,
+              child: Icon(isPdf ? Icons.picture_as_pdf_outlined : (it.kind == 'course' ? Icons.play_lesson : Icons.groups),
+                  color: AppColors.primaryDark),
+            ),
+            title: Text(it.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${isPdf ? 'ملف PDF' : (it.kind == 'course' ? 'كورس' : 'مجموعة')}${it.sizeLabel.isEmpty ? '' : ' • ${it.sizeLabel}'}'),
+            trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.redAccent), onPressed: () => _delete(it)),
+            onTap: () async {
+              if (!isPdf) {
+                context.push('/downloads/play?title=${Uri.encodeComponent(it.title)}&path=${Uri.encodeComponent(it.filePath)}');
+                return;
+              }
+              // A-16: فتح الملف المحلي (بدون إنترنت) بقارئ الـPDF الافتراضي.
+              final ok = await launchUrl(Uri.file(it.filePath), mode: LaunchMode.externalApplication);
+              if (!ok && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مفيش تطبيق بيفتح PDF على الجهاز.')));
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -69,25 +118,20 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 ),
               ]);
             }
-            return ListView.separated(
-              padding: const EdgeInsets.all(12),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, i) {
-                final it = items[i];
-                return Card(
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: AppColors.primaryLight,
-                      child: Icon(it.kind == 'course' ? Icons.play_lesson : Icons.groups, color: AppColors.primaryDark),
-                    ),
-                    title: Text(it.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('${it.kind == 'course' ? 'كورس' : 'مجموعة'}${it.sizeLabel.isEmpty ? '' : ' • ${it.sizeLabel}'}'),
-                    trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.redAccent), onPressed: () => _delete(it)),
-                    onTap: () => context.push('/downloads/play?title=${Uri.encodeComponent(it.title)}&path=${Uri.encodeComponent(it.filePath)}'),
-                  ),
-                );
-              },
+            // A-16: تبويب «ملفات» للـPDF المحفوظ، وتاني للفيديو.
+            final videos = items.where((e) => !e.key.startsWith('pdf:')).toList();
+            final pdfs = items.where((e) => e.key.startsWith('pdf:')).toList();
+            return DefaultTabController(
+              length: 2,
+              child: Column(children: [
+                const TabBar(tabs: [Tab(text: 'فيديو'), Tab(text: 'ملفات')]),
+                Expanded(
+                  child: TabBarView(children: [
+                    _list(videos, isPdf: false),
+                    _list(pdfs, isPdf: true),
+                  ]),
+                ),
+              ]),
             );
           },
         ),

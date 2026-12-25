@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../services/download_service.dart';
+import '../services/auth_state.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -145,6 +147,8 @@ class _GroupPdfScreenState extends State<GroupPdfScreen> {
         _bytes = widget.canDownload ? res.bodyBytes : null;
         _doc = doc;
       });
+      // A-16: نحفظ الملف على الجهاز ونسجّله في «التحميلات» عشان يتفتح أوفلاين.
+      unawaited(_cachePdf(res.bodyBytes));
       if (widget.isCourse) await _loadCourseAnnotations();
     } on FirebaseFunctionsException catch (e) {
       if (mounted) setState(() => _error = e.message ?? 'تعذر فتح الملف');
@@ -155,6 +159,29 @@ class _GroupPdfScreenState extends State<GroupPdfScreen> {
             : 'تعذر فتح الملف. تأكد أنك عضو في المجموعة وحاول مرة أخرى.');
       }
     }
+  }
+
+  /// A-16: تخزين نسخة محلية من الـPDF وتسجيلها في DownloadService.
+  Future<void> _cachePdf(List<int> bytes) async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid ?? AuthState.uid.value;
+      if (uid.isEmpty) return;
+      final dir = await getApplicationSupportDirectory();
+      final sub = Directory('${dir.path}/downloads');
+      if (!await sub.exists()) await sub.create(recursive: true);
+      final kind = widget.isCourse ? 'course' : 'group';
+      final ref = widget.isCourse ? widget.courseId : widget.groupId;
+      final f = File('${sub.path}/pdf_${widget.fileId}.pdf');
+      await f.writeAsBytes(bytes, flush: true);
+      await DownloadService.instance.registerFile(
+        uid: uid,
+        key: 'pdf:$kind:${widget.fileId}',
+        kind: 'pdf',
+        refId: ref,
+        title: widget.title.isEmpty ? 'ملف PDF' : widget.title,
+        file: f,
+      );
+    } catch (_) {}
   }
 
   /// نطاق حفظ الملاحظات: ملفات الكورس منفصلة عن ملفات المجموعات، وكلها لكل مستخدم لوحده.

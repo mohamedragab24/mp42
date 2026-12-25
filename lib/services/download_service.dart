@@ -167,6 +167,31 @@ class DownloadService {
     }
   }
 
+  /// A-16: تسجيل ملف محلي (PDF) في قائمة التحميلات من غير تنزيل تاني.
+  Future<DownloadItem> registerFile({
+    required String uid,
+    required String key,
+    required String kind,
+    required String refId,
+    required String title,
+    required File file,
+  }) async {
+    final size = await file.exists() ? await file.length() : 0;
+    final item = DownloadItem(
+      key: key,
+      kind: kind,
+      refId: refId,
+      title: title,
+      filePath: file.path,
+      sizeBytes: size,
+      downloadedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    final idx = await _index(uid);
+    idx[key] = item.toMap();
+    await _saveIndex(uid, idx);
+    return item;
+  }
+
   Future<void> delete(String uid, String key) async {
     final idx = await _index(uid);
     final v = idx[key];
