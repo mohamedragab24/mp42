@@ -174,9 +174,12 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
     setState(() => _busy = true);
     try {
       final size = await file.length();
+      // W-58: السيرفر والموبايل بيستخدموا 'videos' و'files' (جمع) — 'video'/'file'
+      // المفرد كان بيرجع خطأ فالرفع ماكانش بيشتغل على ويندوز.
+      final kind = isVideo ? 'videos' : 'files';
       final res = await _actions.call('createGroupUploadUrl', {
         'groupId': widget.groupId,
-        'kind': isVideo ? 'video' : 'file',
+        'kind': kind,
         'fileName': name,
         'contentType': contentType,
         'size': size,
@@ -187,7 +190,7 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
       await R2Uploader.put(url: url, file: file, contentType: contentType);
       await _actions.call('registerGroupContent', {
         'groupId': widget.groupId,
-        'kind': isVideo ? 'video' : 'file',
+        'kind': kind,
         'title': title,
         'r2Key': key,
         'size': size,

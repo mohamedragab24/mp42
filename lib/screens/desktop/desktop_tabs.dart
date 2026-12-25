@@ -334,6 +334,15 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
           title: const Text('الكورسات'),
           centerTitle: true,
           actions: [
+            // W-60: إضافة كورس جديد بيفتح مسار الرفع الكامل (فيديوهات + ملفات +
+            // اختبارات) اللي بيستخدم createCourse / createCourseFileUploadUrl /
+            // createCourseQuiz زي الموبايل والويب.
+            IconButton(
+              key: const ValueKey('desktop-new-course'),
+              tooltip: 'إضافة كورس جديد',
+              onPressed: () => context.push('/desktop-course-new'),
+              icon: const Icon(Icons.add_circle_outline),
+            ),
             IconButton(
               key: const ValueKey('desktop-teaching-courses'),
               tooltip: 'كورساتي كمُفهم (مسودات/مراجعة/منشورة)',

@@ -149,8 +149,15 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
             emptyText: 'مفيش استفهامات طرحتها لسه.',
             onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
             load: () async {
-              final all = await DesktopApiService().feed(section: 'istifhams');
-              return _items(all['istifhams']).where((i) => _ownedBy(i.raw, _uid)).toList();
+              // W-62/W-64: «طرحتها» بتيجي من قسم myRequests على السيرفر (كل الحالات،
+              // مش المنشور بس). لو القسم لسه مش منشور بنرجع للفلترة على العميل.
+              try {
+                final mine = await DesktopApiService().feed(section: 'myRequests');
+                return _items(mine['myRequests'] ?? mine['items']);
+              } catch (_) {
+                final all = await DesktopApiService().feed(section: 'istifhams');
+                return _items(all['istifhams']).where((i) => _ownedBy(i.raw, _uid)).toList();
+              }
             },
           ),
           DesktopList(
