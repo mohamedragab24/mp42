@@ -1,9 +1,15 @@
 // شاشات سطح المكتب للأقسام: مجموعات، استفهامات، مفهمين، أعمال، عروضي، طلبات، تنزيلات.
 // كلها من دوال السيرفر بـBearer token.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../desktop/desktop_layout.dart';
+import '../../services/device_lock_service.dart';
+import '../../desktop/desktop_video_surface.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
@@ -401,9 +407,13 @@ class _DesktopMufhemScreenState extends State<DesktopMufhemScreen> {
                         .map((w) => Card(
                               key: ValueKey('desktop-mufhem-work-${w['id']}'),
                               child: ListTile(
+                                key: ValueKey('desktop-mufhem-work-tile-${w['id']}'),
                                 leading: const Icon(Icons.work_outline, color: AppColors.primaryDark),
                                 title: Text((w['title'] ?? '').toString()),
                                 subtitle: Text((w['category'] ?? '').toString()),
+                                trailing: const Icon(Icons.chevron_left),
+                                // W-29: الضغط بيفتح صفحة العمل (كان ListTile ميت بدون onTap).
+                                onTap: () => context.push('/desktop-work/${w['id']}'),
                               ),
                             ))
                         .toList(),
@@ -431,6 +441,56 @@ class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
   Map<String, dynamic> _work = const {};
   bool _loading = true;
   String? _error;
+  bool _opening = false;
+
+  /// W-34: فتح فيديو العمل بجلسة موقّعة مربوطة بالجهاز، مع استئناف من آخر موضع.
+  Future<void> _openVideo() async {
+    setState(() => _opening = true);
+    try {
+      final deviceId = await DeviceLockService.deviceId();
+      final res = await _api.workPlayback(workId: widget.workId, deviceId: deviceId);
+      if (!mounted) return;
+      if (res['allowed'] != true) {
+        setState(() => _opening = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text((res['message'] ?? 'العمل مش متاح على سطح المكتب').toString()),
+        ));
+        return;
+      }
+      final url = (res['url'] ?? '').toString();
+      if (url.isEmpty) {
+        setState(() => _opening = false);
+        return;
+      }
+      // W-35: استئناف من آخر موضع محفوظ.
+      Duration? startAt;
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final pos = sp.getInt('work_pos_${widget.workId}') ?? 0;
+        if (pos > 10) startAt = Duration(seconds: pos);
+      } catch (_) {}
+      final sessionId = (res['sessionId'] ?? '').toString();
+      if (!mounted) return;
+      setState(() => _opening = false);
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => _WorkVideoScreen(
+          workId: widget.workId,
+          title: (_work['title'] ?? 'العمل').toString(),
+          url: url,
+          sessionId: sessionId,
+          deviceId: deviceId,
+          renewInMs: res['renewInMs'] is num ? (res['renewInMs'] as num).toInt() : 60000,
+          startAt: startAt,
+        ),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _opening = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر فتح الفيديو: $e'),
+      ));
+    }
+  }
 
   @override
   void initState() {
@@ -479,7 +539,9 @@ class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
           final mufhemId = (_work['mufhemId'] ?? '').toString();
           final media = (_work['mediaUrl'] ?? '').toString();
           final thumb = (_work['thumbnailUrl'] ?? '').toString();
-          final img = thumb.isNotEmpty ? thumb : media;
+          final mediaType = (_work['mediaType'] ?? 'video').toString();
+          final isVideo = mediaType == 'video';
+          final img = thumb.isNotEmpty ? thumb : (isVideo ? '' : media);
           return DesktopPage(
             child: ListView(
               padding: EdgeInsets.zero,
@@ -492,11 +554,47 @@ class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
                       child: Text('للمفهم: $mufhem', style: const TextStyle(color: AppColors.primaryDark, fontWeight: FontWeight.w800)),
                     ),
                   ),
+                // W-32/W-34: فيديو العمل بيتشغّل بجلسة موقّعة (مش رابط R2 عام)،
+                // والصور بتتعرض مباشرة زي الأول.
+                if (isVideo)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: _opening ? null : _openVideo,
+                        icon: _opening
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.play_circle_fill),
+                        label: Text(_opening ? 'بنجهّز الفيديو...' : 'شغّل الفيديو'),
+                      ),
+                    ),
+                  ),
                 if (img.isNotEmpty)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: Image.network(img, height: 320, fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  ),
+                if (media.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          // لينك المشاركة: نفس مسار الويب للعمل.
+                          final link = 'https://www.fahemt.online/work/${widget.workId}';
+                          await Clipboard.setData(ClipboardData(text: link));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('اتنسخ لينك العمل')),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.link, size: 18),
+                        label: const Text('انسخ لينك المشاركة'),
+                      ),
+                    ]),
                   ),
                 if (desc.isNotEmpty)
                   Padding(
@@ -508,6 +606,110 @@ class _DesktopWorkScreenState extends State<DesktopWorkScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+
+/// W-34/W-35: مشغل فيديو العمل — جلسة موقّعة بتتجدد، وتتبع مشاهدة حقيقي،
+/// واستئناف من آخر موضع، والعالمة المائية زي باقي الأسطح.
+class _WorkVideoScreen extends StatefulWidget {
+  const _WorkVideoScreen({
+    required this.workId,
+    required this.title,
+    required this.url,
+    required this.sessionId,
+    required this.deviceId,
+    required this.renewInMs,
+    this.startAt,
+  });
+
+  final String workId;
+  final String title;
+  final String url;
+  final String sessionId;
+  final String deviceId;
+  final int renewInMs;
+  final Duration? startAt;
+
+  @override
+  State<_WorkVideoScreen> createState() => _WorkVideoScreenState();
+}
+
+class _WorkVideoScreenState extends State<_WorkVideoScreen> {
+  final _api = DesktopApiService();
+  final _key = GlobalKey<DesktopVideoSurfaceState>();
+  Timer? _renewTimer;
+  Timer? _watchTimer;
+  Duration _lastPos = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPos = widget.startAt ?? Duration.zero;
+    final every = widget.renewInMs >= 15000 ? Duration(milliseconds: widget.renewInMs) : const Duration(minutes: 1);
+    _renewTimer = Timer.periodic(every, (_) => _renew());
+    // W-35: كل دقيقة بنبعت الثواني اللي اتشافت فعلاً.
+    _watchTimer = Timer.periodic(const Duration(minutes: 1), (_) => _reportWatch());
+  }
+
+  @override
+  void dispose() {
+    _renewTimer?.cancel();
+    _watchTimer?.cancel();
+    _savePosition();
+    super.dispose();
+  }
+
+  Future<void> _savePosition() async {
+    try {
+      final p = _key.currentState?.player;
+      final pos = p?.state.position ?? _lastPos;
+      final sp = await SharedPreferences.getInstance();
+      await sp.setInt('work_pos_${widget.workId}', pos.inSeconds);
+    } catch (_) {}
+  }
+
+  Future<void> _reportWatch() async {
+    final p = _key.currentState?.player;
+    if (p == null || !p.state.playing) return;
+    final now = p.state.position;
+    var delta = (now - _lastPos).inSeconds;
+    if (delta <= 0) return;
+    if (delta > 180) delta = 180;
+    _lastPos = now;
+    try {
+      await _api.reportWorkWatchTime(workId: widget.workId, seconds: delta);
+    } catch (_) {}
+  }
+
+  Future<void> _renew() async {
+    if (widget.sessionId.isEmpty) return;
+    try {
+      final res = await _api.call('renewDesktopPlayback', {
+        'kind': 'work',
+        'id': widget.workId,
+        'itemId': widget.workId,
+        'sessionId': widget.sessionId,
+        'deviceId': widget.deviceId,
+      });
+      final url = (res['url'] ?? '').toString();
+      if (url.isNotEmpty) await _key.currentState?.renew(url);
+    } catch (_) {
+      // فشل تجديد: الرابط الحالي بيكمل لحد ما يقف، والمستخدم يقدر يرجع ويعيد.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopVideoSurface(
+      key: _key,
+      kind: 'work',
+      title: widget.title,
+      url: widget.url,
+      startAt: widget.startAt,
+      showWatermark: true,
+      onClose: () => Navigator.of(context).maybePop(),
     );
   }
 }

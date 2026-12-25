@@ -450,6 +450,24 @@ class DesktopMufhemsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Column(children: [
+      // W-33: مدخل معرض «أعمال المفهمين» من تاب المفهمين.
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            onPressed: () => context.push('/desktop-works'),
+            icon: const Icon(Icons.grid_view_rounded, size: 18),
+            label: const Text('أعمال المفهمين'),
+          ),
+        ),
+      ),
+      Expanded(child: _list(context)),
+    ]);
+  }
+
+  Widget _list(BuildContext context) {
     return DesktopList(
       keyPrefix: 'desktop-mufhems',
       embedded: embedded,

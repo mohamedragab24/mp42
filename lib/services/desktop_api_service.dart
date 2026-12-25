@@ -161,6 +161,22 @@ class DesktopApiService {
         'deviceId': deviceId,
       });
 
+  /// W-34: رابط تشغيل فيديو عمل (نفس نموذج الكورس: جلسة مربوطة بالجهاز).
+  Future<Map<String, dynamic>> workPlayback({
+    required String workId,
+    required String deviceId,
+  }) async =>
+      _call('getDesktopPlayback', await token(), {
+        'kind': 'work',
+        'id': workId,
+        'itemId': workId,
+        'deviceId': deviceId,
+      });
+
+  /// W-35: ثواني مشاهدة العمل (١..١٨٠ لكل نداء) + عدّاد المشاهدات مرة واحدة.
+  Future<Map<String, dynamic>> reportWorkWatchTime({required String workId, required int seconds}) async =>
+      _call('reportWorkWatchTime', await token(), {'workId': workId, 'seconds': seconds});
+
   /// تجديد الرابط لنفس الجهاز (كل دقيقة). لو جهاز تاني خد الجلسة بيرجّع ok=false.
   Future<Map<String, dynamic>> renewPlayback({
     required String courseId,
