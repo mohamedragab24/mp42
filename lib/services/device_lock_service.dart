@@ -14,7 +14,9 @@ import 'desktop_api_service.dart';
 class DeviceLockResult {
   final bool locked;
   final String message;
-  const DeviceLockResult({this.locked = false, this.message = ''});
+  /// A-01: مقدرناش نتأكد (شبكة/سيرفر). مش معناها إن الحساب مفتوح.
+  final bool unknown;
+  const DeviceLockResult({this.locked = false, this.message = '', this.unknown = false});
 }
 
 class DeviceLockService {
@@ -126,9 +128,10 @@ class DeviceLockService {
         if (e.code == 'device-locked') {
           return DeviceLockResult(locked: true, message: e.message.isEmpty ? _msg : e.message);
         }
-        return const DeviceLockResult();
+        // A-01: أي فشل تاني (شبكة/سيرفر) = مش قادرين نتأكد، مش «مفتوح».
+        return DeviceLockResult(unknown: true, message: e.message);
       } catch (_) {
-        return const DeviceLockResult();
+        return const DeviceLockResult(unknown: true);
       }
     }
     if (FirebaseAuth.instance.currentUser == null) return const DeviceLockResult();
@@ -143,9 +146,10 @@ class DeviceLockService {
       return const DeviceLockResult();
     } on FirebaseFunctionsException catch (e) {
       if (e.code == 'device-locked') return DeviceLockResult(locked: true, message: (e.message ?? '').isEmpty ? _msg : e.message!);
-      return const DeviceLockResult();
+      // A-01: فشل شبكة/سيرفر = مش قادرين نتأكد من الجهاز.
+      return DeviceLockResult(unknown: true, message: e.message ?? '');
     } catch (_) {
-      return const DeviceLockResult();
+      return const DeviceLockResult(unknown: true);
     }
   }
 }

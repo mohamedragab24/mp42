@@ -1,6 +1,9 @@
 import 'dart:io' show Platform;
 import '../services/session_recorder.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -35,10 +38,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _checkAccountLock();
     _checkDeviceLock();
     SessionRecorder.uploadPending(); // استكمال رفع تسجيلات لم تكتمل (انقطاع نت/إغلاق التطبيق)
+    // A-01: فحص دوري لقفل الجهاز كل ١٠ دقايق.
+    _deviceTimer = Timer.periodic(const Duration(minutes: 10), (_) => _checkDeviceLock());
   }
+
+  Timer? _deviceTimer;
 
   @override
   void dispose() {
+    _deviceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -47,7 +55,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// عشان أي تبديل من المنصة يظهر هنا فورًا.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _syncRole();
+    if (state != AppLifecycleState.resumed) return;
+    _syncRole();
+    // A-01/A-04: مع كل رجوع للتطبيق نعيد فحص الجهاز وحالة الحساب.
+    _checkDeviceLock();
+    _checkAccountLock();
   }
 
   Future<void> _syncRole() async {
@@ -64,9 +76,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           .httpsCallable('getDeletionStatus')
           .call<Map<String, dynamic>>({});
       final st = (r.data['status'] ?? 'none').toString();
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString('deletion_status', st);
+      } catch (_) {}
       if ((st == 'pending' || st == 'blocked') && mounted) context.go('/account-locked');
     } catch (_) {
-      // مشكلة شبكة أو الدالة مش متاحة: مش هنقفل المستخدم برّه التطبيق.
+      // A-04: النداء فشل → بنستخدم آخر حالة معروفة بدل ما نفترض إن الحساب سليم.
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final cached = sp.getString('deletion_status') ?? '';
+        if ((cached == 'pending' || cached == 'blocked') && mounted) context.go('/account-locked');
+      } catch (_) {}
     }
   }
 

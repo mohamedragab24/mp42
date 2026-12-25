@@ -85,6 +85,15 @@ class _LoginScreenState extends State<LoginScreen> {
         context.go('/desktop-device-locked');
         return;
       }
+      // A-01: مقدرناش نتأكد من الجهاز (شبكة) → مفيش دخول للمحتوى.
+      if (lock.unknown) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = 'مش قادرين نتأكد من الجهاز. اتأكد من الإنترنت واضغط «دخول» تاني.';
+        });
+        return;
+      }
       final profile = (data['profile'] as Map?) ?? const {};
       final name = (profile['fullName'] ?? '').toString();
 
