@@ -68,29 +68,15 @@ class _MyWorksScreenState extends State<MyWorksScreen> {
     if (ok != true || !mounted) return;
     final doc = _db.collection('portfolio').doc(id);
     try {
-      // نمسح ملفات R2 الأول (deletePortfolioMedia) وبعدها المستند،
-      // وإلا الملفات تفضل معلّقة في التخزين من غير أي مرجع.
-      final snap = await doc.get();
-      final d = snap.data() ?? const <String, dynamic>{};
-      final keys = <String>[
-        (d['mediaKey'] ?? '').toString().trim(),
-        (d['thumbKey'] ?? '').toString().trim(),
-      ].where((k) => k.isNotEmpty).toSet().toList();
-      final urls = keys.isEmpty
-          ? <String>[
-              (d['mediaUrl'] ?? '').toString().trim(),
-              (d['thumbnailUrl'] ?? '').toString().trim(),
-            ].where((u) => u.isNotEmpty).toSet().toList()
-          : <String>[];
-      if (keys.isNotEmpty || urls.isNotEmpty) {
-        try {
-          await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('deletePortfolioMedia').call<Map<String, dynamic>>({
-            if (keys.isNotEmpty) 'keys': keys.take(10).toList(),
-            if (urls.isNotEmpty) 'urls': urls.take(10).toList(),
-          }).timeout(const Duration(seconds: 20));
-        } catch (_) {
-          // فشل تنضيف الميديا ميمنعش حذف العمل نفسه.
-        }
+      // نمسح ملفات R2 الأول (deletePortfolioMedia بالمعرّف — السيرفر بيقرا
+      // المفاتيح من المستند نفسه) وبعدها المستند، وإلا الملفات تفضل معلّقة في
+      // التخزين من غير أي مرجع.
+      try {
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('deletePortfolioMedia')
+            .call<Map<String, dynamic>>({'id': id}).timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // فشل تنضيف الميديا ميمنعش حذف العمل نفسه.
       }
       await doc.delete();
       if (!mounted) return;

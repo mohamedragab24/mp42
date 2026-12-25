@@ -16,9 +16,12 @@ import '../../theme/app_theme.dart';
 /// `submitForReview {kind:'work', ...}`، والحذف بيمسح ملفات R2 بـ
 /// `deletePortfolioMedia` الأول وبعدها المستند.
 ///
-/// **بند سيرفر:** القراءة بتستخدم `listMyWorks` (أو `desktopFeed(section:"my-works")`
-/// كاحتياطي)، والحذف الكامل للمستند محتاج دالة على السيرفر لأن ويندوز مالوش
-/// Firestore — الشاشة بتقول رسالة واضحة لو الدالة مش موجودة.
+/// القراءة من `listMyWorks {}` → `{count, works:[{id, title, description, category,
+/// categorySub, categoryOpt, status, reviewStatus, coverUrl, mediaUrl, mediaType,
+/// desktopPlayback, rejectReason, views, createdAtMs}]}` — كل أعمال صاحب التوكن
+/// بأي حالة (مش المعتمد بس). الحذف بـ`deletePortfolioMedia {id}` (بيقرا المفاتيح
+/// من المستند على السيرفر)، والاحتياطي القديم `desktopFeed(section:"my-works")`
+/// لو الدالة مش منشورة.
 class DesktopMyWorksUploadScreen extends StatefulWidget {
   const DesktopMyWorksUploadScreen({super.key});
 
@@ -56,7 +59,7 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
       List<Map<String, dynamic>> items = const [];
       try {
         final r = await _actions.call('listMyWorks', const {});
-        items = (r['items'] ?? r['works'] ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        items = (r['works'] ?? r['items'] ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       } catch (_) {
         final r = await _api.feed(section: 'my-works');
         items = (r['items'] ?? r['works'] ?? r['myWorks'] ?? const [])
@@ -79,11 +82,19 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
   }
 
   String _statusLabel(String s) => switch (s) {
-        'approved' => 'معتمد',
+        'approved' || 'published' => 'معتمد',
         'rejected' => 'مرفوض',
-        'pending_approval' || 'pending' => 'قيد المراجعة',
+        'pending_approval' || 'pending' || 'under_review' => 'قيد المراجعة',
+        'draft' => 'مسودة',
         _ => s.isEmpty ? 'مسودة' : s,
       };
+
+  String _date(dynamic v) {
+    final ms = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    if (ms == null || ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+  }
 
   Future<void> _add() async {
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => const _AddWorkDialog());
@@ -144,14 +155,14 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
       ),
     );
     if (ok != true) return;
-    final keys = [w['mediaKey'], w['thumbKey']].map((e) => (e ?? '').toString().trim()).where((e) => e.isNotEmpty).toList();
-    final urls = [w['mediaUrl'], w['thumbnailUrl']].map((e) => (e ?? '').toString().trim()).where((e) => e.isNotEmpty).toList();
+    final id = (w['id'] ?? '').toString();
+    if (id.isEmpty) {
+      _snack('مش قادر أحدد العمل.');
+      return;
+    }
     try {
-      await _actions.call('deletePortfolioMedia', {
-        if (keys.isNotEmpty) 'keys': keys,
-        if (urls.isNotEmpty) 'urls': urls,
-        'id': (w['id'] ?? '').toString(),
-      });
+      // الشكل الجديد: `{id}` بس — السيرفر بيقرا مفاتيح الملفات من المستند.
+      await _actions.call('deletePortfolioMedia', {'id': id});
       _snack('اتمسح العمل.');
       await _load();
     } catch (e) {
@@ -205,15 +216,30 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (ctx, i) {
             final w = _items[i];
-            final status = (w['status'] ?? '').toString();
-            final reason = (w['rejectionReason'] ?? w['reviewNote'] ?? '').toString();
+            final status = (w['status'] ?? w['reviewStatus'] ?? '').toString();
+            final reason = (w['rejectReason'] ?? w['rejectionReason'] ?? w['reviewNote'] ?? '').toString();
+            final cover = (w['coverUrl'] ?? '').toString().trim();
+            final views = w['views'];
+            final created = _date(w['createdAtMs']);
             return Card(
               key: ValueKey('desktop-my-work-${w['id']}'),
               child: ListTile(
-                leading: const Icon(Icons.movie_outlined, color: AppColors.primaryDark),
+                leading: cover.isEmpty
+                    ? const Icon(Icons.movie_outlined, color: AppColors.primaryDark)
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: SizedBox(
+                          width: 56,
+                          height: 40,
+                          child: Image.network(cover, fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Icon(Icons.movie_outlined, color: AppColors.primaryDark)),
+                        ),
+                      ),
                 title: Text((w['title'] ?? 'عمل').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text([
                   _statusLabel(status),
+                  if (views is num && views > 0) '$views مشاهدة',
+                  if (created.isNotEmpty) created,
                   if (reason.isNotEmpty) 'سبب الرفض: $reason',
                 ].join(' · ')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [

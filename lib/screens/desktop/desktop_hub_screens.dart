@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../desktop/desktop_layout.dart';
 import '../../services/device_lock_service.dart';
 import '../../desktop/desktop_video_surface.dart';
+import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
@@ -204,14 +205,59 @@ class DesktopPortfolioScreen extends StatelessWidget {
       );
 }
 
+/// «أعمالي»: `listMyWorks {}` → كل أعمال صاحب التوكن بأي حالة (مش المعتمد بس)،
+/// مع زر يودّي على شاشة الرفع/الحذف.
 class DesktopMyWorksScreen extends StatelessWidget {
   const DesktopMyWorksScreen({super.key});
+
+  static String _statusLabel(String s) => switch (s) {
+        'approved' || 'published' => 'منشور',
+        'rejected' => 'مرفوض',
+        'pending_approval' || 'pending' || 'under_review' => 'قيد المراجعة',
+        'draft' => 'مسودة',
+        _ => s.isEmpty ? 'مسودة' : s,
+      };
+
   @override
   Widget build(BuildContext context) => DesktopList(
         keyPrefix: 'desktop-my-works',
         title: 'أعمالي',
         emptyText: 'مفيش أعمال ضفتها لسه.',
-        load: () async => _items((await DesktopApiService().feed(section: 'myWorks'))['myWorks']),
+        onTapItem: (item) => context.push('/desktop-work/${item.id}'),
+        extraActions: [
+          IconButton(
+            key: const ValueKey('desktop-my-works-upload'),
+            tooltip: 'أضف عمل',
+            icon: const Icon(Icons.add),
+            onPressed: () => context.push('/desktop-my-works-upload'),
+          ),
+        ],
+        load: () async {
+          final r = await DesktopActionsService.instance.call('listMyWorks', const {});
+          final raw = r['works'] ?? r['items'] ?? const [];
+          if (raw is! List) return const <DesktopItem>[];
+          return raw.whereType<Map>().map((m) {
+            final d = Map<String, dynamic>.from(m);
+            final status = (d['status'] ?? d['reviewStatus'] ?? '').toString();
+            final reason = (d['rejectReason'] ?? d['rejectionReason'] ?? '').toString().trim();
+            final views = d['views'];
+            final cat = (d['categoryOpt'] ?? d['categorySub'] ?? d['category'] ?? '').toString().trim();
+            final meta = [
+              _statusLabel(status),
+              if (cat.isNotEmpty) cat,
+              if (views is num && views > 0) '$views مشاهدة',
+              if (reason.isNotEmpty) 'سبب الرفض: $reason',
+            ].join(' · ');
+            return DesktopItem(
+              id: (d['id'] ?? '').toString(),
+              title: (d['title'] ?? '').toString().trim(),
+              subtitle: _statusLabel(status),
+              imageUrl: (d['coverUrl'] ?? '').toString().trim(),
+              meta: meta,
+              raw: d,
+            );
+          }).where((e) => e.id.isNotEmpty).toList();
+        },
       );
 }
 
