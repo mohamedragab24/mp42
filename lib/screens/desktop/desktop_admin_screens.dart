@@ -4,6 +4,7 @@
 // adminBroadcastNotification / adminSessionLogs / adminApprovalLog / adminListFraudLog.
 // أي قسم لسه دواله مش منشورة بيظهر «قيد التجهيز» بدل شاشة فاضية.
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
@@ -724,23 +725,28 @@ class DesktopAdminFinanceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('المالية'),
           centerTitle: true,
-          bottom: const TabBar(tabs: [
-            Tab(text: 'مدفوعات معلقة'),
-            Tab(text: 'إيصالات'),
-            Tab(text: 'استردادات'),
-            Tab(text: 'سحوبات'),
-          ]),
+          bottom: const TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: 'مدفوعات معلقة'),
+              Tab(text: 'إيصالات'),
+              Tab(text: 'استردادات'),
+              Tab(text: 'سحوبات'),
+              Tab(text: 'شحن المحفظة'),
+            ],
+          ),
         ),
         body: const TabBarView(children: [
           _FinanceList(fn: 'adminListPendingPayments', itemsKey: 'payments', idKey: 'paymentId', action: 'adminReviewPayment', actionLabel: 'مراجعة', approve: true),
           _FinanceList(fn: 'adminListPaymentReceipts', itemsKey: 'receipts', idKey: 'receiptId', action: 'adminReviewPayment', actionLabel: 'مراجعة', approve: true),
           _FinanceList(fn: 'adminListRefunds', itemsKey: 'refunds', idKey: 'refundId', action: 'adminDecideRefund', actionLabel: 'قرار', approve: true),
           _FinanceList(fn: 'adminListWithdrawals', itemsKey: 'withdrawals', idKey: 'withdrawalId', action: 'adminRejectPayout', actionLabel: 'رفض الصرف', approve: false),
+          _WalletTopUpsList(),
         ]),
       ),
     );
@@ -982,5 +988,269 @@ class _DesktopAdminIdentityReviewScreenState extends State<DesktopAdminIdentityR
         );
       }),
     );
+  }
+}
+
+/// تبويب «شحن المحفظة» في المالية: طلبات الشحن من التطبيق (ويندوز وأندرويد).
+/// الدوال: `adminListWalletTopUps {status?, limit?}` → {count, items:[{id, uid,
+/// userName, amount, status, receiptKey, receiptUrl (موقّع ١٥ دقيقة وقت النداء),
+/// createdAtMs, reviewedAtMs, reviewedBy, note}]}، و
+/// `adminDecideWalletTopUp {id, decision:'approve'|'reject', note?}`.
+/// بنستخدم `receiptUrl` الراجع من النداء مش المحفوظ، لأنه بيبقى منتهي بعد ٧ أيام.
+class _WalletTopUpsList extends StatefulWidget {
+  const _WalletTopUpsList();
+
+  @override
+  State<_WalletTopUpsList> createState() => _WalletTopUpsListState();
+}
+
+class _WalletTopUpsListState extends State<_WalletTopUpsList> {
+  final _actions = DesktopActionsService.instance;
+
+  List<Map<String, dynamic>> _items = const [];
+  int _count = 0;
+  bool _loading = true;
+  String? _error;
+  String _busyId = '';
+  String _status = 'pending';
+  int _limit = 100;
+
+  static const _filters = <({String value, String label})>[
+    (value: 'pending', label: 'معلقة'),
+    (value: 'approved', label: 'مقبولة'),
+    (value: 'rejected', label: 'مرفوضة'),
+    (value: '', label: 'الكل'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  String _msg(Object e) => e is DesktopApiException ? e.message : '$e';
+
+  String _date(dynamic v) {
+    final ms = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    if (ms == null || ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')} '
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  String _statusLabel(String s) => switch (s) {
+        'pending' => 'معلقة',
+        'approved' => 'مقبولة',
+        'rejected' => 'مرفوضة',
+        '' => '—',
+        _ => s,
+      };
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await _actions.call('adminListWalletTopUps', {
+        if (_status.isNotEmpty) 'status': _status,
+        'limit': _limit,
+      });
+      final list = (r['items'] ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
+      final c = r['count'];
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _count = c is num ? c.toInt() : list.length;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تحميل طلبات الشحن: ${_msg(e)}';
+      });
+    }
+  }
+
+  Future<void> _openReceipt(Map<String, dynamic> it) async {
+    final raw = (it['receiptUrl'] ?? '').toString().trim();
+    if (raw.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الطلب مالوش إيصال.')));
+      return;
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المتصفح مفتحش رابط الإيصال.')));
+    }
+  }
+
+  Future<void> _decide(Map<String, dynamic> it, String decision) async {
+    final id = (it['id'] ?? '').toString();
+    if (id.isEmpty) return;
+    final amount = it['amount'];
+    String note = '';
+    if (decision == 'reject') {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('رفض طلب الشحن'),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'سبب الرفض (مطلوب)'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('رفض')),
+          ],
+        ),
+      );
+      note = ctrl.text.trim();
+      ctrl.dispose();
+      if (ok != true) return;
+      if (note.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سبب الرفض مطلوب.')));
+        return;
+      }
+    } else {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('موافقة على الشحن'),
+          content: Text('هيتضاف $amount ج.م لرصيد ${(it['userName'] ?? '').toString()} نهائيًا. متأكد؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('موافقة')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _busyId = id);
+    try {
+      final r = await _actions.call('adminDecideWalletTopUp', {
+        'id': id,
+        'decision': decision,
+        if (note.isNotEmpty) 'note': note,
+      });
+      final already = r['alreadyDone'] == true;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(already
+            ? 'الطلب ده اتقرر قبل كده.'
+            : decision == 'approve'
+                ? 'اتوافق على الشحن.'
+                : 'اترفض الطلب.'),
+      ));
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر تنفيذ القرار: ${_msg(e)}')));
+    } finally {
+      if (mounted) setState(() => _busyId = '');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        child: Row(children: [
+          Expanded(
+            child: Wrap(spacing: 8, children: [
+              for (final f in _filters)
+                ChoiceChip(
+                  label: Text(f.label),
+                  selected: _status == f.value,
+                  onSelected: (_) {
+                    if (_status == f.value) return;
+                    setState(() => _status = f.value);
+                    _load();
+                  },
+                ),
+            ]),
+          ),
+          Text('$_count طلب', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+          IconButton(onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+        ]),
+      ),
+      Expanded(
+        child: Builder(builder: (context) {
+          if (_loading) return const Center(child: CircularProgressIndicator());
+          if (_error != null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 10),
+                  FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+                ]),
+              ),
+            );
+          }
+          if (_items.isEmpty) {
+            return const Center(child: Text('مفيش طلبات شحن في الحالة دي.', style: TextStyle(color: AppColors.muted)));
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: _items.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (ctx, i) {
+              final it = _items[i];
+              final id = (it['id'] ?? '').toString();
+              final status = (it['status'] ?? '').toString();
+              final pending = status == 'pending';
+              final note = (it['note'] ?? '').toString().trim();
+              return Card(
+                key: ValueKey('admin-topup-$id'),
+                child: ListTile(
+                  leading: const Icon(Icons.add_card_outlined, color: AppColors.primaryDark),
+                  title: Text('${it['amount'] ?? ''} ج.م — ${(it['userName'] ?? '').toString()}',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text([
+                    _statusLabel(status),
+                    _date(it['createdAtMs']),
+                    if (note.isNotEmpty) 'ملاحظة: $note',
+                  ].where((e) => e.isNotEmpty).join(' · ')),
+                  trailing: _busyId == id
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Row(mainAxisSize: MainAxisSize.min, children: [
+                          TextButton.icon(
+                            key: ValueKey('admin-topup-receipt-$id'),
+                            onPressed: () => _openReceipt(it),
+                            icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                            label: const Text('الإيصال'),
+                          ),
+                          if (pending) ...[
+                            TextButton(
+                              key: ValueKey('admin-topup-approve-$id'),
+                              onPressed: () => _decide(it, 'approve'),
+                              child: const Text('موافقة'),
+                            ),
+                            TextButton(
+                              key: ValueKey('admin-topup-reject-$id'),
+                              onPressed: () => _decide(it, 'reject'),
+                              style: TextButton.styleFrom(foregroundColor: Colors.red),
+                              child: const Text('رفض'),
+                            ),
+                          ],
+                        ]),
+                ),
+              );
+            },
+          );
+        }),
+      ),
+    ]);
   }
 }
