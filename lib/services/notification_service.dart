@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show Platform;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,7 +7,12 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:local_notifier/local_notifier.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'app_update_service.dart';
+import 'desktop_api_service.dart';
+import 'desktop_routes.dart';
 import 'notification_router.dart';
 
 /// قنوات الإشعارات على أندرويد: قناة عامة للإشعارات العادية، وقناة منفصلة بصوت مختلف
@@ -142,8 +147,17 @@ class NotificationService {
   StreamSubscription<User?>? _authSub;
   final FlutterLocalNotificationsPlugin _local = FlutterLocalNotificationsPlugin();
 
+  Timer? _winTimer;
+  static const String _kUnread = 'unread_count';
+
   /// [router] يُستخدم لفتح الشاشة المعنيّة عند الضغط على إشعار محلي (التطبيق في المقدمة).
   Future<void> init({GoRouter? router}) async {
+    // W-39: ويندوز مالوش FirebaseMessaging خالص، فبدل الـpush بنسأل السيرفر
+    // كل ٦٠ ثانية عن عدد الإشعارات غير المقروءة، ولو زاد بنعرض إشعار ويندوز.
+    if (Platform.isWindows) {
+      await _initWindows(router);
+      return;
+    }
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const ios = DarwinInitializationSettings(requestAlertPermission: true, requestBadgePermission: true, requestSoundPermission: true);
     const localSettings = InitializationSettings(android: android, iOS: ios);
@@ -217,7 +231,69 @@ class NotificationService {
     }, SetOptions(merge: true));
   }
 
+  GoRouter? _winRouter;
+
+  /// W-39: إشعارات ويندوز. مفيش FirebaseMessaging على سطح المكتب، فبنقرا عدد
+  /// الإشعارات غير المقروءة من desktopFeed(section: "notifications") كل ٦٠ ثانية،
+  /// ولو زاد بنعرض toast ويندوز (local_notifier) والضغط عليه يفتح الشاشة المعنية.
+  Future<void> _initWindows(GoRouter? router) async {
+    _winRouter = router;
+    try {
+      await localNotifier.setup(appName: 'فهمت');
+    } catch (_) {}
+    _winTimer?.cancel();
+    // أول فحص بعد ٢٠ ثانية (عشان فتح التطبيق مايتأخرش)، وبعدها كل دقيقة.
+    Timer(const Duration(seconds: 20), () => _pollWindows());
+    _winTimer = Timer.periodic(const Duration(seconds: 60), (_) => _pollWindows());
+  }
+
+  Future<void> _showWindowsToast(Map<String, dynamic> item) async {
+    final title = (item['title'] ?? 'إشعار جديد').toString();
+    final body = (item['body'] ?? item['message'] ?? item['text'] ?? '').toString();
+    try {
+      final n = LocalNotification(
+        identifier: 'fahemt-${item['id'] ?? DateTime.now().millisecondsSinceEpoch}',
+        title: title.isEmpty ? 'إشعار جديد' : title,
+        body: body,
+      );
+      n.onClick = () {
+        final route = desktopRouteForNotification(item);
+        if (route != null && route.isNotEmpty) _winRouter?.push(route);
+      };
+      await localNotifier.notify(n);
+    } catch (_) {
+      // الإشعار مش حرج: مركز الإشعارات جوّه التطبيق لسه فيه الخبر.
+    }
+  }
+
+  Future<void> _pollWindows() async {
+    try {
+      final data = await DesktopApiService().feed(section: 'notifications');
+      final list = (data['notifications'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
+      if (list.isEmpty) return;
+      bool unread(Map<String, dynamic> m) {
+        if (m['read'] == true || m['isRead'] == true) return false;
+        final readAt = m['readAt'] ?? m['read_at'];
+        return readAt == null || readAt.toString().isEmpty;
+      }
+
+      final count = list.where(unread).length;
+      final sp = await SharedPreferences.getInstance();
+      final previous = sp.getInt(_kUnread) ?? count;
+      if (count > previous) {
+        await _showWindowsToast(list.firstWhere(unread, orElse: () => list.first));
+      }
+      await sp.setInt(_kUnread, count);
+    } catch (_) {
+      // فشل الفحص (شبكة/جلسة) مش مشكلة: بنعيد في الدقيقة اللي بعدها.
+    }
+  }
+
   Future<void> dispose() async {
+    _winTimer?.cancel();
     await _tokenSub?.cancel();
     await _messageSub?.cancel();
     await _authSub?.cancel();
