@@ -467,9 +467,9 @@ class _DesktopIstifhamsTabState extends State<DesktopIstifhamsTab> {
       section: 'istifhams',
       itemsKey: 'istifhams',
       emptyText: 'مفيش استفهامات طلبتها لسه.',
-      // W-57: عناصر الاستفهامات لسه مفيهاش categorySub، فبنقفل الفلتر عليها
-      // لحد ما توصل — بدل ما نفلتر عناصر مش عليها التصنيف وتختفي.
-      taxonomyFilter: false,
+      // W-57: الاستفهامات بقت فيها categorySub، فالفلتر شغال عليها. الأعداد
+      // مش داخلة في counts (الأساس كورسات+أعمال+مجموعات) فبنخفيها هنا.
+      showTaxonomyCounts: false,
       onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
       extraActions: [
         if (showNew)
@@ -566,6 +566,7 @@ class DesktopCategoryList extends StatefulWidget {
     this.extraActions = const [],
     this.embedded = false,
     this.taxonomyFilter = true,
+    this.showTaxonomyCounts = true,
   });
 
   final String keyPrefix;
@@ -584,6 +585,10 @@ class DesktopCategoryList extends StatefulWidget {
   /// W-57: فلتر التصنيفات الموحد. بيتقفل للاستفهامات لحد ما `categorySub`
   /// يوصل في عناصرها، عشان ما نفلترش عناصر مش عليها التصنيف.
   final bool taxonomyFilter;
+
+  /// الأعداد بتيجي من courses+works+groups، فشاشة عناصرها مش داخلة في العدّ
+  /// (الاستفهامات) بتقفلها بدل ما تعرض أرقام مش دقيقة.
+  final bool showTaxonomyCounts;
 
   @override
   State<DesktopCategoryList> createState() => _DesktopCategoryListState();
@@ -705,6 +710,7 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
                   taxonomy: _taxonomy,
                   selected: _selected,
                   counts: _counts,
+                  showCounts: widget.showTaxonomyCounts,
                   onChanged: (v) {
                     setState(() => _selected = v);
                     _loadItems();

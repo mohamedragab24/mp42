@@ -16,6 +16,7 @@ class TaxonomyFilterBar extends StatefulWidget {
     required this.onChanged,
     this.allLabel = 'الكل',
     this.counts = const {},
+    this.showCounts = true,
   });
 
   final Taxonomy taxonomy;
@@ -29,7 +30,12 @@ class TaxonomyFilterBar extends StatefulWidget {
   /// لو الرد قال إنها مقتطعة، فهي حد أدنى — بنعرضها زي ما هي من غير وعود بدقة.
   final Map<String, int> counts;
 
+  /// الشاشات اللي عناصرها مش داخلة في `counts` (زي الاستفهامات) بتقفلها
+  /// عشان ما نعرضش أرقام مش دقيقة.
+  final bool showCounts;
+
   String _label(TaxonomyNode n) {
+    if (!showCounts) return n.label;
     final c = counts[n.id];
     return c == null ? n.label : '${n.label} ($c)';
   }
