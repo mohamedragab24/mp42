@@ -38,6 +38,94 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     _load();
   }
 
+  /// W-23: بدء جلسة مجموعة من ويندوز (عنوان + وقت + مدة) ثم فتح غرفة Agora.
+  Future<void> _startGroupSession() async {
+    final titleCtrl = TextEditingController(text: 'جلسة ${DateTime.now().day}/${DateTime.now().month}');
+    final durCtrl = TextEditingController(text: '60');
+    var startsAt = DateTime.now().add(const Duration(minutes: 5));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('ابدأ جلسة'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'عنوان الجلسة')),
+            const SizedBox(height: 8),
+            TextField(
+              controller: durCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'المدة بالدقايق'),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: Text('البداية: ${startsAt.hour.toString().padLeft(2, '0')}:${startsAt.minute.toString().padLeft(2, '0')}')),
+              TextButton(
+                onPressed: () async {
+                  final picked = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(startsAt));
+                  if (picked != null) {
+                    setSt(() => startsAt = DateTime(startsAt.year, startsAt.month, startsAt.day, picked.hour, picked.minute));
+                  }
+                },
+                child: const Text('غيّر الوقت'),
+              ),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ابدأ')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final minutes = int.tryParse(durCtrl.text.trim()) ?? 60;
+    if (titleCtrl.text.trim().isEmpty) return;
+    try {
+      final r = await _api.call('startGroupSession', {
+        'groupId': widget.groupId,
+        'title': titleCtrl.text.trim(),
+        'startsAt': startsAt.toUtc().toIso8601String(),
+        'durationMin': minutes,
+      });
+      if (!mounted) return;
+      await _load();
+      final id = (r['sessionId'] ?? r['id'] ?? (r['session'] is Map ? (r['session'] as Map)['id'] : '')).toString();
+      if (id.isNotEmpty && mounted) {
+        await _joinSession(<String, dynamic>{'id': id, 'title': titleCtrl.text.trim(), 'status': 'live'});
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر بدء الجلسة: $e'),
+      ));
+    }
+  }
+
+  /// W-23: إنهاء الجلسة للجميع.
+  Future<void> _endGroupSession(String sessionId) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إنهاء الجلسة للجميع؟'),
+        content: const Text('الجلسة هتتقفل عند كل الموجودين.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنهاء')),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await _api.call('endGroupSession', {'groupId': widget.groupId, 'sessionId': sessionId});
+      if (mounted) await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر إنهاء الجلسة: $e'),
+      ));
+    }
+  }
+
   /// هل الحساب الحالي صاحب المجموعة أو مشرف؟ (بيتحكم في أزرار الاشتراك والرصيد)
   bool get _isOwnerOrAdmin {
     final g = _group ?? const <String, dynamic>{};
@@ -299,18 +387,42 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                 ),
               ]),
               _section('الجلسات (${_sessions.length})', [
-                ..._sessions.map((s) => ListTile(
-                      key: ValueKey('desktop-group-session-${s['id']}'),
-                      leading: const Icon(Icons.videocam_outlined),
-                      title: Text((s['title'] ?? '').toString()),
-                      subtitle: Text(arabicStatus((s['status'] ?? '').toString())),
-                      trailing: TextButton.icon(
+                // W-23: المفهم يبدأ جلسة من ويندوز بدل ما يفتح الموبايل.
+                if (_isOwnerOrAdmin)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton.icon(
+                        onPressed: _startGroupSession,
+                        icon: const Icon(Icons.video_call, size: 18),
+                        label: const Text('ابدأ جلسة'),
+                      ),
+                    ),
+                  ),
+                ..._sessions.map((s) {
+                  final live = (s['status'] ?? '') == 'live';
+                  return ListTile(
+                    key: ValueKey('desktop-group-session-${s['id']}'),
+                    leading: const Icon(Icons.videocam_outlined),
+                    title: Text((s['title'] ?? '').toString()),
+                    subtitle: Text(arabicStatus((s['status'] ?? '').toString())),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      TextButton.icon(
                         key: ValueKey('desktop-join-session-${s['id']}'),
                         onPressed: () => _joinSession(s),
                         icon: const Icon(Icons.login, size: 18),
                         label: const Text('دخول'),
                       ),
-                    )),
+                      if (_isOwnerOrAdmin && live)
+                        TextButton.icon(
+                          onPressed: () => _endGroupSession((s['id'] ?? '').toString()),
+                          icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                          label: const Text('إنهاء للجميع'),
+                        ),
+                    ]),
+                  );
+                }),
                 if (_sessions.isEmpty) const _Empty('مفيش جلسات مجدولة'),
               ]),
               if (count is num)

@@ -1,6 +1,7 @@
 import '../widgets/copy_error.dart';
 import '../services/session_recorder.dart';
 import '../services/session_telemetry.dart';
+import '../services/auth_state.dart';
 import '../services/istifham_session_service.dart';
 import '../services/pricing_service.dart';
 import '../services/pip_service.dart';
@@ -9,12 +10,14 @@ import 'package:go_router/go_router.dart';
 import '../widgets/post_session_prompt.dart';
 import '../widgets/moving_watermark.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import '../widgets/smart_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/media_upload.dart';
@@ -265,28 +268,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
 
   bool _recStarted = false;
 
-  /// زر «تسجيل»: يبدأ/يوقف تسجيل شاشة الجلسة كاملة (الاجتماع + الملفات والسبورة والشاشة المشاركة والشات وأي شيء يظهر على الشاشة).
-  Future<void> _toggleRecording() async {
-    if (SessionRecorder.isRecording) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('إيقاف التسجيل؟'),
-          content: const Text('سيتوقف التسجيل ويُرفع إلى التخزين. لا يمكن إعادة بدئه في نفس الجلسة.'),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('متابعة التسجيل')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إيقاف'))],
-        ),
-      );
-      if (ok != true) return;
-      await SessionRecorder.stopAndUpload();
-      _recStopped = true;
-      if (mounted) { setState(() {}); _toast('تم إيقاف التسجيل وجاري رفعه في الخلفية'); }
-      return;
-    }
-    if (_recStopped) { _toast('تم تسجيل هذه الجلسة بالفعل'); return; }
-    await _startDeviceRecording(manual: true);
-    if (mounted) setState(() {});
-  }
-
   /// تسجيل الجلسة من جهاز صاحبها (المدير/المُفهم): شاشة + صوت ثم رفع إلى R2 (بدل Agora السحابي).
   /// يبدأ تلقائيًا في جلسات الاستفهام والجلسات المنشأة بخيار التسجيل، وإلا بطلب المدير من زر «تسجيل».
   Future<void> _startDeviceRecording({bool manual = false}) async {
@@ -345,18 +326,45 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   }
 
   /// جلسات الاستفهام: تنبيه التسجيل + اختيار مدة حفظ التسجيل عند المستفهم (يلزم اتفاق الطرفين).
+  /// W-19: علامة بدء التسجيل بتتبعت مرة واحدة بس لكل requestId (مش مع كل دخول).
+  static final Set<String> _recordingMarked = <String>{};
+
   Future<void> _istifhamRecordingNotice() async {
     final id = widget.requestId;
     if (id == null || !mounted) return;
     final fn = FirebaseFunctions.instanceFor(region: 'us-central1');
-    try {
-      final rr = await fn.httpsCallable('startIstifhamRecording').call<Map<String, dynamic>>({'requestId': id});
-      if (rr.data['ok'] == false && mounted) await showErrorWithCopy(context, title: 'تعذر بدء تسجيل الجلسة', text: '${rr.data['error'] ?? ''}');
-    } catch (e) {
-      if (mounted) await showErrorWithCopy(context, title: 'تعذر بدء تسجيل الجلسة', text: '$e');
+    if (!_recordingMarked.contains(id)) {
+      try {
+        final rr = await fn.httpsCallable('startIstifhamRecording').call<Map<String, dynamic>>({'requestId': id});
+        debugPrint('[rec] start -> ${rr.data}');
+        if (rr.data['ok'] == false) {
+          if (mounted) {
+            await showErrorWithCopy(
+              context,
+              title: 'الجلسة بتتسجل، لكن ماقدرناش نسجّل علامة البدء',
+              text: '${rr.data['error'] ?? ''}',
+            );
+          }
+        } else {
+          _recordingMarked.add(id);
+        }
+      } catch (e) {
+        debugPrint('[rec] start failed -> $e');
+        if (mounted) {
+          await showErrorWithCopy(
+            context,
+            title: 'الجلسة بتتسجل، لكن ماقدرناش نسجّل علامة البدء',
+            text: '$e',
+          );
+        }
+      }
     }
     if (!mounted) return;
     var days = 0;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      days = sp.getInt('retention_days_$id') ?? 0;
+    } catch (_) {}
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -379,8 +387,25 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           actions: [
             FilledButton(
               onPressed: () async {
-                try { await fn.httpsCallable('setSessionRetention').call<Map<String, dynamic>>({'requestId': id, 'days': days}); } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
+                // W-20: الاختيار بيتحفظ على السيرفر ومحليًا، ولو فشل بنقول للمستخدم.
+                var ok = true;
+                try {
+                  final r = await fn.httpsCallable('setSessionRetention').call<Map<String, dynamic>>({'requestId': id, 'days': days});
+                  ok = r.data['ok'] != false;
+                } catch (_) {
+                  ok = false;
+                }
+                try {
+                  final sp = await SharedPreferences.getInstance();
+                  if (ok) await sp.setInt('retention_days_$id', days);
+                } catch (_) {}
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                if (!ok && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('ماحفظناش اختيارك، جرّب تاني')),
+                  );
+                }
               },
               child: const Text('موافق'),
             ),
@@ -435,7 +460,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
             groupId: widget.groupId,
             requestId: widget.requestId,
             role: widget.moderator ? 'mufhem' : 'mustafhem',
-            userId: FirebaseAuth.instance.currentUser?.uid ?? '',
+            userId: Platform.isWindows ? AuthState.uid.value : (FirebaseAuth.instance.currentUser?.uid ?? ''),
             micOn: !_muted,
             cameraOn: !_cameraOff,
             screenSharing: _sharingScreen,
@@ -1057,7 +1082,21 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     // جلسة استفهام: آخر من يخرج يُنهي التسجيل ويحفظه للإدارة
     final rid = widget.requestId;
     if (rid != null && lastOut) {
-      try { await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('endIstifhamRecording').call<Map<String, dynamic>>({'requestId': rid}); } catch (_) {}
+      // W-21: بنسجّل إن فيه إغلاق معلّق قبل النداء، ونمسحه بعد النجاح.
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString('pending_end_recording', rid);
+      } catch (_) {}
+      try {
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('endIstifhamRecording')
+            .call<Map<String, dynamic>>({'requestId': rid})
+            .timeout(const Duration(seconds: 5));
+        final sp = await SharedPreferences.getInstance();
+        await sp.remove('pending_end_recording');
+      } catch (e) {
+        debugPrint('[rec] end failed (retry on next launch) -> $e');
+      }
     }
     // المستفهم/الطالب: تقييم الجلسة ثم رسالة «استفهم الآن»
     var goAsk = false;

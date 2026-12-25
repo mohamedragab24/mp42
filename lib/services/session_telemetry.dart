@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -137,6 +138,7 @@ class SessionTelemetryService {
       'cameraOn': _camera,
       'screenSharing': _screen,
       'appVersion': _appVersion,
+      'platform': Platform.operatingSystem,
       'deviceModel': _deviceModel,
       'osVersion': _osVersion,
       'batteryPct': _batteryPct,

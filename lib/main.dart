@@ -22,6 +22,8 @@ import 'services/notification_service.dart';
 import 'services/notification_router.dart';
 import 'services/pending_route.dart';
 import 'services/connectivity_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'services/api_functions.dart';
 import 'services/firebase_bootstrap.dart';
 import 'services/error_center.dart';
 import 'services/storage_janitor.dart';
@@ -32,6 +34,21 @@ import 'services/auth_state.dart';
 import 'services/desktop_api_service.dart';
 import 'package:path_provider/path_provider.dart';
 
+
+/// W-21: إغلاق تسجيل جلسة اتقفل التطبيق قبل ما يبعته.
+Future<void> _flushPendingRecordingEnd() async {
+  try {
+    final sp = await SharedPreferences.getInstance();
+    final rid = sp.getString('pending_end_recording') ?? '';
+    if (rid.isEmpty) return;
+    try {
+      await HttpsCallable('endIstifhamRecording').call<Map<String, dynamic>>({'requestId': rid}).timeout(const Duration(seconds: 6));
+      await sp.remove('pending_end_recording');
+    } catch (_) {
+      // لسه الشبكة مش جاهزة: نحاول تاني في الفتح الجاي.
+    }
+  } catch (_) {}
+}
 
 /// يمسح مجلد نسخ PDF المؤقتة القديمة عند بدء التشغيل (W-14).
 Future<void> _cleanupPdfTemp() async {
@@ -51,6 +68,8 @@ Future<void> main() async {
   }
   // W-14: أي نسخة PDF قديمة من فتحة سابقة (قفل بالقوة/انهيار) تتمسح عند الإقلاع.
   unawaited(_cleanupPdfTemp());
+  // W-21: لو التطبيق اتقفل أثناء جلسة، بنبعت إغلاق التسجيل المعلّق أول ما يفتح.
+  unawaited(_flushPendingRecordingEnd());
   // وضع التشخيص الآلي لتسجيل الدخول على ويندوز (طلب محمد ٢٣ ديسمبر):
   // يتفعّل بـ--self-test-login أو FAHEMT_SELF_TEST_LOGIN=1، بياخد الإيميل والباسورد
   // من متغيرات البيئة، وبيشغّل نفس مسار الدخول الحقيقي (RestAuthService ثم
