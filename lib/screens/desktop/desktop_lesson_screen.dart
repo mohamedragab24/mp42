@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import '../../desktop/desktop_video_controls.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../services/desktop_actions_service.dart';
@@ -106,10 +107,20 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   /// التقدم بالدقايق تتحدث، وبنسجّل الإتمام لما الفيديو يخلص (reportLessonProgress).
   void _watchProgress(Player player) {
     if (widget.kind != 'course') return;
+    // W-35: بنبعت الثواني اللي اتشافت فعلاً (فرق الموضع عن آخر إرسال)، مش ٦٠ ثابتة.
+    var lastSent = player.state.position;
     _progressTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (!player.state.playing) return;
+      if (!player.state.playing) {
+        lastSent = player.state.position;
+        return;
+      }
+      final now = player.state.position;
+      var delta = (now - lastSent).inSeconds;
+      if (delta <= 0) return;
+      if (delta > 180) delta = 180; // حد السيرفر لكل نداء
+      lastSent = now;
       DesktopActionsService.instance
-          .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: 60)
+          .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: delta)
           .catchError((_) => <String, dynamic>{});
     });
     _doneSub = player.stream.completed.listen((done) {
@@ -217,13 +228,21 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
                     ? const SizedBox.shrink()
                     : Video(
                         controller: _video!,
-                        controls: AdaptiveVideoControls,
+                        controls: NoVideoControls,
                         key: const ValueKey('desktop-video'),
                       ),
               ),
               // نفس علامة الموبايل بالحرف: نسخ متعددة بتتنقل مكانها كل ٥ ثواني،
               // وفيها الاسم والرقم التعريفي والموبايل والإيميل والـIP.
-              const Positioned.fill(child: MovingWatermark(extra: '', copies: 3)),
+              const Positioned.fill(child: IgnorePointer(child: MovingWatermark(extra: '', copies: 3))),
+              // W-27/W-28: نفس التحكم الموحّد (سرعة محفوظة + كيبورد + ملء شاشة) في كل مشغل.
+              if (_player != null)
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 8,
+                  child: DesktopVideoControls(player: _player!),
+                ),
               if (_notice != null)
                 Positioned(
                   left: 12,

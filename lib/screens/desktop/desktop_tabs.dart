@@ -2,6 +2,8 @@
 // (desktopFeed / desktopBootstrap / getPublicProfiles)، لأن firebase_auth
 // وcloud_firestore مالهاش تنفيذ على ويندوز. نفس الشكل اللي الموبايل بيعرضه:
 // قائمة بعنوان وصورة وسطر توضيحي، مع حالات تحميل/خطأ/فاضي وإعادة محاولة.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -88,31 +90,58 @@ class _DesktopListState extends State<DesktopList> {
   bool _loading = true;
   String? _error;
 
+  // W-54: تحديث تلقائي صامت كل ٣٠ ثانية (من غير spinner) عشان القايمة ماترمشش.
+  Timer? _poll;
+
   @override
   void initState() {
     super.initState();
     _run();
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _run(silent: true));
   }
 
-  Future<void> _run() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _run({bool silent = false}) async {
+    if (silent) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+    }
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final items = await widget.load();
       if (!mounted) return;
+      if (silent && _sameItems(items, _items)) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
+      if (silent) return;
       setState(() {
         _error = e is DesktopApiException ? e.message : 'تعذّر تحميل البيانات: $e';
         _loading = false;
       });
     }
+  }
+
+  bool _sameItems(List<DesktopItem> a, List<DesktopItem> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
   }
 
   @override
@@ -491,11 +520,21 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
   bool _loading = true;
   String? _error;
 
+  Timer? _poll;
+
   @override
   void initState() {
     super.initState();
     _loadCategories();
     _loadItems();
+    // W-54: نفس التحديث الصامت كل ٣٠ ثانية.
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _loadItems(silent: true));
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadCategories() async {
@@ -506,20 +545,39 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
     } catch (_) {}
   }
 
-  Future<void> _loadItems() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _loadItems({bool silent = false}) async {
+    if (silent) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+    }
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final data = await _api.feed(section: widget.section, category: _selected);
       if (!mounted) return;
+      final fresh = _itemsOf(data[widget.itemsKey]);
+      if (silent && fresh.length == _items.length) {
+        var same = true;
+        for (var i = 0; i < fresh.length; i++) {
+          if (fresh[i].id != _items[i].id) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return;
+      }
       setState(() {
-        _items = _itemsOf(data[widget.itemsKey]);
+        _items = fresh;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
+      if (silent) return;
       setState(() {
         _error = e is DesktopApiException ? e.message : 'تعذّر التحميل: $e';
         _loading = false;

@@ -193,7 +193,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 _scaffoldKey.currentState?.openDrawer();
                 return;
               }
-              setState(() => _index = index);
+              setState(() {
+                _index = index;
+                // W-54: رجوع التاب للتركيز = تحميل جديد فورًا بدل القايمة القديمة.
+                _refreshNonce++;
+              });
             },
             leading: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
