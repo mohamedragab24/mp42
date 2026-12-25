@@ -113,11 +113,11 @@ class AppDrawer extends StatelessWidget {
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),
               item(Icons.workspace_premium_outlined, 'شهاداتي', '/certificates'),
               item(Icons.notifications_none, 'الإشعارات', '/notifications'),
-              // طلب محمد: عروضي وأعمالي واستفهاماتي تظهر دايمًا في «المزيد»
-              // بنفس وظيفتها على الويب (مش مربوطة بوضع الحساب).
+              // طلب محمد: عروضي وأعمالي تظهر دايمًا في «المزيد» بنفس وظيفتها على
+              // الويب (مش مربوطة بوضع الحساب). W-64: «استفهاماتي» اتشالت — القسم
+              // الرئيسي «الاستفهامات» بقى مقسوم لـ«طرحتها» و«جميع الاستفهامات».
               item(Icons.video_library_outlined, 'أعمالي', '/portfolio/mine'),
               item(Icons.bolt, 'عروضي', '/offers/mine'),
-              item(Icons.help_outline, 'استفهاماتي', '/requests/mine'),
               heading('المساعدة والمعلومات'),
               web(Icons.menu_book_outlined, 'الدليل الإرشادي', '/guide'),
               item(Icons.support_agent, 'خدمة العملاء', '/support-chat'),

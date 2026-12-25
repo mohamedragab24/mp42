@@ -268,6 +268,20 @@ class DesktopOffersScreen extends StatelessWidget {
         keyPrefix: 'desktop-offers',
         title: 'عروضي',
         emptyText: 'مفيش عروض قدمتها لسه.',
+        // W-65: الضغط على العرض يفتح الاستفهام اللي العرض اتعمل عليه.
+        // السيرفر بيرجّع requestId في myOffers؛ لو مش موجود بنجرّب أسماء تانية.
+        onTapItem: (item) {
+          final rid = ['requestId', 'istifhamId', 'targetId']
+              .map((k) => (item.raw[k] ?? '').toString().trim())
+              .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+          if (rid.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('العرض ده مش مربوط باستفهام.')),
+            );
+            return;
+          }
+          context.push('/desktop-istifham/$rid');
+        },
         load: () async => _items((await DesktopApiService().feed(section: 'myOffers'))['myOffers']),
       );
 }

@@ -419,11 +419,37 @@ class DesktopGroupsTab extends StatelessWidget {
 }
 
 /// «الاستفهامات»: طلباتي اللي طلبتها من المفهمين.
-class DesktopIstifhamsTab extends StatelessWidget {
+/// W-61: زر «طرح استفهام جديد» في وضع المستفهم بس — بنقرا دور الحساب من
+/// `desktopRole`، ولو الدور مش معروف بنسيبه ظاهر (أمان للنسخ اللي مايترجعش دور).
+class DesktopIstifhamsTab extends StatefulWidget {
   const DesktopIstifhamsTab({super.key});
 
   @override
+  State<DesktopIstifhamsTab> createState() => _DesktopIstifhamsTabState();
+}
+
+class _DesktopIstifhamsTabState extends State<DesktopIstifhamsTab> {
+  String _role = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    try {
+      final r = await DesktopApiService().myRole();
+      final v = (r['role'] ?? r['mode'] ?? '').toString().trim().toLowerCase();
+      if (mounted && v.isNotEmpty) setState(() => _role = v);
+    } catch (_) {
+      // فشل قراءة الدور ميمنعش الاستخدام — الزرار بيفضل ظاهر.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final showNew = _role != 'mufhem';
     return DesktopCategoryList(
       keyPrefix: 'desktop-istifhams',
       title: 'الاستفهامات',
@@ -432,12 +458,13 @@ class DesktopIstifhamsTab extends StatelessWidget {
       emptyText: 'مفيش استفهامات طلبتها لسه.',
       onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
       extraActions: [
-        IconButton(
-          key: const ValueKey('desktop-new-istifham'),
-          tooltip: 'طرح استفهام جديد',
-          onPressed: () => context.push('/desktop-istifham-new'),
-          icon: const Icon(Icons.add_circle_outline),
-        ),
+        if (showNew)
+          IconButton(
+            key: const ValueKey('desktop-new-istifham'),
+            tooltip: 'طرح استفهام جديد',
+            onPressed: () => context.push('/desktop-istifham-new'),
+            icon: const Icon(Icons.add_circle_outline),
+          ),
       ],
     );
   }
