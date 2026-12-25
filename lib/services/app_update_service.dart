@@ -8,6 +8,7 @@ import 'api_functions.dart';
 import 'firebase_bootstrap.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// تحديث متاح للتطبيق (من مجموعة appUpdates في Firestore).
 class AppUpdateInfo {
@@ -198,7 +199,18 @@ class AppUpdateService {
   /// كل نسخنا تُنشر Pre-release لحد ما المستخدم يأكد التثبيت، فلو اعتمدنا على
   /// /releases/latest مش هنشوف أي بناء جديد. نقرأ قائمة الـ releases ونختار
   /// أعلى build-N فيه ملف APK، ونحسب versionCode = 3000 + N.
-  static const bool kIncludePrereleases = true;
+  // A-07: البناءات التجريبية (pre-release) مش بتظهر لكل الناس؛ القناة التجريبية
+  // بتتفعّل من الإعدادات للمختبرين بس (SharedPreferences: beta_channel).
+  static const bool kIncludePrereleases = false;
+
+  static Future<bool> _betaChannel() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return sp.getBool('beta_channel') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// آخر سبب فشل في الفحص (بيتعرض في «تحقق من التحديث» بدل ما الفشل يضيع في اللوج).
   static String? lastError;
@@ -248,12 +260,13 @@ class AppUpdateService {
         kLegacyUniversalAsset,
       ];
 
+      final beta = kIncludePrereleases || await _betaChannel();
       Map? bestAsset;
       Map? bestRel;
       var bestN = 0;
       for (final raw in list.whereType<Map>()) {
         if (raw['draft'] == true) continue;
-        if (raw['prerelease'] == true && !kIncludePrereleases) continue;
+        if (raw['prerelease'] == true && !beta) continue;
         final tag = (raw['tag_name'] ?? '').toString();
         final m = RegExp(r'^build-(\d+)$').firstMatch(tag);
         if (m == null) continue;

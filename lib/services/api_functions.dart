@@ -90,25 +90,54 @@ class HttpsCallable {
       _remoteBase = baseUrl;
       return _remoteBase!;
     }
-    if (force || _remoteBase == null) {
-      try {
-        final snap = await FirebaseFirestore.instance.collection('settings').doc('app').get().timeout(const Duration(seconds: 5));
-        final raw = (snap.data()?['apiBaseUrl'] ?? '').toString().trim();
-        final candidate = Uri.tryParse(raw);
-        final allowedHosts = <String>{'fahemt.online', 'www.fahemt.online'};
-        if (candidate != null && candidate.scheme == 'https' &&
-            allowedHosts.contains(candidate.host.toLowerCase()) &&
-            (candidate.path.isEmpty || candidate.path == '/')) {
-          _remoteBase = candidate.replace(path: '', query: null, fragment: null).toString().replaceFirst(RegExp(r'/+$'), '');
-        }
-      } catch (_) {}
-    }
+    // A-10: الدومين المحفوظ أولًا (من غير أي شبكة). قراءة Firestore كانت
+    // بتضيف لحد ٥ ثواني لكل نداء قبل أول نجاح.
+    if (_remoteBase != null && !force) return _remoteBase!;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final saved = (sp.getString(_basePrefsKey) ?? '').trim();
+      if (_isAllowedBase(saved)) {
+        _remoteBase = saved.replaceFirst(RegExp(r'/+$'), '');
+        return _remoteBase!;
+      }
+    } catch (_) {}
+    // قراءة واحدة في الخلفية بعد الإقلاع — مش في مسار النداء.
+    unawaited(_refreshBaseFromFirestore());
     return _remoteBase ?? baseUrl;
   }
 
+  static bool _isAllowedBase(String raw) {
+    final candidate = Uri.tryParse(raw);
+    final allowedHosts = <String>{'fahemt.online', 'www.fahemt.online'};
+    return candidate != null &&
+        candidate.scheme == 'https' &&
+        allowedHosts.contains(candidate.host.toLowerCase()) &&
+        (candidate.path.isEmpty || candidate.path == '/');
+  }
+
+  /// A-10: قراءة الدومين من Firestore مرة واحدة، وبنحفظه محليًا لو في القايمة المسموحة.
+  static Future<void> _refreshBaseFromFirestore() async {
+    if (_baseRefreshStarted) return;
+    _baseRefreshStarted = true;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('settings')
+          .doc('app')
+          .get()
+          .timeout(const Duration(seconds: 5));
+      final raw = (snap.data()?['apiBaseUrl'] ?? '').toString().trim();
+      if (!_isAllowedBase(raw)) return;
+      final base = Uri.parse(raw).replace(path: '', query: null, fragment: null).toString().replaceFirst(RegExp(r'/+$'), '');
+      _remoteBase = base;
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(_basePrefsKey, base);
+    } catch (_) {}
+  }
+
+  static bool _baseRefreshStarted = false;
+
   /// بعد أول رد ناجح من السيرفر بنحفظ الدومين محليًا (ويندوز) عشان الإقلاع الجاي فوري.
   static Future<void> _rememberBase(String base) async {
-    if (!Platform.isWindows) return;
     try {
       final sp = await SharedPreferences.getInstance();
       if (sp.getString(_basePrefsKey) != base) await sp.setString(_basePrefsKey, base);
