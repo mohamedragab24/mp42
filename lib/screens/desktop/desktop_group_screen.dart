@@ -12,6 +12,7 @@ import 'desktop_pdf_screen.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'desktop_istifham_pay_screen.dart';
+import 'desktop_session_feedback.dart';
 
 class DesktopGroupScreen extends StatefulWidget {
   const DesktopGroupScreen({super.key, required this.groupId});
@@ -117,6 +118,9 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     if (sure != true) return;
     try {
       await _api.call('endGroupSession', {'groupId': widget.groupId, 'sessionId': sessionId});
+      if (!mounted) return;
+      // W-47: بعد الجلسة — تقييم/شكوى.
+      await SessionFeedback.showRating(context, sessionId);
       if (mounted) await _load();
     } catch (e) {
       if (!mounted) return;
@@ -553,6 +557,33 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
     }
   }
 
+  /// W-47: إنهاء الاستفهام (للمُفهّم) — الحالة تبقى completed.
+  Future<void> _complete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إنهاء الاستفهام؟'),
+        content: const Text('الطلب هيتقفل كـ completed بعد إنهاء الجلسة.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إنهاء')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await DesktopActionsService.instance.call('completeIstifham', {'requestId': widget.istifhamId});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتقفل الاستفهام.')));
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is DesktopApiException ? e.message : 'تعذّر إنهاء الاستفهام: $e'),
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = (_data?['title'] ?? '').toString();
@@ -561,6 +592,22 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
         title: Text(title.isEmpty ? 'الاستفهام' : title),
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+        actions: [
+          // W-47: شكوى على الجلسة من نفس الشاشة.
+          IconButton(
+            key: const ValueKey('desktop-istifham-complaint'),
+            tooltip: 'شكوى على الجلسة',
+            onPressed: () => SessionFeedback.fileComplaint(context, widget.istifhamId),
+            icon: const Icon(Icons.report_gmailerrorred_outlined),
+          ),
+          // «إنهاء الاستفهام» للمُفهّم (completeIstifham).
+          if ((_data?['role'] ?? '').toString() == 'mufhem')
+            TextButton(
+              key: const ValueKey('desktop-istifham-complete'),
+              onPressed: _loading ? null : _complete,
+              child: const Text('إنهاء الاستفهام'),
+            ),
+        ],
       ),
       body: Builder(
         builder: (context) {
