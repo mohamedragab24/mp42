@@ -15,7 +15,7 @@ class TaxonomyFilterBar extends StatefulWidget {
     required this.selected,
     required this.onChanged,
     this.allLabel = 'الكل',
-    this.showCounts = false,
+    this.counts = const {},
   });
 
   final Taxonomy taxonomy;
@@ -24,7 +24,15 @@ class TaxonomyFilterBar extends StatefulWidget {
   final String selected;
   final ValueChanged<String> onChanged;
   final String allLabel;
-  final bool showCounts;
+
+  /// أعداد العناصر لكل معرّف في الشجرة (من `section:'categories'`).
+  /// لو الرد قال إنها مقتطعة، فهي حد أدنى — بنعرضها زي ما هي من غير وعود بدقة.
+  final Map<String, int> counts;
+
+  String _label(TaxonomyNode n) {
+    final c = counts[n.id];
+    return c == null ? n.label : '${n.label} ($c)';
+  }
 
   @override
   State<TaxonomyFilterBar> createState() => _TaxonomyFilterBarState();
@@ -82,7 +90,7 @@ class _TaxonomyFilterBarState extends State<TaxonomyFilterBar> {
                   padding: const EdgeInsets.only(left: 6),
                   child: ChoiceChip(
                     key: ValueKey('taxonomy-root-${r.id}'),
-                    label: Text(r.label),
+                    label: Text(widget._label(r)),
                     selected: _openRoot == r.id,
                     onSelected: (_) {
                       // الضغط على الجذر بيفتح فروعه، والضغط تاني بيقفل ويرجّع الكل.
@@ -107,7 +115,7 @@ class _TaxonomyFilterBarState extends State<TaxonomyFilterBar> {
                     padding: const EdgeInsets.only(left: 6),
                     child: ChoiceChip(
                       key: ValueKey('taxonomy-sub-${c.id}'),
-                      label: Text(c.label, style: const TextStyle(fontSize: 12.5)),
+                      label: Text(widget._label(c), style: const TextStyle(fontSize: 12.5)),
                       selected: widget.selected == c.id,
                       onSelected: (_) {
                         widget.onChanged(widget.selected == c.id ? '' : c.id);

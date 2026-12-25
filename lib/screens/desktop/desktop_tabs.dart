@@ -12,7 +12,9 @@ import 'desktop_more_screens.dart';
 import '../../desktop/desktop_layout.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
+import '../../services/taxonomy_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/taxonomy_filter_bar.dart';
 
 /// عنصر واحد في أي قائمة على سطح المكتب.
 class DesktopItem {
@@ -465,6 +467,9 @@ class _DesktopIstifhamsTabState extends State<DesktopIstifhamsTab> {
       section: 'istifhams',
       itemsKey: 'istifhams',
       emptyText: 'مفيش استفهامات طلبتها لسه.',
+      // W-57: عناصر الاستفهامات لسه مفيهاش categorySub، فبنقفل الفلتر عليها
+      // لحد ما توصل — بدل ما نفلتر عناصر مش عليها التصنيف وتختفي.
+      taxonomyFilter: false,
       onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
       extraActions: [
         if (showNew)
@@ -560,6 +565,7 @@ class DesktopCategoryList extends StatefulWidget {
     this.onTapItem,
     this.extraActions = const [],
     this.embedded = false,
+    this.taxonomyFilter = true,
   });
 
   final String keyPrefix;
@@ -575,13 +581,18 @@ class DesktopCategoryList extends StatefulWidget {
   /// نفس فكرة DesktopList.embedded: التبويب عنده AppBar، فمفيش شريط تاني.
   final bool embedded;
 
+  /// W-57: فلتر التصنيفات الموحد. بيتقفل للاستفهامات لحد ما `categorySub`
+  /// يوصل في عناصرها، عشان ما نفلترش عناصر مش عليها التصنيف.
+  final bool taxonomyFilter;
+
   @override
   State<DesktopCategoryList> createState() => _DesktopCategoryListState();
 }
 
 class _DesktopCategoryListState extends State<DesktopCategoryList> {
   final _api = DesktopApiService();
-  List<String> _categories = const [];
+  Taxonomy _taxonomy = Taxonomy.empty;
+  Map<String, int> _counts = const {};
   String _selected = '';
   List<DesktopItem> _items = const [];
   bool _loading = true;
@@ -605,10 +616,14 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
   }
 
   Future<void> _loadCategories() async {
+    if (!widget.taxonomyFilter) return;
     try {
-      final list = await _api.categories();
+      final b = await _api.taxonomyBundle();
       if (!mounted) return;
-      setState(() => _categories = list);
+      setState(() {
+        _taxonomy = b.taxonomy;
+        _counts = b.counts;
+      });
     } catch (_) {}
   }
 
@@ -625,7 +640,7 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
       });
     }
     try {
-      final data = await _api.feed(section: widget.section, category: _selected);
+      final data = await _api.feed(section: widget.section, categorySub: _selected);
       if (!mounted) return;
       final fresh = _itemsOf(data[widget.itemsKey]);
       if (silent && fresh.length == _items.length) {
@@ -683,32 +698,17 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
                   ),
                 ]),
               ),
-            if (_categories.isNotEmpty)
+            if (widget.taxonomyFilter && !_taxonomy.isEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      key: ValueKey('${widget.keyPrefix}-cat-all'),
-                      label: const Text('الكل'),
-                      selected: _selected.isEmpty,
-                      onSelected: (_) {
-                        setState(() => _selected = '');
-                        _loadItems();
-                      },
-                    ),
-                    ..._categories.map((c) => ChoiceChip(
-                          key: ValueKey('${widget.keyPrefix}-cat-$c'),
-                          label: Text(c),
-                          selected: _selected == c,
-                          onSelected: (_) {
-                            setState(() => _selected = c);
-                            _loadItems();
-                          },
-                        )),
-                  ],
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TaxonomyFilterBar(
+                  taxonomy: _taxonomy,
+                  selected: _selected,
+                  counts: _counts,
+                  onChanged: (v) {
+                    setState(() => _selected = v);
+                    _loadItems();
+                  },
                 ),
               ),
             Expanded(

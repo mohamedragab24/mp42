@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'rest_auth_service.dart';
+import 'taxonomy_service.dart';
 
 /// بيانات التطبيق على ويندوز بتيجي من دوال السيرفر (onCall) مش من Firestore مباشرة،
 /// لأن حزم firebase_auth/cloud_firestore مالهاش تنفيذ على ويندوز.
@@ -93,8 +94,35 @@ class DesktopApiService {
   }
 
   /// بيانات تابات سطح المكتب: courses / groups / istifhams (أو all).
-  Future<Map<String, dynamic>> feed({String section = 'all', String category = ''}) async =>
-      _call('desktopFeed', await token(), {'section': section, 'category': category});
+  Future<Map<String, dynamic>> feed({String section = 'all', String category = '', String categorySub = ''}) async =>
+      _call('desktopFeed', await token(), {
+        'section': section,
+        if (category.isNotEmpty) 'category': category,
+        // W-57: الفلترة الموحدة بالشجرة (معرّف فرع أو جذر). `category` القديم
+        // بيفضل زي ما هو لحد ما الترحيل يخلص.
+        if (categorySub.isNotEmpty) 'categorySub': categorySub,
+      });
+
+  /// W-56/W-57: شجرة التصنيفات + أعداد كل تصنيف من نفس رد الـfeed (عشان الكاش
+  /// والأعداد يبقوا متسقين). لو الرد مافيهوش شجرة بنرجع لـ`/api/taxonomy`.
+  Future<({Taxonomy taxonomy, Map<String, int> counts, bool truncated})> taxonomyBundle() async {
+    final data = await _call('desktopFeed', await token(), {'section': 'categories'});
+    var taxonomy = Taxonomy.empty;
+    final rawTax = data['taxonomy'];
+    if (rawTax is Map) taxonomy = Taxonomy.fromJson(Map<String, dynamic>.from(rawTax));
+    if (taxonomy.isEmpty) {
+      taxonomy = await TaxonomyService.instance.load();
+    }
+    final counts = <String, int>{};
+    final rawCounts = data['counts'];
+    if (rawCounts is Map) {
+      rawCounts.forEach((k, v) {
+        final n = v is num ? v.toInt() : int.tryParse('$v');
+        if (n != null) counts['$k'] = n;
+      });
+    }
+    return (taxonomy: taxonomy, counts: counts, truncated: data['countsTruncated'] == true);
+  }
 
   /// التصنيفات المتاحة للفلترة.
   Future<List<String>> categories() async {
