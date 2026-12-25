@@ -33,6 +33,7 @@ import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
+import 'screens/desktop/desktop_my_works_screen.dart';
 import 'screens/desktop/desktop_works_screen.dart';
 import 'screens/desktop/desktop_group_admin_screen.dart';
 import 'screens/desktop/desktop_group_screen.dart';
@@ -311,6 +312,10 @@ GoRouter buildRouter() {
       GoRoute(
         path: '/desktop-group-admin/:groupId',
         builder: (context, state) => DesktopGroupAdminScreen(groupId: state.pathParameters['groupId']!),
+      ),
+      GoRoute(
+        path: '/desktop-my-works-upload',
+        builder: (context, state) => const DesktopMyWorksUploadScreen(),
       ),
       GoRoute(
         path: '/desktop-works',

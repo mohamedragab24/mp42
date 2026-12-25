@@ -463,6 +463,19 @@ class DesktopMufhemsTab extends StatelessWidget {
           ),
         ),
       ),
+      // W-36: المُفهّم يرفع/يعدّل/يحذف أعماله من ويندوز.
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            key: const ValueKey('desktop-my-works-entry'),
+            onPressed: () => context.push('/desktop-my-works-upload'),
+            icon: const Icon(Icons.upload_file, size: 18),
+            label: const Text('أعمالي (رفع وتعديل)'),
+          ),
+        ),
+      ),
       Expanded(child: _list(context)),
     ]);
   }
