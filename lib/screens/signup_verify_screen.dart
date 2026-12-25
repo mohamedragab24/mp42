@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:io' show Platform;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/active_istifham.dart';
 import '../services/api_functions.dart';
+import '../services/auth_state.dart';
+import '../services/rest_auth_service.dart';
 import '../services/otp_result.dart';
 import '../services/wa_otp_link.dart';
 import '../services/wa_verify.dart';
@@ -364,7 +368,22 @@ class _SignupVerifyScreenState extends State<SignupVerifyScreen> {
       });
       final token = (r.data['customToken'] ?? '').toString();
       if (token.isEmpty) throw Exception('لم يصل رمز الدخول من الخادم');
-      await FirebaseAuth.instance.signInWithCustomToken(token);
+      if (Platform.isWindows) {
+        // W-41: ويندوز مالوش FirebaseAuth — دخول REST بالتوكن المخصص، والحفظ بعد
+        // التحقق من السيرفر زي شاشة الدخول (W-05).
+        final session = await RestAuthService().signInWithCustomToken(token);
+        await RestAuthService().persist();
+        AuthState.setProfile(
+          name: d.fullName,
+          mail: _email,
+          id: session.uid,
+          tel: d.phoneDigits,
+          pub: '',
+        );
+        AuthState.markSignedIn();
+      } else {
+        await FirebaseAuth.instance.signInWithCustomToken(token);
+      }
       if (!mounted) return;
       setState(() {
         _creating = false;

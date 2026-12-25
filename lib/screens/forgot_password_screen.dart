@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,7 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../services/error_center.dart';
 import '../services/email_verification_gate.dart';
+import '../services/rest_auth_service.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -20,6 +23,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _sent = false;
 
   Future<void> _submit() async {
+    // W-41: على ويندوز مفيش FirebaseAuth — الإرسال عبر Identity Toolkit REST.
+    if (Platform.isWindows) {
+      setState(() => _loading = true);
+      try {
+        await RestAuthService().sendPasswordReset(_emailCtrl.text.trim());
+      } catch (e, st) {
+        if (!mounted) return;
+        final msg = e is RestAuthException ? e.messageAr : 'تعذّر إرسال الإيميل. جرّب تاني.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        if (e is! RestAuthException) ErrorCenter.instance.report(e, where: 'استعادة كلمة المرور', stack: st);
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+      if (!mounted) return;
+      setState(() => _sent = true);
+      return;
+    }
     // بوابة البريد المؤكد: استعادة كلمة المرور بالبريد من الإجراءات التلاتة اللي محتاجة تأكيد.
     if (!await requireVerifiedEmailForReset(context, _emailCtrl.text.trim())) return;
     setState(() => _loading = true);

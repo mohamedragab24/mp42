@@ -184,6 +184,69 @@ class RestAuthService {
     return session;
   }
 
+  /// W-41: «نسيت كلمة المرور» على ويندوز — Identity Toolkit REST بدل FirebaseAuth.
+  Future<void> sendPasswordReset(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      throw const RestAuthException('empty-email', 'اكتب البريد الإلكتروني');
+    }
+    http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$_apiKey'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'requestType': 'PASSWORD_RESET', 'email': trimmed}),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw RestAuthException('network', 'اتأكد من الاتصال بالإنترنت وجرّب تاني.', detail: '$e');
+    }
+    if (res.statusCode != 200) throw _mapError(_decode(res.body));
+  }
+
+  /// W-41: دخول بتوكن مخصص (بعد completeSignup على ويندوز) — نفس شكل signIn.
+  Future<RestAuthSession> signInWithCustomToken(String token) async {
+    if (token.trim().isEmpty) {
+      throw const RestAuthException('empty-token', 'التوكن المخصص فاضي');
+    }
+    http.Response res;
+    try {
+      res = await http
+          .post(
+            Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=$_apiKey'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token.trim(), 'returnSecureToken': true}),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw RestAuthException('network', 'اتأكد من الاتصال بالإنترنت وجرّب تاني.', detail: '$e');
+    }
+    final body = _decode(res.body);
+    if (res.statusCode != 200) throw _mapError(body);
+    final idToken = (body['idToken'] ?? '').toString();
+    final refreshToken = (body['refreshToken'] ?? '').toString();
+    final localId = (body['localId'] ?? '').toString();
+    if (idToken.isEmpty || refreshToken.isEmpty || localId.isEmpty) {
+      throw RestAuthException(
+        'bad-response',
+        'تعذّر إكمال إنشاء الحساب. جرّب تسجيل الدخول.',
+        detail: 'missing token fields: ${body.keys.join(",")}',
+      );
+    }
+    final expiresIn = int.tryParse('${body['expiresIn'] ?? 3600}') ?? 3600;
+    final session = RestAuthSession(
+      uid: localId,
+      email: (body['email'] ?? '').toString(),
+      displayName: body['displayName']?.toString(),
+      idToken: idToken,
+      refreshToken: refreshToken,
+      expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+    );
+    _session = session;
+    return session;
+  }
+
   /// يكتب الجلسة الحالية على القرص (W-05) — بيتنادى بعد نجاح التحقق من السيرفر.
   Future<void> persist() async {
     final s = _session;

@@ -218,6 +218,14 @@ class _MasarAppState extends State<MasarApp> {
   }
 
   Future<void> _initMessagingSafely() async {
+    // W-39: ويندوز مالوش FirebaseMessaging، فبنشغّل خدمة الإشعارات (فحص
+    // desktopFeed + toast ويندوز) من غير ما نستنى Firebase ولا نلمس الـpush.
+    if (Platform.isWindows) {
+      try {
+        await NotificationService().init(router: router);
+      } catch (_) {}
+      return;
+    }
     try {
       // Wait briefly for Firebase bootstrap, but never block the UI.
       for (var i = 0; i < 20; i++) {
