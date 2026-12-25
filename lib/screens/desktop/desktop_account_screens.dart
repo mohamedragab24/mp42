@@ -164,9 +164,54 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
       ),
     );
     if (ok != true) return;
-    // طلب الحذف على الموقع فيه تحقق بكود على الموبايل/الإيميل، فبنكمله هناك.
-    setState(() => _msg = 'هيفتح الموقع لإكمال طلب الحذف (فيه تحقق بكود).');
-    await launchUrl(Uri.parse('https://www.fahemt.online/delete-account'), mode: LaunchMode.externalApplication);
+    // W-42: التحقق بكود بيتم جوّه التطبيق (كان بيفتح الموقع).
+    setState(() => _busy = true);
+    try {
+      await _api.call('requestDeletionOtp', const {});
+      if (!mounted) return;
+      setState(() => _msg = 'بعتنالك كود على واتساب/الإيميل. اكتبه تحت لتأكيد الطلب.');
+      await _askCode();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _msg = 'تعذّر إرسال الكود: ${e is DesktopApiException ? e.message : e}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// خانة الكود: بنأكد الطلب بـconfirmDeletionRequest.
+  Future<void> _askCode() async {
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('كود تأكيد حذف الحساب'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'الكود'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('تأكيد')),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (code == null || code.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await _api.call('confirmDeletionRequest', {'code': code});
+      if (!mounted) return;
+      setState(() => _msg = 'طلبك قيد التنفيذ. الحساب هيتقفل بعد فترة السماح، وتقدر تلغي الطلب من هنا في أي وقت.');
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _msg = 'تعذّر تأكيد الطلب: ${e is DesktopApiException ? e.message : e}');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _cancel() async {
@@ -226,12 +271,19 @@ class DesktopSupportScreen extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.support_agent, size: 56, color: AppColors.primaryDark),
             const SizedBox(height: 12),
-            const Text('محادثة الدعم متاحة على الموقع وفي تطبيق الموبايل.', textAlign: TextAlign.center),
+            const Text('تذاكر الدعم ومحادثاتك مع الفريق بتفتح هنا جوّه التطبيق.', textAlign: TextAlign.center),
             const SizedBox(height: 16),
+            // W-42: التذاكر جوّه التطبيق (نفس شاشة الرسائل) بدل المتصفح.
             FilledButton(
+              key: const ValueKey('desktop-open-support-tickets'),
+              onPressed: () => context.push('/desktop-messages'),
+              child: const Text('افتح تذاكر الدعم'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
               key: const ValueKey('desktop-open-support-web'),
               onPressed: () => launchUrl(Uri.parse('https://www.fahemt.online/support-chat'), mode: LaunchMode.externalApplication),
-              child: const Text('افتح محادثة الدعم'),
+              child: const Text('أو افتحها على الموقع'),
             ),
           ]),
         ),

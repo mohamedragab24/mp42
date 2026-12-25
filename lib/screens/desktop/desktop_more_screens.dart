@@ -1,8 +1,14 @@
 // شاشات سطح المكتب الإضافية: الإشعارات، المفضلة، الشهادات، وحسابي.
 // كلها بتقرا من دوال السيرفر بـBearer token (desktopFeed / getMyCertificates /
 // desktopBootstrap) لأن مفيش Firestore على ويندوز.
+import 'dart:io' show Directory, File, Platform;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../services/certificate_service.dart';
 
 import '../../services/desktop_api_service.dart';
 import '../../services/desktop_actions_service.dart';
@@ -306,6 +312,37 @@ class _DesktopCertificatesScreenState extends State<DesktopCertificatesScreen> {
     }
   }
 
+  /// W-43: يحفظ الشهادة PDF في مجلد التنزيلات (ويندوز: Downloads).
+  Future<void> _savePdf(Map<String, dynamic> raw) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final cert = Certificate.fromMap(raw);
+      final file = await CertificateService.instance.buildPdf(cert);
+      Directory? dir;
+      try {
+        dir = await getDownloadsDirectory();
+      } catch (_) {}
+      dir ??= await getApplicationDocumentsDirectory();
+      final out = File('${dir.path}${Platform.pathSeparator}fahemt-certificate-${cert.certNo}.pdf');
+      await file.copy(out.path);
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('اتحفظ في: ${out.path}')));
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('تعذّر تحميل الشهادة: $e')));
+    }
+  }
+
+  Future<void> _share(Map<String, dynamic> raw) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await CertificateService.instance.sharePdf(Certificate.fromMap(raw));
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('تعذّرت المشاركة: $e')));
+    }
+  }
+
   String _date(dynamic ms) {
     final v = ms is num ? ms.toInt() : 0;
     if (v <= 0) return '';
@@ -350,6 +387,32 @@ class _DesktopCertificatesScreenState extends State<DesktopCertificatesScreen> {
                   leading: const Icon(Icons.workspace_premium, color: AppColors.primaryDark, size: 32),
                   title: Text(title.isEmpty ? 'شهادة' : title, style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text([if (no.isNotEmpty) no, if (issued.isNotEmpty) issued].join(' · ')),
+                  // W-43: تحميل PDF + مشاركة + تحقق.
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      key: ValueKey('desktop-cert-pdf-$no'),
+                      tooltip: 'تحميل PDF',
+                      onPressed: () => _savePdf(c),
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                    ),
+                    IconButton(
+                      key: ValueKey('desktop-cert-share-$no'),
+                      tooltip: 'مشاركة',
+                      onPressed: () => _share(c),
+                      icon: const Icon(Icons.share_outlined),
+                    ),
+                    IconButton(
+                      key: ValueKey('desktop-cert-verify-$no'),
+                      tooltip: 'افتح للتحقق',
+                      onPressed: () {
+                        final code = no.isNotEmpty ? no : (c['verifyCode'] ?? '').toString();
+                        if (code.isEmpty) return;
+                        launchUrl(Uri.parse('https://www.fahemt.online/verify/${Uri.encodeComponent(code)}'),
+                            mode: LaunchMode.externalApplication);
+                      },
+                      icon: const Icon(Icons.verified_outlined),
+                    ),
+                  ]),
                 ),
               );
             }).toList(),
