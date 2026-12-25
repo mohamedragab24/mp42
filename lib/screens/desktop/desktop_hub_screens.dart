@@ -276,7 +276,7 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
-                child: Text('مفيش ملفات محمّلة على الجهاز. التحميل متاح من شاشة الكورس على الموبايل.',
+                child: Text('مفيش ملفات محمّلة على الجهاز. افتح درس واضغط «نزّل للمشاهدة أوفالين».',
                     textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
               ),
             );
@@ -288,7 +288,29 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
                       child: ListTile(
                         leading: const Icon(Icons.download_done, color: AppColors.primaryDark),
                         title: Text(d.title),
-                        subtitle: Text('${(d.sizeBytes / 1048576).toStringAsFixed(1)} م.ب'),
+                        subtitle: Text('${(d.sizeBytes / 1048576).toStringAsFixed(1)} م.ب · أوفالين'),
+                        // W-40: تشغيل من الملف المحلي على ويندوز (بدون إنترنت).
+                        onTap: () => context.push(
+                          '/downloads/play?title=${Uri.encodeQueryComponent(d.title)}&path=${Uri.encodeQueryComponent(d.filePath)}',
+                        ),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'تشغيل',
+                            onPressed: () => context.push(
+                              '/downloads/play?title=${Uri.encodeQueryComponent(d.title)}&path=${Uri.encodeQueryComponent(d.filePath)}',
+                            ),
+                            icon: const Icon(Icons.play_circle_fill, color: AppColors.primaryDark),
+                          ),
+                          IconButton(
+                            tooltip: 'مسح',
+                            onPressed: () async {
+                              await DownloadService.instance.delete(AuthState.uid.value, d.key);
+                              if (!context.mounted) return;
+                              setState(() => _f = DownloadService.instance.list(AuthState.uid.value));
+                            },
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ]),
                       ),
                     ))
                 .toList(),

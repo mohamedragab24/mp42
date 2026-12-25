@@ -9,7 +9,9 @@ import 'package:media_kit/media_kit.dart';
 import '../../desktop/desktop_video_controls.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../../services/auth_state.dart';
 import '../../services/desktop_actions_service.dart';
+import '../../services/download_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/device_lock_service.dart';
 import '../../theme/app_theme.dart';
@@ -41,6 +43,18 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   bool _loading = true;
   String? _error;
   String? _notice;
+  /// W-40: تشغيل من الملف المحلي (أوفالين) بدل رابط السيرفر.
+  bool _offline = false;
+  bool _downloading = false;
+  double _downloadProgress = 0;
+  String _remoteUrl = '';
+
+  /// سقف مساحة التحميلات على الجهاز (٥ جيجا).
+  static const int _maxBytes = 5 * 1024 * 1024 * 1024;
+
+  String get _downloadKey => widget.kind == 'group'
+      ? DownloadService.keyForGroup(widget.courseId, widget.lessonId)
+      : DownloadService.keyForCourse(widget.courseId, widget.lessonId);
 
   @override
   void initState() {
@@ -75,9 +89,21 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       }
       _sessionId = (res['sessionId'] ?? '').toString();
       _title = (res['itemTitle'] ?? '').toString();
+      _remoteUrl = url;
+      // W-40: لو الدرس منزّل على الجهاز، بنشغّله من الملف المحلي (أوفالين).
+      String playUrl = url;
+      var offline = false;
+      try {
+        final saved = await DownloadService.instance.find(AuthState.uid.value, _downloadKey);
+        if (saved != null) {
+          playUrl = saved.filePath;
+          offline = true;
+        }
+      } catch (_) {}
       final player = Player();
       final video = VideoController(player);
-      await player.open(Media(url), play: true);
+      await player.open(Media(playUrl), play: true);
+      _offline = offline;
       if (!mounted) {
         await player.dispose();
         return;
@@ -149,6 +175,81 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     });
   }
 
+  /// W-40: تنزيل الدرس للمشاهدة أوفالين (بسقف ٥ جيجا لكل التحميلات).
+  Future<void> _download() async {
+    final url = _remoteUrl;
+    if (url.isEmpty || _downloading) return;
+    final uid = AuthState.uid.value;
+    if (uid.isEmpty) return;
+    try {
+      final existing = await DownloadService.instance.list(uid);
+      final used = existing.fold<int>(0, (a, b) => a + b.sizeBytes);
+      if (used >= _maxBytes) {
+        if (!mounted) return;
+        await _showSpaceDialog(existing);
+        return;
+      }
+    } catch (_) {}
+
+    setState(() {
+      _downloading = true;
+      _downloadProgress = 0;
+    });
+    try {
+      await DownloadService.instance.download(
+        uid: uid,
+        key: _downloadKey,
+        kind: widget.kind == 'group' ? 'group' : 'course',
+        refId: widget.courseId,
+        title: _title.isEmpty ? 'درس' : _title,
+        url: url,
+        onProgress: (p) {
+          if (mounted) setState(() => _downloadProgress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() => _downloading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اتنزّل. هيتشغّل من الجهاز حتى بدون إنترنت.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _downloading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذّر التنزيل: ${e is Exception ? e.toString().replaceFirst('Exception: ', '') : e}')),
+      );
+    }
+  }
+
+  Future<void> _showSpaceDialog(List<DownloadItem> items) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('مساحة التحميلات امتلأت'),
+        content: const Text('وصلت للحد الأقصى (٥ جيجا). امسح تحميل قديم الأول عشان تنزّل الدرس ده.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              for (final it in items) {
+                try {
+                  await DownloadService.instance.delete(AuthState.uid.value, it.key);
+                } catch (_) {}
+              }
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('اتمسحت التحميلات القديمة. اضغط «نزّل» تاني.')),
+                );
+              }
+            },
+            child: const Text('امسح كل التحميلات'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _renew() async {
     if (_sessionId.isEmpty) return;
     try {
@@ -197,6 +298,25 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         foregroundColor: Colors.white,
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
+        actions: [
+          if (_downloading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                child: SizedBox(
+                  width: 120,
+                  child: LinearProgressIndicator(value: _downloadProgress > 0 ? _downloadProgress : null, color: Colors.white),
+                ),
+              ),
+            )
+          else
+            IconButton(
+              key: const ValueKey('desktop-lesson-download'),
+              tooltip: _offline ? 'منزّل على الجهاز' : 'نزّل للمشاهدة أوفالين',
+              onPressed: _offline ? null : _download,
+              icon: Icon(_offline ? Icons.download_done : Icons.download_outlined),
+            ),
+        ],
       ),
       body: Builder(
         builder: (context) {
@@ -242,6 +362,20 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
                   right: 8,
                   bottom: 8,
                   child: DesktopVideoControls(player: _player!),
+                ),
+              if (_offline)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.offline_pin, color: Colors.white, size: 14),
+                      SizedBox(width: 5),
+                      Text('أوفالين', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
                 ),
               if (_notice != null)
                 Positioned(
