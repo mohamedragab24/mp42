@@ -42,7 +42,10 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
   final _actions = DesktopActionsService.instance;
 
   PdfControllerPinch? _controller;
+  // ويندوز: PdfViewPinch مش مدعوم هناك (W-13)، فبنستخدم PdfController/PdfView.
+  PdfController? _controllerWin;
   File? _temp;
+  Directory? _tempDir;
   bool _loading = true;
   String? _error;
   String _who = '';
@@ -66,8 +69,13 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
       }
       if (url.isEmpty) throw Exception('الرابط مش متاح دلوقتي. حاول تاني.');
 
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/fahemt-${widget.fileId}.pdf');
+      // W-14: مجلد فرعي عشوائي لكل فتحة، عشان فتحتين لنفس الملف مايكتبوش فوق
+      // بعض، والمجلد كله يتمسح في dispose حتى لو فيه ملفات ناقصة.
+      final base = await getTemporaryDirectory();
+      final dir = Directory('${base.path}${Platform.pathSeparator}fahemt-pdf${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}');
+      await dir.create(recursive: true);
+      _tempDir = dir;
+      final file = File('${dir.path}${Platform.pathSeparator}${widget.fileId}.pdf');
       final res = await http.get(Uri.parse(url));
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('تعذّر تنزيل الملف (${res.statusCode}).');
@@ -84,12 +92,24 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
         // من غير بيانات الحساب: العلامة بتعرض اللي هو معروف أصلًا.
       }
 
+      if (Platform.isWindows) {
+        final winController = PdfController(document: PdfDocument.openFile(file.path));
+        if (!mounted) {
+          winController.dispose();
+          await _wipeTemp();
+          return;
+        }
+        setState(() {
+          _temp = file;
+          _controllerWin = winController;
+          _loading = false;
+        });
+        return;
+      }
       final controller = PdfControllerPinch(document: PdfDocument.openFile(file.path));
       if (!mounted) {
         controller.dispose();
-        try {
-          await file.delete();
-        } catch (_) {}
+        await _wipeTemp();
         return;
       }
       setState(() {
@@ -106,13 +126,40 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
     }
   }
 
+  /// يمسح مجلد النسخة المؤقتة كله (W-14).
+  Future<void> _wipeTemp() async {
+    final d = _tempDir;
+    if (d != null) {
+      try {
+        if (await d.exists()) await d.delete(recursive: true);
+      } catch (_) {}
+      return;
+    }
+    final t = _temp;
+    if (t != null) {
+      try {
+        if (await t.exists()) await t.delete();
+      } catch (_) {}
+    }
+  }
+
   @override
   void dispose() {
     _controller?.dispose();
+    _controllerWin?.dispose();
     // مفيش نسخة تفضل على الديسك بعد القفل.
-    final t = _temp;
-    if (t != null) {
-      t.delete().catchError((Object _) => t);
+    final d = _tempDir;
+    if (d != null) {
+      try {
+        d.deleteSync(recursive: true);
+      } catch (_) {}
+    } else {
+      final t = _temp;
+      if (t != null) {
+        try {
+          t.deleteSync();
+        } catch (_) {}
+      }
     }
     super.dispose();
   }
@@ -140,10 +187,16 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
         }
         return Stack(children: [
           Positioned.fill(
-            child: PdfViewPinch(
-              controller: _controller!,
-              backgroundDecoration: const BoxDecoration(color: Color(0xFF2A2A2A)),
-            ),
+            child: Platform.isWindows
+                ? PdfView(
+                    controller: _controllerWin!,
+                    scrollDirection: Axis.vertical,
+                    backgroundDecoration: const BoxDecoration(color: Color(0xFF2A2A2A)),
+                  )
+                : PdfViewPinch(
+                    controller: _controller!,
+                    backgroundDecoration: const BoxDecoration(color: Color(0xFF2A2A2A)),
+                  ),
           ),
           // العلامة المائية فوق الصفحة، مش بتلتقط أي لمس فالسكرول شغال عادي.
           Positioned.fill(

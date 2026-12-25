@@ -328,3 +328,19 @@ jobs:
             build/fahemt-release.aab
             build/app-arm64-v8a-release.apk
             build/app-release.aab
+
+      # A-18 / A-06: نشر مانيفست أندرويد على الدومين (بيتخطّى لو المفتاح مش موجود).
+      - name: Publish android/latest.json
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release }}
+        env:
+          MANIFESTS_KEY: ${{ secrets.MANIFESTS_KEY }}
+        run: |
+          if [ -z "$MANIFESTS_KEY" ]; then
+            echo "::warning::MANIFESTS_KEY مش موجود: مانيفست أندرويد ماترفعش."
+            exit 0
+          fi
+          BODY=$(jq -n             --arg versionName "$APP_VERSION_NAME"             --argjson versionCode "$APP_VERSION_CODE"             --arg url "https://github.com/mohamedragab24/mp42/releases/download/build-$APP_BUILD_N/fahemt-arm64-v8a-release.apk"             --arg sha256 "$APK_SHA256"             --argjson size "$APK_SIZE"             --arg notes "تحديث فهمت $APP_VERSION_NAME لأندرويد"             '{versionName:$versionName, versionCode:$versionCode, url:$url, sha256:$sha256, size:$size, notes:$notes, critical:false, mandatory:false}')
+          echo "$BODY"
+          curl -sS -X POST "https://www.fahemt.online/api/admin/manifests?platform=android" \
+            -H "x-manifests-key: $MANIFESTS_KEY" -H 'Content-Type: application/json' \
+            --data "$BODY" || echo "::warning::رفع مانيفست أندرويد فشل"

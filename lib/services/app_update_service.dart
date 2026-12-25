@@ -168,7 +168,7 @@ class AppUpdateService {
 
   /// W-09 / W-53 / A-18: مكان واحد لروابط مانيفست التحديث.
   /// لو الدومين أو المسار اتغيّر، بيتغيّر هنا وبس (سطر واحد لكل منصة).
-  static const String manifestBase = 'https://fahmny-r2.mohamedragabewhatever.workers.dev';
+  static const String manifestBase = 'https://fahmny-r2.mohamedragabewiess.workers.dev';
   static const String windowsManifestUrl = '$manifestBase/desktop/latest.json';
   static const String androidManifestUrl = '$manifestBase/android/latest.json';
 

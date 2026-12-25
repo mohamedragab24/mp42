@@ -196,6 +196,12 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($pubkey)) { Write-Error 'no update public key'; exit 1 }
           "UPDATE_PUBKEY=$pubkey" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      # W-13: pdfx محتاج مكتبة PDFium على ويندوز، وبيتثبت بالأمر ده.
+      - name: Install PDFium for pdfx (Windows)
+        shell: pwsh
+        continue-on-error: true
+        run: dart run pdfx:install_windows
+
       - name: Build Windows release
         shell: pwsh
         run: |
@@ -303,9 +309,67 @@ jobs:
           Write-Host "installer version: $ver"
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" windows\installer.iss
 
+      # W-11: توقيع Authenticode. بيتفعّل أول ما السر يتحط، ومن غير سر بيسجّل
+      # تحذير ويكمّل (التطبيق بيرفض أي ملف توقيعه غلط، ويقبل غير الموقّع لحد التوقيع).
+      - name: Sign the installer (Authenticode)
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CERT_B64)) {
+            Write-Warning 'WINDOWS_CERT_BASE64 مش موجود: المثبّت هيطلع غير موقّع (SmartScreen هيفضل يحذّر).'
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          $exe = Get-ChildItem windows\Output\FahemtSetup-*.exe | Select-Object -First 1
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $signtool) { Write-Warning 'signtool مش موجود على الـrunner'; exit 0 }
+          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe.FullName
+          & $signtool.FullName verify /pa $exe.FullName
+          Write-Host "signed: $($exe.Name)"
+
+      # W-53: نشر مانيفست التحديث على الدومين. بيتفعّل أول ما سرّ الرفع يتحط،
+      # ومن غير سر بيسجّل تحذير والبناء بيكمّل عادي.
+      - name: Publish desktop/latest.json
+        shell: pwsh
+        env:
+          MANIFESTS_KEY: ${{ secrets.MANIFESTS_KEY }}
+        run: |
+          $exe = Get-ChildItem windows\Output\FahemtSetup-*.exe | Select-Object -First 1
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+').Matches[0].Groups[1].Value)
+          $build = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*[0-9.]+\+([0-9]+)').Matches[0].Groups[1].Value)
+          $json = [ordered]@{
+            versionName = $ver
+            versionCode = [int]$build
+            url         = "https://github.com/mohamedragab24/mp42/releases/download/build-$build-windows/$($exe.Name)"
+            sha256      = $hash
+            size        = $exe.Length
+            notes       = "تحديث فهمت $ver لويندوز"
+            critical    = $false
+            mandatory   = $false
+          }
+          $json | ConvertTo-Json | Out-File -FilePath desktop-latest.json -Encoding utf8
+          Get-Content desktop-latest.json
+          if ([string]::IsNullOrWhiteSpace($env:MANIFESTS_KEY)) {
+            Write-Warning 'MANIFESTS_KEY مش موجود: المانيفست اتولّد بس ماترفعش.'
+            exit 0
+          }
+          try {
+            $res = Invoke-RestMethod -Method Post -Uri 'https://www.fahemt.online/api/admin/manifests?platform=windows' -Headers @{ 'x-manifests-key' = $env:MANIFESTS_KEY } -ContentType 'application/json' -Body (Get-Content desktop-latest.json -Raw)
+            Write-Host "manifest: $($res | ConvertTo-Json -Compress)"
+          } catch {
+            Write-Warning "رفع المانيفست فشل: $($_.Exception.Message)"
+          }
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: FahemtSetup-windows
-          path: windows/Output/FahemtSetup-*.exe
+          path: |
+            windows/Output/FahemtSetup-*.exe
+            desktop-latest.json
           if-no-files-found: error

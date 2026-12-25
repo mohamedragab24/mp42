@@ -11,6 +11,7 @@ import '../agora_meeting_room.dart';
 import 'desktop_pdf_screen.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_istifham_pay_screen.dart';
 
 class DesktopGroupScreen extends StatefulWidget {
   const DesktopGroupScreen({super.key, required this.groupId});
@@ -35,6 +36,15 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  /// هل الحساب الحالي صاحب المجموعة أو مشرف؟ (بيتحكم في أزرار الاشتراك والرصيد)
+  bool get _isOwnerOrAdmin {
+    final g = _group ?? const <String, dynamic>{};
+    final role = (g['myRole'] ?? g['role'] ?? '').toString().toLowerCase();
+    if (role == 'owner' || role == 'admin' || role == 'moderator') return true;
+    if (g['isOwner'] == true || g['isAdmin'] == true) return true;
+    return false;
   }
 
   Future<void> _load() async {
@@ -223,6 +233,27 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
             children: [
               if (ownerName.isNotEmpty)
                 Text('المُفهم: $ownerName', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+              // W-16: صاحب المجموعة/المشرف يشترك في شريحة ويحجز جلسات من ويندوز.
+              if (_isOwnerOrAdmin) ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/desktop-group-subscription/${widget.groupId}'),
+                      icon: const Icon(Icons.card_membership_outlined, size: 18),
+                      label: const Text('الاشتراك'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/desktop-session-credits/${widget.groupId}'),
+                      icon: const Icon(Icons.timer_outlined, size: 18),
+                      label: const Text('رصيد الجلسات'),
+                    ),
+                  ),
+                ]),
+              ],
               const SizedBox(height: 14),
               _section('الأعضاء (${_members.length})', [
                 ..._members.map((m) => ListTile(
@@ -462,15 +493,46 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
               const SizedBox(height: 6),
               if (_offers.isEmpty)
                 const Padding(padding: EdgeInsets.all(12), child: Text('مفيش عروض على الطلب ده.', style: TextStyle(color: AppColors.muted))),
-              ..._offers.map((o) => Card(
-                    key: ValueKey('desktop-offer-${o['id']}'),
-                    child: ListTile(
+              ..._offers.map((o) {
+                final offerStatus = (o['status'] ?? '').toString();
+                final reqStatus = ((_data?['istifham'] as Map?)?['status'] ?? '').toString();
+                final canPay = (offerStatus.isEmpty || offerStatus == 'pending') &&
+                    (reqStatus.isEmpty || reqStatus == 'open');
+                final amount = o['amount'];
+                return Card(
+                  key: ValueKey('desktop-offer-${o['id']}'),
+                  child: Column(children: [
+                    ListTile(
                       leading: const Icon(Icons.local_offer_outlined, color: AppColors.primaryDark),
                       title: Text((o['mufhemName'] ?? '').toString()),
                       subtitle: Text((o['note'] ?? '').toString()),
-                      trailing: Text(o['amount'] is num ? '${o['amount']} ج.م' : ''),
+                      trailing: Text(amount is num ? '${amount} ج.م' : ''),
                     ),
-                  )),
+                    if (canPay)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FilledButton.icon(
+                            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                              builder: (_) => DesktopIstifhamPayScreen(
+                                offerId: (o['id'] ?? '').toString(),
+                                requestId: widget.istifhamId,
+                                amount: amount is num ? amount : num.tryParse('$amount') ?? 0,
+                                currency: (o['currency'] ?? 'EGP').toString(),
+                                groupId: widget.istifhamId,
+                                offerType: (o['type'] ?? '').toString(),
+                                durationLabel: (o['duration'] ?? '').toString(),
+                              ),
+                            )),
+                            icon: const Icon(Icons.payments_outlined, size: 18),
+                            label: const Text('اقبل وادفع'),
+                          ),
+                        ),
+                      ),
+                  ]),
+                );
+              }),
             ],
           );
         },

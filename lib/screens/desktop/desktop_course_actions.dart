@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/desktop_api_service.dart';
+import '../../services/desktop_receipt_service.dart';
+import '../../services/payment_receipt_service.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -114,31 +116,124 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
     }
   }
 
+  /// W-18: شراء الكورس من ويندوز بيدعم الرصيد أو دفع خارجي + إيصال.
   Future<void> _buy() async {
     final priceText = widget.price > 0 ? '${widget.price.toStringAsFixed(0)} ج.م' : 'الكورس';
-    final ok = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('شراء الكورس'),
-        content: Text('هيتخصم $priceText من رصيد محفظتك، والكورس يتفتح فورًا.\n\n'
-            'لو رصيدك مش كفاية هتقدر تشحن من صفحة المحفظة على الموقع أو من تطبيق الموبايل.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('اشتري من المحفظة')),
-        ],
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('سعر الكورس $priceText. اختار طريقة الدفع:'),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'balance'),
+            child: const Text('رصيد المحفظة'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'external'),
+            child: const Text('دفع خارجي (تحويل + إيصال)'),
+          ),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 'balance') {
+      await _buyWithMethod('balance', '', null);
+      return;
+    }
+    // دفع خارجي: رقم الحساب + صورة الإيصال.
+    final phoneCtrl = TextEditingController();
+    PickedReceipt? receipt;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('دفع خارجي'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('حوّل المبلغ على رقم الحساب اللي هيظهر، وبعدها اكتب رقمك وارفع صورة الإيصال.'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'رقم الحساب/الهاتف اللي دفعت منه'),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: Text(receipt == null ? 'مفيش إيصال مرفوع' : receipt!.name)),
+              TextButton(
+                onPressed: () async {
+                  try {
+                    final r = await DesktopReceiptService.instance.pick();
+                    if (r != null) setSt(() => receipt = r);
+                  } catch (e) {
+                    setSt(() {});
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(content: Text('$e')));
+                    }
+                  }
+                },
+                child: const Text('اختار صورة'),
+              ),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('أرسل الطلب')),
+          ],
+        ),
       ),
     );
     if (ok != true) return;
+    if (phoneCtrl.text.trim().length < 8) {
+      _snack('اكتب رقم الحساب اللي دفعت منه');
+      return;
+    }
+    if (receipt == null) {
+      _snack('لازم ترفع صورة إيصال الدفع قبل إرسال الطلب');
+      return;
+    }
+    await _buyWithMethod('external', phoneCtrl.text.trim(), receipt);
+  }
+
+  Future<void> _buyWithMethod(String method, String phone, PickedReceipt? receipt) async {
     setState(() => _busy = true);
     try {
-      final r = await _actions.purchaseCourse(widget.courseId);
+      final r = await _actions.purchaseCourse(
+        widget.courseId,
+        paymentMethod: method,
+        phone: phone,
+      );
       final already = r['alreadyPurchased'] == true;
-      final pending = r['pending'] == true;
+      var pid = (r['paymentId'] ?? r['id'] ?? r['orderId'] ?? '').toString();
+      final needsReceipt = r.containsKey('needsReceipt') ? r['needsReceipt'] == true : method != 'balance';
+      var pending = r['pending'] == true;
       if (!mounted) return;
-      setState(() => _busy = false);
       if (already) {
+        setState(() => _busy = false);
         _snack('الكورس متسجل عندك بالفعل.');
-      } else if (pending) {
+        widget.onChanged();
+        await _load();
+        return;
+      }
+      if (needsReceipt && receipt != null) {
+        if (pid.isEmpty) {
+          setState(() => _busy = false);
+          _snack('اتعمل طلب الدفع بس مفيش رقم دفعة لإرفاق الإيصال. جرّب تاني من الموقع.');
+          return;
+        }
+        final up = await DesktopReceiptService.instance.upload(pid, receipt);
+        if (!mounted) return;
+        setState(() => _busy = false);
+        _snack(up.display.isNotEmpty ? up.display : (up.uploaded ? 'الإيصال قيد المراجعة' : 'تعذر رفع الإيصال'));
+        widget.onChanged();
+        await _load();
+        return;
+      }
+      setState(() => _busy = false);
+      if (pending || needsReceipt) {
         _snack('اتعمل طلب دفع ومستني تأكيد. تقدر ترفع الإيصال من الموقع أو الموبايل.');
       } else {
         _snack('تم الشراء. الكورس اتفتح.');

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
+import 'desktop_wallet_topup_screen.dart';
 
 String _typeLabel(String t) => switch (t) {
       'deposit' => 'إيداع',
@@ -121,6 +122,21 @@ class _DesktopWalletScreenState extends State<DesktopWalletScreen> {
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            // W-17: الشحن من جوه التطبيق بدل ما نطلب من المستخدم يروح للموقع.
+            SizedBox(
+              height: 48,
+              child: FilledButton.icon(
+                onPressed: () async {
+                  await Navigator.of(context).push<void>(MaterialPageRoute(
+                    builder: (_) => const DesktopWalletTopUpScreen(),
+                  ));
+                  _load();
+                },
+                icon: const Icon(Icons.add_card_outlined),
+                label: const Text('اشحن الرصيد'),
+              ),
+            ),
+            const SizedBox(height: 14),
             Card(
               color: AppColors.primaryDark,
               child: Padding(

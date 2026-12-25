@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, Platform, exit;
+import 'dart:io' show Directory, File, Platform, exit;
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:phone_input/phone_input_package.dart';
@@ -33,6 +33,15 @@ import 'services/desktop_api_service.dart';
 import 'package:path_provider/path_provider.dart';
 
 
+/// يمسح مجلد نسخ PDF المؤقتة القديمة عند بدء التشغيل (W-14).
+Future<void> _cleanupPdfTemp() async {
+  try {
+    final base = await getTemporaryDirectory();
+    final d = Directory('${base.path}${Platform.pathSeparator}fahemt-pdf');
+    if (await d.exists()) await d.delete(recursive: true);
+  } catch (_) {}
+}
+
 Future<void> main() async {
   // مشغل الفيديو على ويندوز (media_kit) لازم يتهيّأ قبل أي Player.
   if (Platform.isWindows) {
@@ -40,6 +49,8 @@ Future<void> main() async {
     // مثبتات التحديث المؤقتة تتمسح عند الفتح (بعد ما التحديث يتثبت).
     unawaited(WindowsUpdateDownloader.cleanupStale());
   }
+  // W-14: أي نسخة PDF قديمة من فتحة سابقة (قفل بالقوة/انهيار) تتمسح عند الإقلاع.
+  unawaited(_cleanupPdfTemp());
   // وضع التشخيص الآلي لتسجيل الدخول على ويندوز (طلب محمد ٢٣ ديسمبر):
   // يتفعّل بـ--self-test-login أو FAHEMT_SELF_TEST_LOGIN=1، بياخد الإيميل والباسورد
   // من متغيرات البيئة، وبيشغّل نفس مسار الدخول الحقيقي (RestAuthService ثم

@@ -33,6 +33,8 @@ import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
 import 'screens/desktop/desktop_hub_screens.dart';
 import 'screens/desktop/desktop_group_screen.dart';
+import 'screens/desktop/desktop_group_subscription_screen.dart';
+import 'screens/desktop/desktop_session_credit_screen.dart';
 import 'screens/desktop/desktop_account_screens.dart';
 import 'screens/admin_dashboard_screen.dart';
 import 'screens/change_password_screen.dart';
@@ -331,6 +333,15 @@ GoRouter buildRouter() {
       GoRoute(
         path: '/desktop-group/:groupId',
         builder: (context, state) => DesktopGroupScreen(groupId: state.pathParameters['groupId']!),
+      ),
+      // W-16: اشتراك المجموعة ورصيد الجلسات المباشرة من ويندوز.
+      GoRoute(
+        path: '/desktop-group-subscription/:groupId',
+        builder: (context, state) => DesktopGroupSubscriptionScreen(groupId: state.pathParameters['groupId']!),
+      ),
+      GoRoute(
+        path: '/desktop-session-credits/:groupId',
+        builder: (context, state) => DesktopSessionCreditScreen(groupId: state.pathParameters['groupId']!),
       ),
       GoRoute(
         path: '/desktop-istifham/:istifhamId',
