@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/notification_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -60,6 +62,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A-01/A-04: مع كل رجوع للتطبيق نعيد فحص الجهاز وحالة الحساب.
     _checkDeviceLock();
     _checkAccountLock();
+    // A-02: لو توكن الإشعارات مااتكتبش (شبكة وقت الدخول) بنحاول تاني هنا.
+    NotificationService().retryPendingToken();
   }
 
   Future<void> _syncRole() async {

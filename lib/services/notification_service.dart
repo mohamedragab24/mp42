@@ -177,8 +177,9 @@ class NotificationService {
     await _messaging.setAutoInitEnabled(true);
     final messagingSettings = await _messaging.requestPermission(alert: true, badge: true, sound: true, provisional: false);
     if (messagingSettings.authorizationStatus == AuthorizationStatus.denied) return;
+    // A-02: كتابة التوكن بتحصل بعد تسجيل المستمعين (تحت) — فشلها مايوقفش
+    // إشعارات المقدمة بصمت.
     final user = FirebaseAuth.instance.currentUser;
-    if (user != null) await _saveToken(user.uid);
     await _authSub?.cancel();
     _authSub = FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (user != null) {
@@ -216,8 +217,46 @@ class NotificationService {
     _tokenSub = _messaging.onTokenRefresh.listen((token) async {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null || token.isEmpty) return;
-      await _saveToken(uid, token);
+      await _saveTokenSafe(uid, token);
     });
+    // A-02: كتابة التوكن بعد ما المستمعين اتسجلوا، وفشلها بيتخزن للاحقًا.
+    if (user != null) {
+      await _saveTokenSafe(user.uid);
+    } else {
+      await retryPendingToken();
+    }
+  }
+
+  /// كتابة التوكن بأمان: لو Firestore رفض/الشبكة وقعت، بنحفظ التوكن محليًا
+  /// ونحاول تاني عند أول نداء ناجح أو عند رجوع التطبيق.
+  Future<void> _saveTokenSafe(String uid, [String? suppliedToken]) async {
+    try {
+      await _saveToken(uid, suppliedToken);
+      final sp = await SharedPreferences.getInstance();
+      await sp.remove('pending_fcm_token');
+    } catch (_) {
+      try {
+        final token = suppliedToken ?? await _messaging.getToken();
+        if (token != null && token.isNotEmpty) {
+          final sp = await SharedPreferences.getInstance();
+          await sp.setString('pending_fcm_token', token);
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// إعادة محاولة كتابة التوكن المعلّق (بيتنادى عند رجوع التطبيق).
+  Future<void> retryPendingToken() async {
+    if (Platform.isWindows) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final token = sp.getString('pending_fcm_token') ?? '';
+      if (token.isEmpty) return;
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      await _saveToken(uid, token);
+      await sp.remove('pending_fcm_token');
+    } catch (_) {}
   }
 
   Future<void> _saveToken(String uid, [String? suppliedToken]) async {
