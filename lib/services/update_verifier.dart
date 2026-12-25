@@ -107,7 +107,16 @@ class UpdateVerifier {
         }
       }
       final want = expectedSha256.trim().toLowerCase().replaceFirst('sha256:', '');
-      if (want.isEmpty) return const UpdateVerifyResult(true);
+      // A-06: مستند تحديث من غير بصمة = تثبيت غير متحقق. بنرفض بدل ما نثبّت
+      // أي ملف (التثبيت بيحصل بصلاحية REQUEST_INSTALL_PACKAGES).
+      if (want.isEmpty) {
+        // أندرويد: ممنوع تثبيت ملف من غير بصمة. ويندوز: التثبيت بيعدي على
+        // فحص التوقيع الأصلي (W-11) فبنقبل مستند قديم من غير بصمة.
+        if (Platform.isAndroid) {
+          return const UpdateVerifyResult(false, reason: 'missing-hash');
+        }
+        return const UpdateVerifyResult(true);
+      }
       final got = await sha256OfFile(path);
       if (got.toLowerCase() != want) {
         return UpdateVerifyResult(false, reason: 'بصمة الملف (sha256) مش مطابقة', actualSha256: got);

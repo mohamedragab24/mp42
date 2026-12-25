@@ -123,6 +123,16 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
       expectedSha256: u.sha256,
     );
     if (!v.ok) {
+      // A-06: مستند بدون sha256 → منع التثبيت من غير ما نمسح الملف القديم.
+      if (v.reason == 'missing-hash') {
+        UpdateSession.markHandled(u.versionCode);
+        if (mounted) {
+          setState(() {
+            _error = 'التحديث ده مش متحقق (مفيش بصمة ملف في مستند التحديث)، فمش هنثبّته. بلّغنا والمشكلة هتتصلح.';
+          });
+        }
+        return false;
+      }
       try {
         await File(path).delete();
       } catch (_) {}
