@@ -272,8 +272,16 @@ class HttpsCallable {
         final base = _remoteBase ?? HttpsCallable.baseUrl;
         message = 'السيرفر رد بخطأ $s';
         if (s == 401 || s == 403) {
-          cause = 'Vercel يحمي الموقع (Deployment Protection) أو الطلب مرفوض قبل أن يصل للدالة.';
-          fix = 'Vercel ← Settings ← Deployment Protection ← أوقفها للإنتاج (Production)، ثم أعد المحاولة.';
+          // A-05: لو الطلب اتبعت من غير توكن فالسبب مش Vercel — الجلسة لسه
+          // مابتتظبطتش. الرسالة القديمة كانت بتودّي المطور للمكان الغلط.
+          if (token == null || token.isEmpty) {
+            message = 'انتهت الجلسة أو لسه مابتتظبطتش. سجّل الدخول تاني.';
+            cause = 'الطلب اتبعت بدون Authorization (technical: no-token).';
+            fix = 'سجّل الخروج والدخول تاني. لو استمرت، اتأكد من صلاحية الجلسة المحفوظة.';
+          } else {
+            cause = 'Vercel يحمي الموقع (Deployment Protection) أو التوكن مرفوض (technical: rejected-token).';
+            fix = 'لو التوكن لسه صالح: Vercel ← Settings ← Deployment Protection ← أوقفها للإنتاج (Production)، ثم أعد المحاولة. غير كده سجّل الدخول تاني.';
+          }
         } else if (s == 404) {
           cause = 'المسار /api/fn/$name غير منشور على $base (نسخة المنصة قديمة أو الدومين خطأ).';
           fix = 'ارفع آخر نسخة من fahmni-platform إلى Vercel وتأكد أن النشر نجح، وأن الدومين في التطبيق صحيح.';

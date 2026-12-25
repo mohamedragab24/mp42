@@ -163,8 +163,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     try {
+      // A-11: ١٢ ثانية بس في الواجهة؛ تهيئة Firebase بتكمل في الخلفية.
       final firebaseReady = await FirebaseBootstrap.instance.waitUntilReady(
-        timeout: const Duration(seconds: 30),
+        timeout: const Duration(seconds: 12),
       );
       if (!firebaseReady) {
         final details = FirebaseBootstrap.instance.lastError;
