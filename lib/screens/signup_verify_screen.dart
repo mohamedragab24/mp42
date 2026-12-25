@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -366,24 +367,52 @@ class _SignupVerifyScreenState extends State<SignupVerifyScreen> {
         'gender': d.gender,
         'birthDate': d.birthDate,
       });
+      // A-09: الحساب اتعمل خلاص على السيرفر — بنعلّم كده محليًا عشان لو الدخول
+      // فشل مايتقالش «البريد مسجّل بالفعل» والمستخدم يفضل في نص التسجيل.
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setBool('signup_done_${_email.toLowerCase()}', true);
+      } catch (_) {}
       final token = (r.data['customToken'] ?? '').toString();
       if (token.isEmpty) throw Exception('لم يصل رمز الدخول من الخادم');
-      if (Platform.isWindows) {
-        // W-41: ويندوز مالوش FirebaseAuth — دخول REST بالتوكن المخصص، والحفظ بعد
-        // التحقق من السيرفر زي شاشة الدخول (W-05).
-        final session = await RestAuthService().signInWithCustomToken(token);
-        await RestAuthService().persist();
-        AuthState.setProfile(
-          name: d.fullName,
-          mail: _email,
-          id: session.uid,
-          tel: d.phoneDigits,
-          pub: '',
-        );
-        AuthState.markSignedIn();
-      } else {
-        await FirebaseAuth.instance.signInWithCustomToken(token);
+      // A-09: إعادة المحاولة مرتين (بفاصل ثانية) قبل أي رسالة خطأ.
+      Future<void> signIn() async {
+        if (Platform.isWindows) {
+          final session = await RestAuthService().signInWithCustomToken(token);
+          await RestAuthService().persist();
+          AuthState.setProfile(
+            name: d.fullName,
+            mail: _email,
+            id: session.uid,
+            tel: d.phoneDigits,
+            pub: '',
+          );
+          AuthState.markSignedIn();
+        } else {
+          await FirebaseAuth.instance.signInWithCustomToken(token);
+        }
       }
+
+      var signedIn = false;
+
+      for (var attempt = 0; attempt < 3 && !signedIn; attempt++) {
+        try {
+          await signIn();
+          signedIn = true;
+        } catch (_) {
+          if (attempt < 2) await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      }
+      if (!signedIn) {
+        if (mounted) {
+          setState(() {
+            _creating = false;
+            _createError = 'الحساب اتعمل بنجاح. سجّل الدخول بنفس الإيميل وكلمة المرور.';
+          });
+        }
+        return;
+      }
+      // (الدخول نفسه اتعمل فوق في signIn مع إعادة المحاولة — A-09)
       if (!mounted) return;
       setState(() {
         _creating = false;
