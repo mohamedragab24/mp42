@@ -477,17 +477,18 @@ class _DesktopAdminComplaintsScreenState extends State<DesktopAdminComplaintsScr
     await _decide({'decision': 'mark', 'ref': ref, 'status': status}, 'اتسجلت الحالة: ${_complaintStatusLabel(status)}.');
   }
 
-  /// التحذير محتاج `lecturerUid`؛ لو مش راجع في القائمة بنطلبه من الأدمن.
+  /// التحذير: السيرفر بيجيب `lecturerUid` بنفسه من مستند الشكوى أو
+  /// `sessionRecordings/{requestId}`، فبنبعت `{ref, note}` بس. لو الشكوى مش
+  /// مربوطة بمُفهّم السيرفر بيرجع invalid-argument — فبنقفل الزرار من الأصل.
+  bool _canWarn(Map<String, dynamic> c) => ['lecturerUid', 'mufhemUid']
+      .any((k) => (c[k] ?? '').toString().trim().isNotEmpty);
+
   Future<void> _warn(Map<String, dynamic> c) async {
     final ref = _refOf(c);
     if (ref.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الشكوى ملهاش مرجع (ref).')));
       return;
     }
-    final known = ['lecturerUid', 'mufhemUid', 'teacherUid']
-        .map((k) => (c[k] ?? '').toString().trim())
-        .firstWhere((v) => v.isNotEmpty, orElse: () => '');
-    final uidCtrl = TextEditingController(text: known);
     final noteCtrl = TextEditingController();
     final send = await showDialog<bool>(
       context: context,
@@ -495,18 +496,12 @@ class _DesktopAdminComplaintsScreenState extends State<DesktopAdminComplaintsScr
         title: const Text('تحذير المُفهّم'),
         content: SizedBox(
           width: 460,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(
-              controller: uidCtrl,
-              decoration: const InputDecoration(labelText: 'معرّف المُفهّم (lecturerUid)'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: noteCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'نص التحذير'),
-            ),
-          ]),
+          child: TextField(
+            controller: noteCtrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'نص التحذير'),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -514,21 +509,14 @@ class _DesktopAdminComplaintsScreenState extends State<DesktopAdminComplaintsScr
         ],
       ),
     );
-    final uid = uidCtrl.text.trim();
     final note = noteCtrl.text.trim();
-    uidCtrl.dispose();
     noteCtrl.dispose();
     if (send != true) return;
-    if (uid.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('معرّف المُفهّم مطلوب للتحذير.')));
+    if (note.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب نص التحذير.')));
       return;
     }
-    await _decide({
-      'decision': 'warn',
-      'ref': ref,
-      'lecturerUid': uid,
-      if (note.isNotEmpty) 'note': note,
-    }, 'اتسجل التحذير.');
+    await _decide({'decision': 'warn', 'ref': ref, 'note': note}, 'اتسجل التحذير.');
   }
 
   @override
@@ -622,6 +610,7 @@ class _DesktopAdminComplaintsScreenState extends State<DesktopAdminComplaintsScr
             if (contactName.isNotEmpty && contactName != userName) _chip('للتواصل: $contactName'),
             if (phone.isNotEmpty) _chip(phone),
             if (mufhemName.isNotEmpty) _chip('المُفهّم: $mufhemName'),
+            if (!_canWarn(c)) _chip('مش مربوطة بمُفهّم — التحذير متوقف'),
             if (created.isNotEmpty) _chip(created),
             _chip(hasRecording ? 'فيه تسجيل' : 'مفيش تسجيل'),
             if (ref.isNotEmpty) _chip('المرجع: $ref'),
@@ -640,7 +629,7 @@ class _DesktopAdminComplaintsScreenState extends State<DesktopAdminComplaintsScr
             ),
             TextButton.icon(
               key: ValueKey('admin-warn-$key'),
-              onPressed: _busy ? null : () => _warn(c),
+              onPressed: _busy || !_canWarn(c) ? null : () => _warn(c),
               icon: const Icon(Icons.campaign_outlined, size: 18),
               label: const Text('تحذير'),
             ),
