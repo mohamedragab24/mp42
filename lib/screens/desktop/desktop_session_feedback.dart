@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../desktop/desktop_video_surface.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
@@ -124,5 +125,73 @@ class _Stars extends StatelessWidget {
           icon: Icon(i <= value ? Icons.star : Icons.star_border, color: AppColors.gold, size: 20),
         ),
     ]);
+  }
+}
+
+/// W-47 (بند ٤): مشاهدة تسجيل جلسة — getSessionRecordingUrl ثم نفس مشغل W-28.
+class DesktopRecordingScreen extends StatefulWidget {
+  const DesktopRecordingScreen({super.key, required this.sessionId, this.title = ''});
+
+  final String sessionId;
+  final String title;
+
+  @override
+  State<DesktopRecordingScreen> createState() => _DesktopRecordingScreenState();
+}
+
+class _DesktopRecordingScreenState extends State<DesktopRecordingScreen> {
+  String _url = '';
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await DesktopActionsService.instance.call('getSessionRecordingUrl', {'sessionId': widget.sessionId});
+      final url = (d['url'] ?? d['recordingUrl'] ?? '').toString();
+      if (!mounted) return;
+      setState(() {
+        _url = url;
+        _loading = false;
+        if (url.isEmpty) _error = 'التسجيل مش متاح للجلسة دي.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e is DesktopApiException ? e.message : e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: Text(widget.title.isEmpty ? 'تسجيل الجلسة' : widget.title, style: const TextStyle(color: Colors.white)),
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        centerTitle: true,
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).maybePop()),
+      ),
+      body: Builder(builder: (context) {
+        if (_loading) return const Center(child: CircularProgressIndicator(color: Colors.white));
+        if (_error != null) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+            ),
+          );
+        }
+        return DesktopVideoSurface(kind: 'recording', title: widget.title, url: _url);
+      }),
+    );
   }
 }

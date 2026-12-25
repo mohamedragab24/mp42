@@ -36,6 +36,7 @@ import 'screens/desktop/desktop_hub_screens.dart';
 import 'screens/desktop/desktop_works_screen.dart';
 import 'screens/desktop/desktop_group_admin_screen.dart';
 import 'screens/desktop/desktop_group_screen.dart';
+import 'screens/desktop/desktop_session_feedback.dart';
 import 'screens/desktop/desktop_group_subscription_screen.dart';
 import 'screens/desktop/desktop_session_credit_screen.dart';
 import 'screens/desktop/desktop_account_screens.dart';
@@ -339,6 +340,13 @@ GoRouter buildRouter() {
       GoRoute(path: '/desktop-offers', builder: (context, state) => const DesktopOffersScreen()),
       GoRoute(path: '/desktop-browse-requests', builder: (context, state) => const DesktopBrowseRequestsScreen()),
       GoRoute(path: '/desktop-downloads', builder: (context, state) => const DesktopDownloadsScreen()),
+      GoRoute(
+        path: '/desktop-recording/:sessionId',
+        builder: (context, state) => DesktopRecordingScreen(
+          sessionId: state.pathParameters['sessionId']!,
+          title: (state.uri.queryParameters['title'] ?? ''),
+        ),
+      ),
       GoRoute(
         path: '/desktop-group-video/:groupId/:videoId',
         builder: (context, state) => DesktopLessonScreen(
