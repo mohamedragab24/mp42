@@ -113,7 +113,12 @@ class RestAuthService {
     return File('${dir.path}${Platform.pathSeparator}fahemt_session.json');
   }
 
-  RestAuthSession? _session;
+  /// الجلسة مشتركة بين كل نسخ الخدمة: الدخول بيحصل على نسخة، وأي طلب بعد كده
+  /// (DesktopApiService) بيبني نسخة جديدة — لو الجلسة كانت على النسخة بس،
+  /// persist() بترجع فورًا (s == null) والطلب بيرجع no-session.
+  static RestAuthSession? _sharedSession;
+  RestAuthSession? get _session => _sharedSession;
+  set _session(RestAuthSession? value) => _sharedSession = value;
   RestAuthSession? get session => _session;
   bool get isSignedIn => _session != null;
 
