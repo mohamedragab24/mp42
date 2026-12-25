@@ -145,51 +145,46 @@ class AppUpdateService {
   static int entrySize(Map e) => int.tryParse('${e['size'] ?? e['apkSize'] ?? 0}'.trim()) ?? 0;
 
   /// يختار الأعلى إصدارًا بين المصادر (بعد تطبيع الرقم — W-10).
-  static AppUpdateInfo? _best(List<AppUpdateInfo?> all) {
-    AppUpdateInfo? best;
+  static AppUpdateInfo? best(List<AppUpdateInfo?> all) {
+    AppUpdateInfo? chosen;
     for (final c in all) {
       if (c == null) continue;
-      if (best == null) {
-        best = c;
+      if (chosen == null) {
+        chosen = c;
         continue;
       }
       final a = normalizeVersionCode(c.versionCode);
-      final b = normalizeVersionCode(best.versionCode);
-      if (a > b || (a == b && c.mandatory && !best.mandatory)) best = c;
+      final b = normalizeVersionCode(chosen.versionCode);
+      if (a > b || (a == b && c.mandatory && !chosen.mandatory)) chosen = c;
     }
-    return best;
+    return chosen;
   }
 
   Future<AppUpdateInfo?> check() async {
     final isWindows = Platform.isWindows;
-    // المانيفست أولًا (W-09): مصدر مستقل عن GitHub وعن Firestore.
-    final manifestUrl = isWindows ? windowsManifestUrl : androidManifestUrl;
-    final manifest = await _checkManifest(manifestUrl, isWindows ? 'windows' : 'android')
-        .timeout(const Duration(seconds: 12), onTimeout: () => null);
-    if (manifest != null) return manifest;
-    // بديل ١: نفس المانيفست من السيرفر (لو R2 وقع).
-    final viaApi = await _checkManifest(manifestApiUrl(windows: isWindows), isWindows ? 'windows' : 'android')
-        .timeout(const Duration(seconds: 12), onTimeout: () => null);
-    if (viaApi != null) return viaApi;
+    final platform = isWindows ? 'windows' : 'android';
+    // ترتيب المصادر (طلب محمد ٢٥ ديسمبر): مستند Firestore الأول لأنه بيتكتب من
+    // البناء نفسه فمفيش خطر نسخة قديمة، بعده مانيفست R2، بعده /api/app/manifest،
+    // وأخيرًا GitHub (أندرويد بس). كل مصدر بيرجّع null لو النسخة مساوية أو أقدم
+    // من التطبيق، فبنكمّل للمصدر اللي بعده بدل ما نقفل على «مفيش تحديث» بسبب
+    // مانيفست قديم.
     // فحص Firestore محتاج Firebase جاهز. التطبيق بيهيّئ Firebase في الخلفية عشان مايتأخرش
     // الفتح، فلو الفحص سبق التهيئة كان بيفشل بـ[core/no-app] ويسجّل خطأ مش حقيقي.
     if (!FirebaseBootstrap.instance.ready.value) {
       await FirebaseBootstrap.instance.waitUntilReady(timeout: const Duration(seconds: 10));
     }
-    // الفحصان بالتوازي وكل واحد له مهلة: لو Firestore علّق أو فشل لا يمنع فحص GitHub.
-    final results = await Future.wait<AppUpdateInfo?>([
-      _checkFirestore().timeout(const Duration(seconds: 8), onTimeout: () => null),
-      _checkGithub().timeout(const Duration(seconds: 15), onTimeout: () => null),
-    ]);
-    final fs = results[0];
-    final gh = results[1];
-    if (fs == null) return gh;
-    if (gh == null) return fs;
-    // الأعلى رقم إصدار (بعد التطبيع) هو اللي يظهر؛ تحديث قديم «إجباري» في Firestore
-    // مينفعش يغطي على بناء أحدث منشور على GitHub.
-    final best = _best(<AppUpdateInfo?>[fs, gh]);
-    if (best != null) return best;
-    return gh;
+    final fs = await _checkFirestore().timeout(const Duration(seconds: 8), onTimeout: () => null);
+    if (fs != null) return fs;
+    // بديل ١: مانيفست R2 (W-09).
+    final manifest = await _checkManifest(isWindows ? windowsManifestUrl : androidManifestUrl, platform)
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    if (manifest != null) return manifest;
+    // بديل ٢: نفس المانيفست من السيرفر (لو R2 وقع).
+    final viaApi = await _checkManifest(manifestApiUrl(windows: isWindows), platform)
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    if (viaApi != null) return viaApi;
+    // بديل ٣: إصدارات GitHub (أندرويد).
+    return _checkGithub().timeout(const Duration(seconds: 15), onTimeout: () => null);
   }
 
   /// الترقيم الحالي في الـ CI: versionCode = 3000 + رقم التشغيل (3067 مثلًا).
