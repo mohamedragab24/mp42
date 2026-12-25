@@ -142,6 +142,56 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
     }
   }
 
+  /// W-68: تعديل عمل موجود — الاسم والوصف (وتغيير المحتوى بيرجّعه للمراجعة على
+  /// السيرفر). الميديا بتتغير من شاشة الرفع، مش من هنا.
+  Future<void> _edit(Map<String, dynamic> w) async {
+    final id = (w['id'] ?? '').toString();
+    if (id.isEmpty) {
+      _snack('مش قادر أحدد العمل.');
+      return;
+    }
+    final titleCtrl = TextEditingController(text: (w['title'] ?? '').toString());
+    final descCtrl = TextEditingController(text: (w['description'] ?? '').toString());
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل العمل'),
+        content: SizedBox(
+          width: 520,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'العنوان')),
+            const SizedBox(height: 8),
+            TextField(controller: descCtrl, maxLines: 4, decoration: const InputDecoration(labelText: 'الوصف')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('احفظ')),
+        ],
+      ),
+    );
+    final title = titleCtrl.text.trim();
+    final desc = descCtrl.text.trim();
+    titleCtrl.dispose();
+    descCtrl.dispose();
+    if (save != true) return;
+    if (title.isEmpty) {
+      _snack('العنوان مطلوب.');
+      return;
+    }
+    try {
+      await _actions.call('updatePortfolioWork', {
+        'id': id,
+        'title': title,
+        'description': desc,
+      });
+      _snack('اتحفظ التعديل.');
+      await _load();
+    } catch (e) {
+      _snack('تعذّر حفظ التعديل: ${_msg(e)}');
+    }
+  }
+
   Future<void> _delete(Map<String, dynamic> w) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -243,6 +293,12 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
                   if (reason.isNotEmpty) 'سبب الرفض: $reason',
                 ].join(' · ')),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: ValueKey('desktop-my-work-edit-${w['id']}'),
+                    tooltip: 'تعديل',
+                    onPressed: () => _edit(w),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
                   IconButton(
                     tooltip: 'فتح',
                     onPressed: () => context.push('/desktop-work/${w['id']}'),
