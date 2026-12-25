@@ -36,6 +36,7 @@ dependencies:
   shared_preferences: ^2.3.2
   path_provider: ^2.1.4   # مسار حفظ تسجيلات الجلسات على الجهاز قبل رفعها
   ffi: ^2.1.3             # DPAPI (تشفير ملف جلسة ويندوز) — مفيش بناء أصلي
+  win32: ^5.5.0           # بصمة الجهاز على ويندوز (MachineGuid من الريجستري)
   url_launcher: ^6.3.1
   image_picker: ^1.1.2
   agora_rtc_engine: ^6.3.2

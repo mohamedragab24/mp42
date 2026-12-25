@@ -5,7 +5,9 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/device/windows_fingerprint.dart';
 import 'api_functions.dart';
+import 'desktop_api_service.dart';
 
 /// الحساب يعمل على جهاز واحد فقط داخل التطبيق.
 /// الخادم (claimDeviceSession) يحجز الحساب لأول جهاز، ويرفض أي جهاز آخر برمز device-locked.
@@ -45,6 +47,12 @@ class DeviceLockService {
         final fp = [a.brand, a.manufacturer, a.model, a.device, a.hardware, a.board, a.product].join('|');
         return (fingerprint: fp, name: '${a.brand} ${a.model}');
       }
+      if (Platform.isWindows) {
+        // W-38: بصمة ويندوز = sha256(MachineGuid + GUID التطبيق) من
+        // windows_fingerprint.dart، ثابتة مع إعادة التشغيل وتحديثات ويندوز.
+        final w = windowsDevice();
+        return (fingerprint: w.fingerprint, name: w.label);
+      }
       if (Platform.isIOS) {
         final i = await info.iosInfo;
         return (fingerprint: 'ios|${i.identifierForVendor ?? ''}', name: i.utsname.machine);
@@ -58,6 +66,16 @@ class DeviceLockService {
     try {
       final id = await _deviceId();
       final fp = await _fingerprint();
+      if (Platform.isWindows) {
+        // ويندوز مالوش Firebase Functions: نفس الدالة عبر REST /api/fn/<name>.
+        await DesktopApiService().call('requestDeviceChange', {
+          'deviceId': id,
+          'fingerprint': fp.fingerprint,
+          'deviceName': fp.name,
+          'reason': reason,
+        });
+        return null;
+      }
       await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('requestDeviceChange').call<Map<String, dynamic>>({
         'deviceId': id,
         'fingerprint': fp.fingerprint,
@@ -74,6 +92,14 @@ class DeviceLockService {
 
   /// حالة آخر طلب: none | pending | approved | rejected (+ ملاحظة الإدارة).
   static Future<({String status, String note})> requestStatus() async {
+    if (Platform.isWindows) {
+      try {
+        final r = await DesktopApiService().call('getDeviceRequestStatus', const {});
+        return (status: (r['status'] ?? 'none').toString(), note: (r['note'] ?? '').toString());
+      } catch (_) {
+        return (status: 'none', note: '');
+      }
+    }
     try {
       final r = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('getDeviceRequestStatus').call<Map<String, dynamic>>();
       return (status: (r.data['status'] ?? 'none').toString(), note: (r.data['note'] ?? '').toString());
@@ -84,6 +110,27 @@ class DeviceLockService {
 
   /// يحجز الحساب لهذا الجهاز أو يرفض. أي خطأ آخر (شبكة/خادم قديم) لا يمنع الدخول.
   static Future<DeviceLockResult> claim() async {
+    // W-38: على ويندوز مفيش FirebaseAuth.currentUser (الدخول جلسة REST)، فالحاجز
+    // القديم كان بيرجّع «مش مقفول» فورًا. بنستخدم بصمة الجهاز والنداء عبر REST.
+    if (Platform.isWindows) {
+      try {
+        final id = await _deviceId();
+        final fp = await _fingerprint();
+        await DesktopApiService().call('claimDeviceSession', {
+          'deviceId': id,
+          'fingerprint': fp.fingerprint,
+          'deviceName': fp.name,
+        });
+        return const DeviceLockResult();
+      } on DesktopApiException catch (e) {
+        if (e.code == 'device-locked') {
+          return DeviceLockResult(locked: true, message: e.message.isEmpty ? _msg : e.message);
+        }
+        return const DeviceLockResult();
+      } catch (_) {
+        return const DeviceLockResult();
+      }
+    }
     if (FirebaseAuth.instance.currentUser == null) return const DeviceLockResult();
     try {
       final id = await _deviceId();

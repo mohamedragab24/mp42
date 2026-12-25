@@ -1458,7 +1458,7 @@ packages:
     source: hosted
     version: "3.0.4"
   win32:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: win32
       sha256: daf97c9d80197ed7b619040e86c8ab9a9dad285e7671ee7390f9180cc828a51e

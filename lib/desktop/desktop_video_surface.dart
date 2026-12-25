@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../services/screen_protection_service.dart';
 import '../widgets/moving_watermark.dart';
 import '../theme/app_theme.dart';
 import 'desktop_video_controls.dart';
@@ -53,15 +54,19 @@ class DesktopVideoSurfaceState extends State<DesktopVideoSurface> {
   StreamSubscription<bool>? _completedSub;
 
   Player? get player => _player;
+  final ScreenProtectionService _protect = ScreenProtectionService();
 
   @override
   void initState() {
     super.initState();
+    // W-37: مفيش تصوير/تسجيل شاشة للمحتوى (ويندوز: WDA_EXCLUDEFROMCAPTURE).
+    _protect.enable();
     _open();
   }
 
   @override
   void dispose() {
+    _protect.disable();
     _completedSub?.cancel();
     _player?.dispose();
     super.dispose();

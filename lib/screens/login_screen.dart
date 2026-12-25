@@ -75,6 +75,16 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       // الجلسة بتتحفظ بعد التحقق بس (W-05).
       await RestAuthService().persist();
+      // W-38: قفل الجهاز — نفس الحساب على جهاز ويندوز تاني بيقفل على شاشة
+      // «الحساب مسجّل على جهاز آخر» مع مسار طلب النقل.
+      final lock = await DeviceLockService.claim();
+      if (lock.locked) {
+        AuthState.markSignedIn();
+        if (!mounted) return;
+        setState(() => _loading = false);
+        context.go('/desktop-device-locked');
+        return;
+      }
       final profile = (data['profile'] as Map?) ?? const {};
       final name = (profile['fullName'] ?? '').toString();
 

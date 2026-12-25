@@ -213,6 +213,8 @@ GoRouter buildRouter() {
       GoRoute(path: '/mufhems', builder: (context, state) => const MufhemsScreen()),
       GoRoute(path: '/mufhems/:id', builder: (context, state) => MufhemProfileScreen(mufhemId: state.pathParameters['id']!)),
       GoRoute(path: '/device-locked', builder: (context, state) => const DeviceLockedScreen()),
+      // W-38: نفس الشاشة بالمسار اللي في الخطة.
+      GoRoute(path: '/desktop-device-locked', builder: (context, state) => const DeviceLockedScreen()),
       GoRoute(path: '/portfolio', builder: (context, state) => const PortfolioScreen()),
       GoRoute(path: '/portfolio/new', builder: (context, state) => const AddWorkScreen()),
       // «أعمالي» و«تعديل» لازم يتعرّفوا قبل /portfolio/:id عشان المسار الصح يتطابق.

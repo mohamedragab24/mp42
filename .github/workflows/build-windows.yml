@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $cmake = "windows/runner/CMakeLists.txt"
-          $names = @("display_affinity.cpp", "session_recorder.cpp")
+          $names = @("display_affinity.cpp", "screen_protection_channel.cpp", "session_recorder.cpp")
           $present = @()
           foreach ($f in $names) {
             if (Test-Path "windows/runner/$f") { $present += "`"$f`"" }
@@ -83,6 +83,22 @@ jobs:
             Add-Content $cmake ('target_sources(${BINARY_NAME} PRIVATE ' + ($present -join ' ') + ')')
             Get-Content $cmake | Select-Object -Last 3
           }
+
+      # W-37: تسجيل قناة منع تصوير الشاشة. windows/runner بيتولّد بـflutter create،
+      # فبنحقن سطر التسجيل بعد RegisterPlugins بدل ما نضيف مجلد windows كامل للريبو.
+      - name: Register the fahemt/screen_protection channel
+        shell: pwsh
+        run: |
+          $f = "windows/runner/flutter_window.cpp"
+          $c = Get-Content $f -Raw
+          if ($c -match 'screen_protection_channel') {
+            Write-Host "channel already registered"
+            exit 0
+          }
+          $c = $c -replace '#include "flutter_window.h"', "#include ""flutter_window.h""`n#include ""screen_protection_channel.h"""
+          $c = $c -replace '(RegisterPlugins\(flutter_controller_->engine\(\)\);)', "`$1`n  RegisterScreenProtectionChannel(flutter_controller_->engine(), GetHandle());"
+          Set-Content -Path $f -Value $c -NoNewline
+          Select-String -Path $f -Pattern 'screen_protection_channel|RegisterScreenProtectionChannel'
 
       - name: Diagnose Visual Studio
         shell: pwsh

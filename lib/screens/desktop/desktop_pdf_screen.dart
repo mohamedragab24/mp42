@@ -11,6 +11,7 @@ import 'package:pdfx/pdfx.dart';
 
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
+import '../../services/screen_protection_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/moving_watermark.dart';
 
@@ -39,6 +40,7 @@ class DesktopPdfScreen extends StatefulWidget {
 }
 
 class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
+  ScreenProtectionService? _protect;
   final _actions = DesktopActionsService.instance;
 
   PdfControllerPinch? _controller;
@@ -53,6 +55,9 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
   @override
   void initState() {
     super.initState();
+    // W-37: منع تصوير الشاشة أثناء عرض الـPDF (ويندوز: WDA_EXCLUDEFROMCAPTURE).
+    _protect = ScreenProtectionService();
+    _protect!.enable();
     _start();
   }
 
@@ -145,6 +150,7 @@ class _DesktopPdfScreenState extends State<DesktopPdfScreen> {
 
   @override
   void dispose() {
+    _protect?.disable();
     _controller?.dispose();
     _controllerWin?.dispose();
     // مفيش نسخة تفضل على الديسك بعد القفل.
