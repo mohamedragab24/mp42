@@ -128,7 +128,10 @@ jobs:
             | python3 -c "import sys,json;print(' '.join(r['tag_name'] for r in json.load(sys.stdin)))")
           echo "recent release tags: $TAGS"
           export TAGS
-          LAST_N=$(python3 -c "import os,re;n=[int(m.group(1)) for m in re.finditer(r'build-([0-9]+)', os.environ.get('TAGS',''))];print(max(n) if n else 0)")
+          # أرقام إصدار أندرويد بس: تاجات ويندوز اسمها build-<pubspecBuild>-windows ورقمها
+          # بمقياس تاني (1138 مش 138)، فلو دخلت في الحساب البناء طلع 1.1.1139/4139 بدل
+          # 1.1.139/3139. الباترن بيقبل التاج اللي هو بالظبط build-<رقم> ومش أكتر.
+          LAST_N=$(python3 -c "import os,re;n=[int(m.group(1)) for m in re.finditer(r'(?<!\\S)build-([0-9]+)(?!\\S)', os.environ.get('TAGS',''))];print(max(n) if n else 0)")
           # رقم يدوي للتجربة (نسخة artifact بدون ريل): بيتخطى حساب آخر إصدار
           if [ -n "${INPUT_BUILD_NUMBER:-}" ]; then
             N="$INPUT_BUILD_NUMBER"

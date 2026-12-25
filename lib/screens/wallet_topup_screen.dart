@@ -10,9 +10,10 @@ import '../theme/app_theme.dart';
 /// A-15: شحن المحفظة من جوه التطبيق على أندرويد — نفس سلوك
 /// `desktop_wallet_topup_screen.dart` بالظبط، بس بواجهة الموبايل.
 ///
-/// السيرفر: `requestWalletTopUp {amount, receiptUrl}` (حد أدنى ١٠ وأقصى ٥٠٠٠٠،
-/// وبحد أقصى ٥ طلبات معلقة بكود TOO_MANY_PENDING)، والإيصال بيترفع الأول على
-/// `createWalletTopUpReceiptUrl` ثم PUT مباشر. الرصيد بيتأكد من `getMyWallet`.
+/// السيرفر: `requestWalletTopUp {amount, phone, receiptKey}` (حد أدنى ١٠ وأقصى ٥٠٠٠٠،
+/// وبحد أقصى ٥ طلبات معلقة بكود TOO_MANY_PENDING). الإيصال بيترفع الأول على
+/// `createWalletTopUpReceiptUrl {contentType, size}` ثم PUT على الرابط الموقّع،
+/// وبتبعته بالـ`key` (السيرفر بيتأكد إنه تحت `wallet-receipts/<uid>/`).
 class WalletTopUpScreen extends StatefulWidget {
   const WalletTopUpScreen({super.key, this.initialAmount});
 
@@ -103,6 +104,12 @@ class _WalletTopUpScreenState extends State<WalletTopUpScreen> {
 
   String _friendly(Object e) {
     final text = e is FirebaseFunctionsException ? '${e.code} ${e.message ?? ''} ${e.details ?? ''}' : '$e';
+    if (text.contains('STORAGE_NOT_CONFIGURED')) {
+      return 'رفع الإيصالات مش متظبط على السيرفر دلوقتي. ابعت الإيصال للدعم أو حاول تاني بعد شوية.';
+    }
+    if (text.contains('permission-denied')) {
+      return 'الإيصال مرفوع على حساب تاني. اختاره وارفعه تاني.';
+    }
     if (text.contains('TOO_MANY_PENDING')) {
       return 'عندك ٥ طلبات شحن معلقة بالفعل. استنى لحد ما يتم مراجعتهم قبل ما تبعت طلب جديد.';
     }
@@ -116,24 +123,28 @@ class _WalletTopUpScreenState extends State<WalletTopUpScreen> {
     return 'تعذّر إرسال طلب الشحن، حاول تاني.';
   }
 
-  /// يرفع صورة الإيصال ويرجّع رابطها العام (فاضي لو الرفع مش متاح).
+  /// يرفع صورة الإيصال على الرابط الموقّع ويرجّع `key` بتاعها في R2.
+  /// العقد: `createWalletTopUpReceiptUrl {contentType, size}` →
+  /// `{url, key, method:'PUT', expiresSeconds, headers:{'Content-Type': ...}}`.
   Future<String> _uploadReceipt(PickedReceipt r) async {
     final up = await _fn.httpsCallable('createWalletTopUpReceiptUrl').call<Map<String, dynamic>>({
-      'fileName': r.name,
       'contentType': r.contentType,
       'size': r.bytes.length,
     });
     final url = (up.data['url'] ?? '').toString();
     final key = (up.data['key'] ?? '').toString();
-    final publicUrl = (up.data['publicUrl'] ?? '').toString();
-    if (url.isEmpty) throw Exception('تعذّر تجهيز رفع الإيصال');
-    final put = await http
-        .put(Uri.parse(url), headers: {'Content-Type': r.contentType}, body: r.bytes)
-        .timeout(const Duration(minutes: 2));
+    if (url.isEmpty || key.isEmpty) throw Exception('تعذّر تجهيز رفع الإيصال');
+    final rawHeaders = up.data['headers'];
+    final headers = <String, String>{
+      'Content-Type': r.contentType,
+      if (rawHeaders is Map)
+        for (final e in rawHeaders.entries) '${e.key}': '${e.value}',
+    };
+    final put = await http.put(Uri.parse(url), headers: headers, body: r.bytes).timeout(const Duration(minutes: 2));
     if (put.statusCode < 200 || put.statusCode >= 300) {
       throw Exception('تعذّر رفع صورة الإيصال');
     }
-    return publicUrl.isNotEmpty ? publicUrl : key;
+    return key;
   }
 
   Future<void> _send() async {
@@ -156,16 +167,12 @@ class _WalletTopUpScreenState extends State<WalletTopUpScreen> {
       _msg = null;
     });
     try {
-      String receiptUrl = '';
-      try {
-        receiptUrl = await _uploadReceipt(receipt);
-      } catch (_) {
-        // مفيش رابط رفع: بنبعت الطلب من غير مرفق والأدمن يطلبه.
-      }
+      // الإيصال مطلوب: السيرفر بياخد receiptKey (أو receiptUrl القديم).
+      final receiptKey = await _uploadReceipt(receipt);
       final res = await _fn.httpsCallable('requestWalletTopUp').call<Map<String, dynamic>>({
         'amount': amount,
         'phone': _phone.text.trim(),
-        if (receiptUrl.isNotEmpty) 'receiptUrl': receiptUrl,
+        'receiptKey': receiptKey,
       });
       final status = (res.data['status'] ?? 'pending').toString();
       if (!mounted) return;
