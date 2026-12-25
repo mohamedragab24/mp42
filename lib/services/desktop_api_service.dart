@@ -17,8 +17,9 @@ class DesktopApiService {
   final String _baseUrl;
   final http.Client _client;
 
-  Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data]) async {
-    final res = await _client
+  /// يبعت الطلب مرة واحدة بالتوكن المحدد.
+  Future<http.Response> _send(String name, String idToken, Map<String, dynamic>? data) {
+    return _client
         .post(
           Uri.parse('$_baseUrl/api/fn/$name'),
           headers: {
@@ -28,6 +29,25 @@ class DesktopApiService {
           body: jsonEncode({'data': data ?? const <String, dynamic>{}}),
         )
         .timeout(const Duration(seconds: 25));
+  }
+
+  /// W-07: أي 401 بيجرّب تجديد الجلسة مرة واحدة ويعيد نفس الطلب، بدل ما كل
+  /// الشاشات تقفل برسالة 401 لحد ما المستخدم يعمل خروج ودخول.
+  Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data]) async {
+    var token = idToken;
+    var res = await _send(name, token, data);
+    if (res.statusCode == 401) {
+      String? fresh;
+      try {
+        final s = await RestAuthService().refresh().timeout(const Duration(seconds: 5));
+        fresh = s.idToken;
+      } catch (_) {
+        await RestAuthService().signOut();
+        throw DesktopApiException('انتهت الجلسة، سجّل الدخول تاني', code: 'session-expired');
+      }
+      token = fresh;
+      res = await _send(name, token, data);
+    }
 
     Map<String, dynamic> body;
     try {
@@ -178,8 +198,11 @@ class DesktopApiService {
 }
 
 class DesktopApiException implements Exception {
-  DesktopApiException(this.message);
+  DesktopApiException(this.message, {this.code});
   final String message;
+
+  /// كود مختصر للتمييز (مثلاً session-expired) — الواجهة بتستخدمه للتوجيه.
+  final String? code;
   @override
   String toString() => message;
 }

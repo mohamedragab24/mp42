@@ -19,6 +19,10 @@ class AuthState {
   /// على ويندوز بس — بيتقرا من الراوتر وشاشة الدخول.
   static final ValueNotifier<bool> windowsSignedIn = ValueNotifier<bool>(false);
 
+  /// نت مقطوع/ضعيف وقت التحقق من الجلسة (W-06): الجلسة موجودة والتوكن مش ملغي،
+  /// فبنسمح بالشاشات اللي بتشتغل من كاش بدل ما نطرد المستخدم لشاشة الدخول.
+  static final ValueNotifier<bool> windowsOffline = ValueNotifier<bool>(false);
+
   static bool get usesRestAuth => Platform.isWindows;
 
   /// بتتنادى مرة عند بدء التطبيق على ويندوز: بتقرا الجلسة المحفوظة (لو موجودة).
@@ -26,6 +30,7 @@ class AuthState {
     if (!Platform.isWindows) return;
     try {
       final session = await RestAuthService().restore();
+      windowsOffline.value = false;
       windowsSignedIn.value = session != null;
       if (session != null) {
         setProfile(name: session.displayName, mail: session.email, id: session.uid);
@@ -33,10 +38,25 @@ class AuthState {
         // عشان العلامة المائية تبقى كاملة من أول فتح.
         unawaited(_loadProfileFromServer());
       }
+    } on RestAuthException catch (e) {
+      // W-06: انتهاء التوكن مع نت ضعيف مش سبب لطرد المستخدم.
+      if (e.code == 'network' || e.code == 'timeout') {
+        final stored = await RestAuthService().hasStoredSession();
+        windowsSignedIn.value = stored;
+        windowsOffline.value = stored;
+        return;
+      }
+      // التوكن ملغي/الحساب مقفول فعلاً: نمسح الجلسة ونروح للدخول.
+      await RestAuthService().signOut();
+      windowsSignedIn.value = false;
+      windowsOffline.value = false;
     } catch (_) {
       windowsSignedIn.value = false;
     }
   }
+
+  /// إعادة المحاولة من شاشة الدخول لما النت يرجع (W-06).
+  static Future<void> retryWindowsSession() => initWindows();
 
   /// معرّف المستخدم من جلسة REST — الشاشات اللي كانت بتاخده من FirebaseAuth
   /// (زي التحميلات) بتستخدمه على ويندوز.
@@ -79,6 +99,7 @@ class AuthState {
 
   static void markSignedOut() {
     windowsSignedIn.value = false;
+    windowsOffline.value = false;
     uid.value = '';
     phone.value = '';
     publicId.value = '';

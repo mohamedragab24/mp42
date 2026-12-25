@@ -33,6 +33,14 @@ class ViewerIdentity {
   static ViewerIdentity? _cached;
   static Future<ViewerIdentity>? _loading;
 
+  /// تصفير الهوية المخزّنة عند تسجيل الخروج (W-03) عشان مايتسرّبش اسم أو
+  /// رقم مستخدم لحساب تاني على نفس الجهاز.
+  static void clear() {
+    _cached = null;
+    _loading = null;
+    _cachedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
   /// يحمّل الهوية مرة واحدة ويحتفظ بها (الـ IP يُحدَّث كل 10 دقائق).
   static DateTime _cachedAt = DateTime.fromMillisecondsSinceEpoch(0);
 

@@ -98,6 +98,8 @@ Future<bool> _runLoginSelfTestIfRequested() async {
     }
     final session = await RestAuthService().signIn(email, password);
     final data = await DesktopApiService().bootstrap(session.idToken);
+    // نفس ترتيب الدخول الحقيقي (W-05): الحفظ بعد نجاح التحقق من السيرفر.
+    await RestAuthService().persist();
     final courses = (data['courses'] as List?)?.length ?? 0;
     out('SELFTEST_LOGIN_OK uid=${session.uid} courses=$courses');
 

@@ -177,8 +177,28 @@ class RestAuthService {
       refreshToken: refreshToken,
       expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
     );
-    await _persist(session);
+    // W-05: الدخول مابيحفظش الجلسة على الديسك. الحفظ بيحصل بعد ما السيرفر
+    // يتحقق منها (bootstrap) عن طريق persist()، عشان مايفضلش توكن لدخول
+    // لسه مااتأكدش.
+    _session = session;
     return session;
+  }
+
+  /// يكتب الجلسة الحالية على القرص (W-05) — بيتنادى بعد نجاح التحقق من السيرفر.
+  Future<void> persist() async {
+    final s = _session;
+    if (s == null) return;
+    await _persist(s);
+  }
+
+  /// هل فيه جلسة محفوظة على الجهاز؟ بيفرّق بين «التوكن منتهي والجلسة موجودة»
+  /// و«مفيش جلسة خالص» وقت انقطاع الشبكة (W-06).
+  Future<bool> hasStoredSession() async {
+    try {
+      return (await _readStored()) != null;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// يرجّع جلسة صالحة (ويجدّدها لو قربت تنتهي)، أو null لو مفيش جلسة محفوظة.

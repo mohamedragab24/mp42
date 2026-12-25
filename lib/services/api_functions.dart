@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_view_mode.dart';
+import 'rest_auth_service.dart';
 
 /// بديل متوافق مع cloud_functions: بدل استدعاء Firebase Cloud Functions (تحتاج خطة Blaze)
 /// نستدعي مسار المنصة على Vercel: POST {API_BASE_URL}/api/fn/<name> مع Firebase ID token.
@@ -68,7 +71,25 @@ class HttpsCallable {
   // نسمح فقط بدوميني الإنتاج المعروفين. حسب إعداد Vercel الحالي، fahemt.online يحوّل 308 إلى www.fahemt.online؛ لذلك نستخدم www مباشرة لتفادي التحويل.
   static String? _remoteBase;
 
+  /// مفتاح الدومين المخزّن محليًا على ويندوز (W-02): بنقراه بدل Firestore
+  /// اللي مالوش تنفيذ هناك، فكان كل نداء بيستنى ٥ ثواني قبل ما يرجع للثابت.
+  static const String _basePrefsKey = 'api_base_url';
+
   static Future<String> _resolveBase({bool force = false}) async {
+    if (Platform.isWindows) {
+      if (_remoteBase != null && !force) return _remoteBase!;
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final saved = (sp.getString(_basePrefsKey) ?? '').trim();
+        final uri = Uri.tryParse(saved);
+        if (uri != null && uri.scheme == 'https' && uri.host.toLowerCase().endsWith('fahemt.online')) {
+          _remoteBase = saved.replaceFirst(RegExp(r'/+$'), '');
+          return _remoteBase!;
+        }
+      } catch (_) {}
+      _remoteBase = baseUrl;
+      return _remoteBase!;
+    }
     if (force || _remoteBase == null) {
       try {
         final snap = await FirebaseFirestore.instance.collection('settings').doc('app').get().timeout(const Duration(seconds: 5));
@@ -83,6 +104,15 @@ class HttpsCallable {
       } catch (_) {}
     }
     return _remoteBase ?? baseUrl;
+  }
+
+  /// بعد أول رد ناجح من السيرفر بنحفظ الدومين محليًا (ويندوز) عشان الإقلاع الجاي فوري.
+  static Future<void> _rememberBase(String base) async {
+    if (!Platform.isWindows) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      if (sp.getString(_basePrefsKey) != base) await sp.setString(_basePrefsKey, base);
+    } catch (_) {}
   }
 
   Future<http.Response> _post(String base, String? token, dynamic parameters) {
@@ -104,6 +134,22 @@ class HttpsCallable {
 
   /// توكن المستخدم بعد انتظار الجلسة؛ null لو مفيش حساب مسجل دخول.
   Future<String?> _waitForToken() async {
+    // ويندوز: الدخول بجلسة REST مش FirebaseAuth، فـcurrentUser دايمًا null،
+    // وكل نداء كان بيطلع من غير Authorization (W-01).
+    if (Platform.isWindows) {
+      try {
+        final headers = await RestAuthService().authHeaders();
+        final auth = (headers['Authorization'] ?? '').trim();
+        final token = auth.startsWith('Bearer ') ? auth.substring(7).trim() : auth;
+        if (token.isNotEmpty) return token;
+      } on RestAuthException catch (e) {
+        if (e.code == 'network' || e.code == 'timeout') rethrow;
+      } catch (_) {}
+      throw FirebaseFunctionsException(
+        code: 'unauthenticated',
+        message: 'سجّل الدخول الأول',
+      );
+    }
     var user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       try {
@@ -197,6 +243,9 @@ class HttpsCallable {
       onTechnicalError?.call(e);
       throw e;
     }
+
+    // W-02: أول رد ناجح = نحفظ الدومين محليًا عشان الإقلاع الجاي مايستناش.
+    if (response.statusCode == 200) unawaited(_rememberBase(_remoteBase ?? baseUrl));
 
     Map<String, dynamic> body = <String, dynamic>{};
     bool parsed = false;

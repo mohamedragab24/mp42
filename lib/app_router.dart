@@ -81,8 +81,9 @@ GoRouter buildRouter() {
     refreshListenable: Listenable.merge([
       firebaseBootstrap.ready,
       ConnectivityService.instance.offline,
-      // ويندوز: تغيّر حالة جلسة REST لازم يعيد التوجيه فورًا (دخول/خروج).
+      // ويندوز: تغيّر حالة جلسة REST لازم يعيد التوجيه فورًا (دخول/خروج/أوفلاين).
       AuthState.windowsSignedIn,
+      AuthState.windowsOffline,
     ]),
     redirect: (context, state) {
       final firebaseReady = firebaseBootstrap.ready.value;
@@ -103,7 +104,16 @@ GoRouter buildRouter() {
 
       // آخر حساب مسجّل: يحتاجه وضع الأوفلاين لعرض تحميلاته بدون Firebase.
       if (loggedIn) {
-        SharedPreferences.getInstance().then((p) => p.setString('last_uid', currentUser!.uid)).catchError((_) => false);
+        // W-08: currentUser! بيرمي دايمًا على ويندوز (الجلسة REST)، فـlast_uid
+        // عمره ما كان بيتحفظ. المصدر الصحيح هو AuthState.uid.
+        final uidNow = Platform.isWindows ? AuthState.uid.value : (currentUser?.uid ?? '');
+        SharedPreferences.getInstance().then((p) async {
+          if (uidNow.trim().isEmpty) {
+            await p.remove('last_uid');
+          } else {
+            await p.setString('last_uid', uidNow.trim());
+          }
+        }).catchError((_) {});
       }
 
       // بدون إنترنت إطلاقًا: التطبيق يفتح على المحتوى المُنزَّل فقط ولا يحاول

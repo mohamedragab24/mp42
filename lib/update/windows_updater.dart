@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../services/authenticode_windows.dart';
 import '../services/update_downloader.dart';
 import '../services/update_verifier.dart';
 
@@ -158,6 +159,23 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
         path: path,
         versionCode: _state.versionCode,
         error: v.reason,
+      );
+      return 'failed';
+    }
+    // W-11: توقيع Authenticode. الملف اللي توقيعه غلط بيتمسح وبيترفض.
+    // غير الموقّع بيتساب لأن شهادة التوقيع لسه مااتحطتش في الـCI.
+    final sig = AuthenticodeVerifier.verify(path);
+    if (AuthenticodeVerifier.isBroken(sig)) {
+      try {
+        await f.delete();
+      } catch (_) {}
+      _state = UpdateDownloadState(
+        status: UpdateDownloadStatus.failed,
+        bytes: 0,
+        total: _state.total,
+        path: path,
+        versionCode: _state.versionCode,
+        error: 'الملف مش موثوق: ${AuthenticodeVerifier.describe(sig)}',
       );
       return 'failed';
     }

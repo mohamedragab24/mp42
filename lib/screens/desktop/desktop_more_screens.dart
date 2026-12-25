@@ -9,6 +9,7 @@ import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_routes.dart';
 import '../../services/auth_state.dart';
 import '../../services/rest_auth_service.dart';
+import '../../services/viewer_identity.dart';
 import '../../theme/app_theme.dart';
 import 'desktop_account_screens.dart';
 import 'desktop_tabs.dart';
@@ -402,16 +403,33 @@ class _DesktopAccountScreenState extends State<DesktopAccountScreen> {
     }
   }
 
+  /// W-03: الخروج لازم يتأكد إن ملف الجلسة اتمسح فعلاً. لو الحذف فشل
+  /// (الملف مقفول/صلاحية ناقصة) منخرجش كذب — بنقول للمستخدم يقفل التطبيق.
   Future<void> _signOut() async {
     setState(() => _signingOut = true);
-    try {
-      await RestAuthService().signOut();
-    } finally {
-      AuthState.markSignedOut();
+    var ok = await RestAuthService().signOut();
+    if (!ok) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      ok = await RestAuthService().signOut();
+    }
+    if (!ok) {
       if (mounted) {
         setState(() => _signingOut = false);
-        context.go('/login');
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('مقدرناش نمسح الجلسة، اقفل التطبيق وافتحه وجرّب تاني'),
+            duration: Duration(seconds: 5),
+          ),
+        );
       }
+      return;
+    }
+    AuthState.markSignedOut();
+    AuthState.role.value = '';
+    ViewerIdentity.clear();
+    if (mounted) {
+      setState(() => _signingOut = false);
+      context.go('/login');
     }
   }
 

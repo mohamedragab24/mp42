@@ -32,6 +32,25 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   String? _error;
 
+  /// W-06: جلسة موجودة بس مش قادرين نتأكد منها (نت مقطوع) — بنعرض إعادة محاولة
+  /// بدل ما نحول المستخدم لشاشة الدخول من جديد.
+  bool get _needsSessionRetry => Platform.isWindows && AuthState.windowsOffline.value;
+
+  Future<void> _retrySession() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    await AuthState.retryWindowsSession();
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (AuthState.windowsSignedIn.value) {
+      context.go('/home');
+    } else if (AuthState.windowsOffline.value) {
+      setState(() => _error = 'لسه مفيش نت. اتأكد من الاتصال وجرّب تاني.');
+    }
+  }
+
   @override
   void dispose() {
     _emailCtrl.dispose();
@@ -44,7 +63,18 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _signInWindows(String email, String password) async {
     try {
       final session = await RestAuthService().signIn(email, password);
-      final data = await DesktopApiService().bootstrap(session.idToken);
+      Map<String, dynamic> data;
+      try {
+        data = await DesktopApiService().bootstrap(session.idToken);
+      } catch (_) {
+        // الدخول نجح بس السيرفر رفض التحقق (واقع/500): مفيش جلسة تتحفظ،
+        // ومفيش دخول للرئيسية — المستخدم يفضل على شاشة الدخول (W-05).
+        await RestAuthService().signOut();
+        AuthState.markSignedOut();
+        rethrow;
+      }
+      // الجلسة بتتحفظ بعد التحقق بس (W-05).
+      await RestAuthService().persist();
       final profile = (data['profile'] as Map?) ?? const {};
       final name = (profile['fullName'] ?? '').toString();
 
@@ -346,6 +376,28 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
 
+              if (_needsSessionRetry) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.paperDim,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('مش قادرين نتأكد من الجلسة. اتأكد من الإنترنت وجرّب تاني.'),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: _loading ? null : _retrySession,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 12),
 

@@ -59,7 +59,66 @@ class AppUpdateService {
     }
   }
 
+  /// W-09 / A-18: قراءة مانيفست التحديث من الدومين بتاعنا.
+  /// حقول المانيفست: versionName, versionCode, url, sha256, size, notes, critical, mandatory.
+  Future<AppUpdateInfo?> _checkManifest(String url, String platform) async {
+    try {
+      final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is! Map) return null;
+      final m = Map<String, dynamic>.from(decoded);
+      final code = int.tryParse('${m['versionCode'] ?? ''}'.trim()) ?? 0;
+      final link = (m['url'] ?? '').toString().trim();
+      if (code <= 0 || link.isEmpty) return null;
+
+      final info = await PackageInfo.fromPlatform();
+      final current = normalizeVersionCode(int.tryParse(info.buildNumber) ?? 0);
+      // W-10: المقارنة بالرقم المطبَّع، مش بالرقم الخام (ويندوز ١١٣٧ مقابل ١٣٧ في المانيفست).
+      if (normalizeVersionCode(code) <= current) return null;
+
+      final name = (m['versionName'] ?? '').toString().trim();
+      final notes = (m['notes'] ?? '').toString().trim();
+      return AppUpdateInfo(
+        id: 'manifest-$platform-$code',
+        versionName: name.isEmpty ? '1.1.$code' : name,
+        versionCode: code,
+        title: 'تحديث جديد متاح',
+        description: notes.isEmpty ? 'نسخة جديدة من التطبيق جاهزة. اضغط تحديث لتنزيلها وتثبيتها.' : notes,
+        // critical في المانيفست معناها تحديث إجباري (زي §7.6 في ملف سطح المكتب).
+        mandatory: m['mandatory'] == true || m['critical'] == true,
+        apkSize: int.tryParse('${m['size'] ?? 0}'.trim()) ?? 0,
+        directUrl: link,
+        sha256: (m['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// يختار الأعلى إصدارًا بين المصادر (بعد تطبيع الرقم — W-10).
+  static AppUpdateInfo? _best(List<AppUpdateInfo?> all) {
+    AppUpdateInfo? best;
+    for (final c in all) {
+      if (c == null) continue;
+      if (best == null) {
+        best = c;
+        continue;
+      }
+      final a = normalizeVersionCode(c.versionCode);
+      final b = normalizeVersionCode(best.versionCode);
+      if (a > b || (a == b && c.mandatory && !best.mandatory)) best = c;
+    }
+    return best;
+  }
+
   Future<AppUpdateInfo?> check() async {
+    final isWindows = Platform.isWindows;
+    // المانيفست أولًا (W-09): مصدر مستقل عن GitHub وعن Firestore.
+    final manifestUrl = isWindows ? windowsManifestUrl : androidManifestUrl;
+    final manifest = await _checkManifest(manifestUrl, isWindows ? 'windows' : 'android')
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    if (manifest != null) return manifest;
     // فحص Firestore محتاج Firebase جاهز. التطبيق بيهيّئ Firebase في الخلفية عشان مايتأخرش
     // الفتح، فلو الفحص سبق التهيئة كان بيفشل بـ[core/no-app] ويسجّل خطأ مش حقيقي.
     if (!FirebaseBootstrap.instance.ready.value) {
@@ -74,10 +133,10 @@ class AppUpdateService {
     final gh = results[1];
     if (fs == null) return gh;
     if (gh == null) return fs;
-    // الأعلى رقم إصدار هو اللي يظهر؛ تحديث قديم «إجباري» في Firestore مينفعش يغطي على
-    // بناء أحدث منشور على GitHub (ده اللي كان بيخلي الأجهزة تشوف نسخة قديمة).
-    if (fs.versionCode > gh.versionCode) return fs;
-    if (fs.versionCode == gh.versionCode) return fs.mandatory ? fs : gh;
+    // الأعلى رقم إصدار (بعد التطبيع) هو اللي يظهر؛ تحديث قديم «إجباري» في Firestore
+    // مينفعش يغطي على بناء أحدث منشور على GitHub.
+    final best = _best(<AppUpdateInfo?>[fs, gh]);
+    if (best != null) return best;
     return gh;
   }
 
@@ -105,7 +164,13 @@ class AppUpdateService {
   /// في آخر الصفحة. بـ per_page=15 كان البناء الجديد يقع برّه الصفحة بعد 15 إصدار
   /// فيختار التطبيق بناءً أقدم. بنقرأ 100 إصدار ونختار الأعلى رقمًا، فمفيش سقف عملي.
   static const _ghReleases =
-      'https://api.github.com/repos/minostore/mp42/releases?per_page=100';
+      'https://api.github.com/repos/mohamedragab24/mp42/releases?per_page=100';
+
+  /// W-09 / W-53 / A-18: مكان واحد لروابط مانيفست التحديث.
+  /// لو الدومين أو المسار اتغيّر، بيتغيّر هنا وبس (سطر واحد لكل منصة).
+  static const String manifestBase = 'https://fahmny-r2.mohamedragabewhatever.workers.dev';
+  static const String windowsManifestUrl = '$manifestBase/desktop/latest.json';
+  static const String androidManifestUrl = '$manifestBase/android/latest.json';
 
   /// فحص نسخ GitHub: أعلى build-N فيه ملف APK. رقم الإصدار = 3000 + N (نفس قاعدة الـ CI).
   Future<AppUpdateInfo?> _checkGithub() async {
