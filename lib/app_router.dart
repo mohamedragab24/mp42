@@ -66,6 +66,7 @@ import 'screens/offline_screen.dart';
 import 'dart:io' show Platform;
 import 'services/auth_state.dart';
 import 'screens/local_video_screen.dart';
+import 'screens/desktop/desktop_local_video_screen.dart';
 import 'screens/create_course_screen.dart';
 import 'screens/add_work_screen.dart';
 import 'screens/signup_screen.dart';
@@ -236,10 +237,17 @@ GoRouter buildRouter() {
       GoRoute(path: '/offline', builder: (context, state) => const OfflineScreen()),
       GoRoute(
         path: '/downloads/play',
-        builder: (context, state) => LocalVideoScreen(
-          title: state.uri.queryParameters['title'] ?? 'فيديو',
-          filePath: state.uri.queryParameters['path'] ?? '',
-        ),
+        // W-69/W-40: على ويندوز بنشغّل الملف المحلي بمشغل media_kit (video_player
+        // مالوش تنفيذ هناك)، وعلى الموبايل نفس الشاشة القديمة.
+        builder: (context, state) => Platform.isWindows
+            ? DesktopLocalVideoScreen(
+                title: state.uri.queryParameters['title'] ?? 'فيديو',
+                filePath: state.uri.queryParameters['path'] ?? '',
+              )
+            : LocalVideoScreen(
+                title: state.uri.queryParameters['title'] ?? 'فيديو',
+                filePath: state.uri.queryParameters['path'] ?? '',
+              ),
       ),
       GoRoute(path: '/course/:courseId/quiz/:qid', builder: (context, state) => CourseQuizScreen(courseId: state.pathParameters['courseId']!, quizId: state.pathParameters['qid']!)),
       GoRoute(
