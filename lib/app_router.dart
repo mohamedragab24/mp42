@@ -15,6 +15,7 @@ import 'screens/forgot_password_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/course_detail_screen.dart';
 import 'screens/lesson_player_screen.dart';
+import 'screens/desktop/desktop_course_admin_screen.dart';
 import 'screens/desktop/desktop_course_screen.dart';
 import 'screens/desktop/desktop_quiz_screen.dart';
 import 'screens/desktop/desktop_istifham_actions.dart';
@@ -302,6 +303,10 @@ GoRouter buildRouter() {
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.
+      GoRoute(
+        path: '/desktop-course-admin/:courseId',
+        builder: (context, state) => DesktopCourseAdminScreen(courseId: state.pathParameters['courseId']!),
+      ),
       GoRoute(
         path: '/desktop-group-admin/:groupId',
         builder: (context, state) => DesktopGroupAdminScreen(groupId: state.pathParameters['groupId']!),

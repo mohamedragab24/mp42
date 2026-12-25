@@ -379,6 +379,13 @@ class _DesktopTeachingCoursesScreenState extends State<DesktopTeachingCoursesScr
                       : Icon(canStop ? Icons.pause_circle_outline : Icons.play_circle_outline, size: 18),
                   label: Text(canStop ? 'وقف البيع' : 'استئناف'),
                 ),
+              // W-45: ملفات الكورس واختباراته.
+              IconButton(
+                key: ValueKey('teaching-course-files-$id'),
+                tooltip: 'ملفات واختبارات',
+                onPressed: id.isEmpty ? null : () => context.push('/desktop-course-admin/$id'),
+                icon: const Icon(Icons.folder_open_outlined),
+              ),
               IconButton(
                 tooltip: 'فتح صفحة الكورس',
                 onPressed: id.isEmpty ? null : () => context.push('/desktop-course/$id'),
