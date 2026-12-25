@@ -69,7 +69,22 @@ class AppUpdateService {
       if (decoded is! Map) return null;
       final m = Map<String, dynamic>.from(decoded);
       final code = int.tryParse('${m['versionCode'] ?? ''}'.trim()) ?? 0;
-      final link = (m['url'] ?? '').toString().trim();
+      var link = (m['url'] ?? '').toString().trim();
+      var sha = (m['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase();
+      var size = int.tryParse('${m['size'] ?? 0}'.trim()) ?? 0;
+      final apks = m['apks'];
+      if (apks is Map) {
+        // نسخة لكل معمارية: بناخد ملف معمارية الجهاز بس، ولو مفيش مفتاح ليها
+        // (جهاز 32-bit والمانيفست فيه arm64 بس) بنتخطى التحديث تمامًا.
+        final entry = pickApkEntry(apks, await deviceAbis());
+        if (entry == null) {
+          debugPrint('manifest: no apk for this device abi (${await deviceAbis()})');
+          return null;
+        }
+        link = entryUrl(entry);
+        sha = entrySha(entry);
+        size = entrySize(entry);
+      }
       if (code <= 0 || link.isEmpty) return null;
 
       final info = await PackageInfo.fromPlatform();
@@ -87,14 +102,46 @@ class AppUpdateService {
         description: notes.isEmpty ? 'نسخة جديدة من التطبيق جاهزة. اضغط تحديث لتنزيلها وتثبيتها.' : notes,
         // critical في المانيفست معناها تحديث إجباري (زي §7.6 في ملف سطح المكتب).
         mandatory: m['mandatory'] == true || m['critical'] == true,
-        apkSize: int.tryParse('${m['size'] ?? 0}'.trim()) ?? 0,
+        apkSize: size,
         directUrl: link,
-        sha256: (m['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase(),
+        sha256: sha,
       );
     } catch (_) {
       return null;
     }
   }
+
+
+  /// 32/64-bit: مستند التحديث بيحط خريطة `apks` (زي {arm64: {...}, armeabi-v7a: {...}})
+  /// بدل لينك واحد. بنختار مدخل معمارية الجهاز، ولو المستند مفيهوش مفتاح لمعماريتنا
+  /// بنرجّع null — يعني «مفيش تحديث لجهازك» بدل ما ننزّل ملف arm64 على جهاز 32-bit
+  /// (اللي كان بيفشل تثبيت كل مرة).
+  static const Map<String, List<String>> abiKeys = {
+    'arm64-v8a': ['arm64', 'arm64-v8a'],
+    'armeabi-v7a': ['armeabi-v7a', 'armeabi-v7a-vfpv3', 'arm'],
+    'x86_64': ['x86_64', 'x64'],
+    'x86': ['x86', 'x86-32'],
+  };
+
+  /// مدخل الـapk المناسب للجهاز من خريطة `apks`، أو null لو مفيش مفتاح لمعماريتنا.
+  static Map? pickApkEntry(Map apks, List<String> deviceAbis) {
+    for (final abi in deviceAbis) {
+      for (final key in abiKeys[abi] ?? [abi]) {
+        final entry = apks[key];
+        if (entry is Map) return entry;
+      }
+    }
+    // مفتاح واحد بس اسمه universal بيشتغل على الكل.
+    final universal = apks['universal'];
+    if (universal is Map) return universal;
+    return null;
+  }
+
+  static String entryUrl(Map e) =>
+      (e['url'] ?? e['downloadUrl'] ?? '').toString().trim();
+  static String entrySha(Map e) =>
+      (e['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase();
+  static int entrySize(Map e) => int.tryParse('${e['size'] ?? e['apkSize'] ?? 0}'.trim()) ?? 0;
 
   /// يختار الأعلى إصدارًا بين المصادر (بعد تطبيع الرقم — W-10).
   static AppUpdateInfo? _best(List<AppUpdateInfo?> all) {
@@ -285,9 +332,19 @@ class AppUpdateService {
         final v = (m['platform'] ?? '').toString().trim().toLowerCase();
         return v.isEmpty ? 'android' : v;
       }
+      final myAbis = myPlatform == 'android' ? await deviceAbis() : const <String>[];
+      // مستند أندرويد فيه خريطة apks: لازم يكون فيه ملف لمعمارية الجهاز، وإلا المستند
+      // ده مالوش تحديث لينا (جهاز 32-bit ومفيش armeabi-v7a) — يتخطى بدل تنزيل ملف غلط.
+      bool hasOurApk(Map<String, dynamic> m) {
+        final apks = m['apks'];
+        if (apks is! Map) return true;
+        return pickApkEntry(apks, myAbis) != null;
+      }
+
       final newer = snap.docs
           .where((d) => isActive(d.data()))
           .where((d) => platformOf(d.data()) == myPlatform)
+          .where((d) => hasOurApk(d.data()))
           .where((d) => codeOf(d.data()) > current)
           .toList()
         // استعلام ويندوز من غير orderBy، فالترتيب بيتم هنا.
@@ -297,11 +354,15 @@ class AppUpdateService {
       // حجم النسخة المناسبة لمعمارية هذا الجهاز (لو الأدمن رفع نسخة لكل معمارية)
       // ويندوز بيخزّن installerSize، وأندرويد apkSize — بنقبل الاتنين.
       var size = int.tryParse((top['apkSize'] ?? top['installerSize'] ?? '0').toString()) ?? 0;
+      var url = (top['downloadUrl'] ?? top['url'] ?? '').toString().trim();
+      var sha = (top['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase();
       final apks = top['apks'];
       if (apks is Map) {
-        for (final abi in [...await _abis(), 'universal']) {
-          final a = apks[abi];
-          if (a is Map && a['size'] is num) { size = (a['size'] as num).toInt(); break; }
+        final entry = pickApkEntry(apks, myAbis);
+        if (entry != null) {
+          size = entrySize(entry) == 0 ? size : entrySize(entry);
+          if (entryUrl(entry).isNotEmpty) url = entryUrl(entry);
+          if (entrySha(entry).isNotEmpty) sha = entrySha(entry);
         }
       }
       final anyMandatory = newer.any((d) => d.data()['mandatory'] == true);
@@ -315,8 +376,8 @@ class AppUpdateService {
         apkSize: size,
         imageUrl: (top['imageUrl'] ?? '').toString().trim(),
         // رابط المثبّت المباشر (ويندوز) — الحقل ده هو اللي بيفتحه التطبيق على ويندوز.
-        directUrl: (top['downloadUrl'] ?? top['url'] ?? '').toString().trim(),
-        sha256: (top['sha256'] ?? '').toString().replaceFirst('sha256:', '').trim().toLowerCase(),
+        directUrl: url,
+        sha256: sha,
       );
     } catch (e) {
       // فشل الفحص (لا إنترنت…): لا نمنع المستخدم من فتح التطبيق، لكن نسجّل السبب بدل ابتلاعه
@@ -326,7 +387,7 @@ class AppUpdateService {
   }
 
   /// معماريات الجهاز بترتيب الأفضلية (مثل arm64-v8a ثم armeabi-v7a).
-  Future<List<String>> _abis() async {
+  static Future<List<String>> deviceAbis() async {
     try {
       final a = await DeviceInfoPlugin().androidInfo;
       return a.supportedAbis.map((e) => e.toString()).toList();
@@ -334,6 +395,8 @@ class AppUpdateService {
       return const [];
     }
   }
+
+  Future<List<String>> _abis() => deviceAbis();
 
   /// رابط تنزيل مؤقت للـ APK من السيرفر.
   /// ملاحظة: لو تطبيقك يستدعي الدوال عبر مسار Vercel /api/fn/<name> (كباقي الدوال)

@@ -1,6 +1,8 @@
+import 'dart:convert' show latin1;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 
 /// نتيجة التحقق من ملف التحديث قبل التثبيت.
 class UpdateVerifyResult {
@@ -22,10 +24,56 @@ class UpdateVerifier {
     return digest.toString();
   }
 
+  /// معماريات الـAPK نفسها (من أسماء الملفات جوّه الـzip: lib/<abi>/...).
+  /// أسماء الملفات في الـzip متخزّنة كنص عادي، فبنقرأ الملف في قطع ونبحث عن
+  /// «lib/arm64-v8a/» مثلًا — من غير ما نفكّ ضغط الـAPK كله.
+  static const List<String> abiDirs = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'];
+
+  static Future<Set<String>> apkAbis(String path) async {
+    final found = <String>{};
+    final f = File(path);
+    final raf = await f.open();
+    try {
+      const chunk = 4 * 1024 * 1024;
+      var pos = 0;
+      var carry = '';
+      while (true) {
+        await raf.setPosition(pos);
+        final bytes = await raf.read(chunk);
+        if (bytes.isEmpty) break;
+        final text = carry + latin1.decode(bytes, allowInvalid: true);
+        for (final abi in abiDirs) {
+          if (text.contains('lib/$abi/')) found.add(abi);
+        }
+        // آخر ٣٢ حرف بنشيلهم للقطعة اللي بعدها عشان اسم مقسوم بين قطعتين ما يضيعش.
+        carry = text.length > 32 ? text.substring(text.length - 32) : text;
+        pos += bytes.length;
+        if (found.length == abiDirs.length) break;
+      }
+    } catch (_) {
+      return found;
+    } finally {
+      await raf.close();
+    }
+    return found;
+  }
+
+  /// معماريات الجهاز (بترتيب الأفضلية) — على غير أندرويد بترجع فاضية.
+  static Future<List<String>> deviceAbis() async {
+    if (!Platform.isAndroid) return const [];
+    try {
+      final a = await DeviceInfoPlugin().androidInfo;
+      return a.supportedAbis.map((e) => e.toString()).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<UpdateVerifyResult> verify({
     required String path,
     int expectedSize = 0,
     String expectedSha256 = '',
+    bool checkArch = true,
   }) async {
     try {
       final f = File(path);
@@ -39,6 +87,23 @@ class UpdateVerifier {
             false,
             reason: 'حجم الملف مش مطابق (${len} بدل $expectedSize بايت)',
           );
+        }
+      }
+      // المعمارية قبل التثبيت: جهاز 32-bit ماينزّلش/يثبّتش ملف arm64 (فشل تثبيت
+      // متكرر كل فتح). بنتأكد إن الـAPK فيه مكتبات معمارية الجهاز نفسها.
+      if (checkArch && Platform.isAndroid) {
+        final device = await deviceAbis();
+        if (device.isNotEmpty) {
+          final inApk = await apkAbis(path);
+          final ok = device.any(inApk.contains);
+          if (!ok) {
+            final dev = device.first;
+            final have = inApk.isEmpty ? 'مفيش مكتبات' : inApk.join('، ');
+            return UpdateVerifyResult(
+              false,
+              reason: 'الملف المنزّل مش لمعمارية جهازك ($dev). اللي جوّه: $have',
+            );
+          }
         }
       }
       final want = expectedSha256.trim().toLowerCase().replaceFirst('sha256:', '');

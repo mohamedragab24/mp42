@@ -7,4 +7,7 @@
 // على نظام أقدم من 2004 الاستدعاء بيفشل والنافذة تظهر سوداء في التسجيل (خط ثاني مقبول).
 bool ExcludeWindowFromCapture(HWND hwnd);
 
+// إرجاع النافذة للتسجيل العادي بعد إغلاق المشغل/الـPDF.
+bool RestoreWindowCapture(HWND hwnd);
+
 #endif  // RUNNER_DISPLAY_AFFINITY_H_

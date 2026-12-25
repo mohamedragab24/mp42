@@ -161,34 +161,38 @@ jobs:
             exit 1
           fi
 
-      - name: Build arm64-v8a release APK (retry on network errors)
-        env:
-          # يقيّد المعماريات المضمّنة في الحزمة على مستوى Gradle نفسه.
-          # --target-platform لوحده بيسيب مكتبات الـplugins لكل المعماريات (جُرّب في build-71).
-          APP_ABI_FILTER: arm64-v8a
+      # 32-bit + 64-bit: نسختين لكل بناء. البناءات 1.1.134–1.1.137 طلعت arm64 بس،
+      # وأجهزة armeabi-v7a كانت بتشوف تحديث، تنزّل ملف arm64، والتركيب يفشل كل فتح.
+      - name: Build release APKs (arm64-v8a + armeabi-v7a, retry on network errors)
         run: |
-          # APK لمعمارية arm64-v8a فقط (المعمارية اللي في كل الأجهزة الحديثة).
-          # النسخة القديمة كانت بتحتوي 4 معماريات ووصلت 230 ميجا؛ arm64 لوحدها بتوفر ~150 ميجا.
-          # مفيش split-per-abi بأكتر من رقم versionCode: نسخة واحدة بس لكل بناء.
-          for i in 1 2 3 4; do
-            echo "=== Build attempt $i ==="
-            if flutter build apk --release --no-shrink --target-platform android-arm64 \
-                 --obfuscate --split-debug-info=build/symbols \
-                 --build-number "$APP_VERSION_CODE" \
-                 --build-name "$APP_VERSION_NAME"; then
-              cp build/app/outputs/flutter-apk/app-release.apk build/fahemt-arm64-v8a-release.apk
-              exit 0
-            fi
-            echo "Attempt $i failed; waiting before retry..."
-            sleep $((i * 40))
-          done
-          exit 1
+          set -e
+          # --target-platform لوحده بيسيب مكتبات الـplugins لكل المعماريات، فبنقيّد
+          # المعمارية على مستوى Gradle كمان (APP_ABI_FILTER) زي build-122.
+          build_one() {
+            ABI="$1"; TARGET="$2"
+            for i in 1 2 3 4; do
+              echo "=== $ABI attempt $i ==="
+              if APP_ABI_FILTER="$ABI" flutter build apk --release --no-shrink \
+                   --target-platform "$TARGET" \
+                   --obfuscate --split-debug-info="build/symbols-$ABI" \
+                   --build-number "$APP_VERSION_CODE" \
+                   --build-name "$APP_VERSION_NAME"; then
+                cp build/app/outputs/flutter-apk/app-release.apk "build/fahemt-$ABI-release.apk"
+                return 0
+              fi
+              echo "$ABI attempt $i failed; waiting before retry..."
+              sleep $((i * 40))
+            done
+            return 1
+          }
+          build_one arm64-v8a android-arm64
+          build_one armeabi-v7a android-arm
+          ls -lh build/fahemt-*-release.apk
 
-      - name: Re-sign APK with v1 + v2 + v3 (explicit apksigner)
+      - name: Re-sign APKs with v1 + v2 + v3 (explicit apksigner)
         run: |
           # AGP بيتجاهل enableV1Signing لما minSdk >= 24 (minSdk عندنا 26)، فطلع البناء
-          # بـ v2+v3 بس وv1=false. نوقّع هنا صريحًا بنفس المفتاح الثابت بثلاث مخططات معًا،
-          # وده اللي بيخلّي أدوات فحص الـ APK (MT Manager) تقول «تم التحقق».
+          # بـ v2+v3 بس وv1=false. نوقّع هنا صريحًا بنفس المفتاح الثابت بثلاث مخططات معًا.
           set -e
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           APKSIGNER=$(ls -1 "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
@@ -201,17 +205,19 @@ jobs:
           KS_PASS=$(grep '^storePassword=' android/key.properties | cut -d= -f2-)
           KEY_PASS=$(grep '^keyPassword=' android/key.properties | cut -d= -f2-)
           KEY_ALIAS=$(grep '^keyAlias=' android/key.properties | cut -d= -f2-)
-          "$APKSIGNER" sign \
-            --ks android/app/release.jks \
-            --ks-pass "pass:$KS_PASS" \
-            --key-pass "pass:$KEY_PASS" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --min-sdk-version 26 \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            build/fahemt-arm64-v8a-release.apk
-          echo "re-signed with v1+v2+v3"
+          for ABI in arm64-v8a armeabi-v7a; do
+            "$APKSIGNER" sign \
+              --ks android/app/release.jks \
+              --ks-pass "pass:$KS_PASS" \
+              --key-pass "pass:$KEY_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --min-sdk-version 26 \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              "build/fahemt-$ABI-release.apk"
+            echo "re-signed $ABI with v1+v2+v3"
+          done
 
       - name: Build release AAB for Google Play (does not block the APK release)
         continue-on-error: true
@@ -224,68 +230,72 @@ jobs:
 
       - name: Create legacy asset copies for older app versions
         run: |
-          # الأجهزة اللي على نسخ قديمة بتدوّر على app-arm64-v8a-release.apk،
+          # الأجهزة اللي على نسخ قديمة بتدوّر على app-<abi>-release.apk،
           # فبننشر نفس الملفات بالأسماء القديمة كمان لحد ما كل الأجهزة تتحدّث.
-          cp build/fahemt-arm64-v8a-release.apk build/app-arm64-v8a-release.apk
+          for ABI in arm64-v8a armeabi-v7a; do
+            cp "build/fahemt-$ABI-release.apk" "build/app-$ABI-release.apk"
+          done
           if [ -f build/fahemt-release.aab ]; then cp build/fahemt-release.aab build/app-release.aab; fi
           ls -lh build/*.apk build/*.aab || true
 
-      - name: Verify versionCode and signature of the APK
+      - name: Verify versionCode, ABI and signature of both APKs
         run: |
           set -e
-          ls -lh build/fahemt-arm64-v8a-release.apk
-          echo "--- lib ABIs inside the APK ---"
-          ABIS=$(unzip -l build/fahemt-arm64-v8a-release.apk | sed -n 's#.*lib/\([^/]*\)/.*#\1#p' | sort -u | tr '\n' ' ')
-          echo "ABIs: $ABIS"
-          if [ "$(echo "$ABIS" | tr -d ' ')" != "arm64-v8a" ]; then
-            echo "::error::الـAPK فيه معماريات غير arm64-v8a: $ABIS"
-            exit 1
-          fi
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           AAPT=$(ls -1 "$SDK"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
           if [ -z "$AAPT" ]; then AAPT=$(ls -1 "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1); fi
-          echo "aapt: $AAPT"
-          if [ -n "$AAPT" ]; then
-            ACTUAL=$("$AAPT" dump badging build/fahemt-arm64-v8a-release.apk | head -1 | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
-            echo "versionCode in APK: $ACTUAL (expected $APP_VERSION_CODE)"
-            if [ "$ACTUAL" != "$APP_VERSION_CODE" ]; then
-              echo "::error::APK versionCode $ACTUAL != expected $APP_VERSION_CODE"
-              exit 1
-            fi
-          else
-            echo "::warning::aapt not found; skipped the in-APK versionCode assertion"
-          fi
           APKSIGNER=$(ls -1 "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           if [ -z "$APKSIGNER" ]; then APKSIGNER=$(find "$SDK" /opt -name apksigner -type f 2>/dev/null | sort | tail -1); fi
-          echo "apksigner: $APKSIGNER (sdk=$SDK)"
           if [ -z "$APKSIGNER" ]; then
             echo "::error::apksigner not found; refusing to publish an unverified APK"
             exit 1
           fi
-          "$APKSIGNER" verify --print-certs build/fahemt-arm64-v8a-release.apk | tee build/universal-certs.txt
-          # apksigner بيحكم على المخططات بالنسبة لـ minSdk في المانيفست (26)، فبيتحقق من v2/v3
-          # ويقول v1=false حتى لو التوقيع موجود. عشان نتحقق فعليًا من v1 نفحصه على مدى أقدم (21)،
-          # ونتأكد كمان إن ملفات JAR signature (META-INF/*.SF و *.RSA) موجودة في الـ zip.
-          "$APKSIGNER" verify --min-sdk-version 21 --verbose build/fahemt-arm64-v8a-release.apk | tee build/universal-verify.txt
-          echo "--- META-INF signature files ---"
-          unzip -l build/fahemt-arm64-v8a-release.apk | grep -E "META-INF/.*\.(SF|RSA|DSA|EC)$" || true
-          # لازم التوقيع يتحقق بثلاث مخططات معًا: v1 (JAR) + v2 + v3 بنفس المفتاح.
-          # v1 مطلوب لأن أدوات فحص الـ APK على أندرويد (MT Manager وغيرها) تقرأ v1 فقط.
-          for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
-            if grep -q "Verified using $scheme: true" build/universal-verify.txt; then
-              echo "signature OK: $scheme"
-            else
-              echo "::error::التوقيع بـ $scheme غير مُتحقَّق في الـ APK"
+          echo "aapt: $AAPT"; echo "apksigner: $APKSIGNER"
+          for ABI in arm64-v8a armeabi-v7a; do
+            APK="build/fahemt-$ABI-release.apk"
+            ls -lh "$APK"
+            echo "--- $ABI: lib ABIs inside the APK ---"
+            ABIS=$(unzip -l "$APK" | sed -n 's#.*lib/\([^/]*\)/.*#\1#p' | sort -u | tr '\n' ' ')
+            echo "ABIs: $ABIS"
+            if [ "$(echo "$ABIS" | tr -d ' ')" != "$ABI" ]; then
+              echo "::error::$APK فيه معماريات غير $ABI: $ABIS"
               exit 1
             fi
+            if [ -n "$AAPT" ]; then
+              ACTUAL=$("$AAPT" dump badging "$APK" | head -1 | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+              echo "versionCode in APK: $ACTUAL (expected $APP_VERSION_CODE)"
+              if [ "$ACTUAL" != "$APP_VERSION_CODE" ]; then
+                echo "::error::APK versionCode $ACTUAL != expected $APP_VERSION_CODE"
+                exit 1
+              fi
+            else
+              echo "::warning::aapt not found; skipped the in-APK versionCode assertion"
+            fi
+            "$APKSIGNER" verify --print-certs "$APK" | tee "build/$ABI-certs.txt"
+            # minSdk 26 بيخلي apksigner يقول v1=false؛ بنفحص v1 على مدى أقدم (21).
+            "$APKSIGNER" verify --min-sdk-version 21 --verbose "$APK" | tee "build/$ABI-verify.txt"
+            echo "--- $ABI META-INF signature files ---"
+            unzip -l "$APK" | grep -E "META-INF/.*\.(SF|RSA|DSA|EC)$" || true
+            for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
+              if grep -q "Verified using $scheme: true" "build/$ABI-verify.txt"; then
+                echo "signature OK ($ABI): $scheme"
+              else
+                echo "::error::التوقيع بـ $scheme غير مُتحقَّق في $ABI"
+                exit 1
+              fi
+            done
+            CERT=$("$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256 digest" | head -1 | sed 's/.*: //')
+            SHA=$(sha256sum "$APK" | awk '{print $1}')
+            SIZE=$(stat -c%s "$APK")
+            case "$ABI" in
+              arm64-v8a) SUFFIX=ARM64 ;;
+              armeabi-v7a) SUFFIX=V7A ;;
+            esac
+            echo "APK_SHA256_$SUFFIX=$SHA" >> "$GITHUB_ENV"
+            echo "APK_SIZE_$SUFFIX=$SIZE" >> "$GITHUB_ENV"
+            echo "CERT_SHA256=$CERT" >> "$GITHUB_ENV"
+            echo "$ABI cert=$CERT file=$SHA size=$SIZE"
           done
-          CERT=$("$APKSIGNER" verify --print-certs build/fahemt-arm64-v8a-release.apk | grep -i "SHA-256 digest" | head -1 | sed 's/.*: //')
-          SHA=$(sha256sum build/fahemt-arm64-v8a-release.apk | awk '{print $1}')
-          SIZE=$(stat -c%s build/fahemt-arm64-v8a-release.apk)
-          echo "CERT_SHA256=$CERT" >> "$GITHUB_ENV"
-          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
-          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
-          echo "cert=$CERT file=$SHA size=$SIZE"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -293,8 +303,10 @@ jobs:
           name: fahemt-release-apk-${{ github.run_number }}
           path: |
             build/fahemt-arm64-v8a-release.apk
+            build/fahemt-armeabi-v7a-release.apk
             build/fahemt-release.aab
             build/app-arm64-v8a-release.apk
+            build/app-armeabi-v7a-release.apk
             build/app-release.aab
           if-no-files-found: error
 
@@ -308,7 +320,7 @@ jobs:
           # النشر من main فقط هو «Latest»؛ أي بيلد من فرع تطوير يُنشر Pre-release للتجربة
           prerelease: ${{ github.ref_name != 'main' }}
           body: |
-            **ملف التثبيت الموصى به:** `fahemt-arm64-v8a-release.apk` — نسخة arm64-v8a (كل الأجهزة الحديثة)، موقّعة بمفتاح الإصدار الثابت.
+            **ملف التثبيت:** `fahemt-arm64-v8a-release.apk` للأجهزة 64-bit، و`fahemt-armeabi-v7a-release.apk` للأجهزة 32-bit — الاتنين موقّعين بنفس مفتاح الإصدار الثابت.
 
             | البيان | القيمة |
             |---|---|
@@ -316,17 +328,21 @@ jobs:
             | versionName | `${{ env.APP_VERSION_NAME }}` |
             | versionCode | `${{ env.APP_VERSION_CODE }}` |
             | SHA-256 للشهادة | `${{ env.CERT_SHA256 }}` |
-            | SHA-256 للملف | `${{ env.APK_SHA256 }}` |
-            | الحجم بالبايت | `${{ env.APK_SIZE }}` |
+            | SHA-256 (arm64-v8a) | `${{ env.APK_SHA256_ARM64 }}` |
+            | الحجم (arm64-v8a) | `${{ env.APK_SIZE_ARM64 }}` |
+            | SHA-256 (armeabi-v7a) | `${{ env.APK_SHA256_V7A }}` |
+            | الحجم (armeabi-v7a) | `${{ env.APK_SIZE_V7A }}` |
             | التوقيع | APK Signature Scheme v1 + v2 + v3 (نفس المفتاح) — `CN=Fahmt, O=Fahmt, C=EG` |
 
-            نسخة arm64-v8a واحدة فقط (مش split لكل المعماريات)، ورقم versionCode واحد متزايد لكل بناء (3000 + رقم التشغيل). الأجهزة 32-bit بس مش هتلاقي تحديث من داخل التطبيق.
+            نسختين: arm64-v8a و armeabi-v7a، ورقم versionCode واحد متزايد لكل بناء (3000 + رقم التشغيل). مستند التحديث بيحط خريطة `apks` بالاتنين، والتطبيق بياخد ملف معمارية جهازه.
 
             التحديث من داخل التطبيق بيدعم الإيقاف المؤقت والاستكمال من نفس البايت (HTTP Range)، وبيكمل في الخلفية بعد إغلاق التطبيق مع شريط تقدم في الإشعارات.
           files: |
             build/fahemt-arm64-v8a-release.apk
+            build/fahemt-armeabi-v7a-release.apk
             build/fahemt-release.aab
             build/app-arm64-v8a-release.apk
+            build/app-armeabi-v7a-release.apk
             build/app-release.aab
 
       # A-18 / A-06: نشر مانيفست أندرويد على الدومين (بيتخطّى لو المفتاح مش موجود).
@@ -339,7 +355,21 @@ jobs:
             echo "::warning::MANIFESTS_KEY مش موجود: مانيفست أندرويد ماترفعش."
             exit 0
           fi
-          BODY=$(jq -n             --arg versionName "$APP_VERSION_NAME"             --argjson versionCode "$APP_VERSION_CODE"             --arg url "https://github.com/mohamedragab24/mp42/releases/download/build-$APP_BUILD_N/fahemt-arm64-v8a-release.apk"             --arg sha256 "$APK_SHA256"             --argjson size "$APK_SIZE"             --arg notes "تحديث فهمت $APP_VERSION_NAME لأندرويد"             '{versionName:$versionName, versionCode:$versionCode, url:$url, sha256:$sha256, size:$size, notes:$notes, critical:false, mandatory:false}')
+          BASE="https://github.com/mohamedragab24/mp42/releases/download/build-$APP_BUILD_N"
+          U64="$BASE/fahemt-arm64-v8a-release.apk"
+          U32="$BASE/fahemt-armeabi-v7a-release.apk"
+          # خريطة apks بالمعماريتين: التطبيق بياخد ملف معمارية جهازه. جهاز مفيهوش
+          # مفتاح لمعماريته بيتخطى التحديث بدل ما ينزّل ملف غلط.
+          BODY=$(jq -n \
+            --arg versionName "$APP_VERSION_NAME" \
+            --argjson versionCode "$APP_VERSION_CODE" \
+            --arg u64 "$U64" --arg s64 "$APK_SHA256_ARM64" --argjson z64 "$APK_SIZE_ARM64" \
+            --arg u32 "$U32" --arg s32 "$APK_SHA256_V7A" --argjson z32 "$APK_SIZE_V7A" \
+            --arg notes "تحديث فهمت $APP_VERSION_NAME لأندرويد" \
+            '{versionName:$versionName, versionCode:$versionCode,
+              url:$u64, sha256:$s64, size:$z64,
+              apks:{arm64:{url:$u64,sha256:$s64,size:$z64},"armeabi-v7a":{url:$u32,sha256:$s32,size:$z32}},
+              notes:$notes, critical:false, mandatory:false}')
           echo "$BODY"
           curl -sS -X POST "https://www.fahemt.online/api/admin/manifests?platform=android" \
             -H "x-manifests-key: $MANIFESTS_KEY" -H 'Content-Type: application/json' \
