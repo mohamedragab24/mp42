@@ -34,6 +34,13 @@ UninstallDisplayName={#AppName}
 ; ملفات flutter build كاملة + VC++ runtime لو محتاجة
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
 
+[Registry]
+; W-49: تسجيل بروتوكول fahmny:// عشان روابط التطبيق تفتحه بعد التثبيت.
+Root: HKCU; Subkey: "Software\Classes\fahmny"; ValueType: string; ValueName: ""; ValueData: "URL:Fahemt Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\fahmny"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\fahmny\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
+Root: HKCU; Subkey: "Software\Classes\fahmny\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
+
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon

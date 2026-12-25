@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:app_links/app_links.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
+import 'desktop_routes.dart';
 import 'notification_router.dart';
 import 'pending_route.dart';
 
@@ -33,6 +36,25 @@ class DeepLinkService {
 
   void _handle(Uri uri, GoRouter router) {
     final host = uri.host;
+
+    // W-49: على ويندوز بنحوّل رابط الموبايل/الموقع لمسار سطح المكتب.
+    // (app_links بيدعم ويندوز، والبروتوكول fahmny مسجّل في windows/installer.iss.)
+    if (Platform.isWindows) {
+      final mobile = NotificationRouter.routeForLink(uri.toString());
+      final desktop = desktopRouteFor(mobile);
+      if (desktop != null && desktop.isNotEmpty) {
+        router.go(desktop);
+        return;
+      }
+      if (uri.scheme.toLowerCase() == 'fahmny' && uri.pathSegments.isNotEmpty) {
+        final asPath = '/$host/${uri.pathSegments.join('/')}';
+        final mapped = desktopRouteFor(asPath);
+        if (mapped != null && mapped.isNotEmpty) {
+          router.go(mapped);
+          return;
+        }
+      }
+    }
 
     // استفهام: fahmny://meeting/<id> | https://DOMAIN/requests/<id> | https://DOMAIN/meeting/<id>
     // لازم تفتح شاشة الاستفهام نفسها، مش الرئيسية.
