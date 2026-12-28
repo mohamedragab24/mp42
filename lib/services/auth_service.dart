@@ -1,4 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:firebase_auth/firebase_auth.dart';
+
+import 'rest_auth_service.dart';
+import 'auth_state.dart';
 
 class AuthService {
   // Lazy: constructing this service must be safe before Firebase Core is ready.
@@ -73,7 +78,14 @@ class AuthService {
     return _auth.currentUser?.emailVerified == true;
   }
 
-  Future<void> signOut() {
-    return _auth.signOut();
+  /// تسجيل خروج من أي منصة: على ويندوز FirebaseAuth مالوش تنفيذ، فبنمسح جلسة
+  /// REST من الملف المشفّر. على أندرويد/iOS زي الأول.
+  Future<void> signOut() async {
+    if (Platform.isWindows) {
+      await RestAuthService().signOut();
+      AuthState.markSignedOut();
+      return;
+    }
+    await _auth.signOut();
   }
 }

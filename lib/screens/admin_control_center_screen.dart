@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import '../services/admin_service.dart';
+import '../services/owner_profile_service.dart';
 import '../services/r2_worker_service.dart';
+import 'admin_stats_finance_screens.dart';
 
 class AdminControlCenterScreen extends StatefulWidget {
   const AdminControlCenterScreen({super.key});
@@ -21,6 +23,16 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
   final db = FirebaseFirestore.instance;
   final fn = FirebaseFunctions.instanceFor(region: 'us-central1');
   bool uploading = false;
+  /// المالك بس هو اللي بيشوف حسابات الأدمن ويضيف صلاحيات.
+  bool isOwner = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OwnerProfileService.myRole().then((role) {
+      if (mounted) setState(() => isOwner = role?.isOwner == true);
+    });
+  }
 
   Future<void> _ban(String uid) async {
     final reason = TextEditingController();
@@ -198,7 +210,21 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_meetings(), _courses(), _mufahems(), _users(), _notifications(), _admins(), _sessionRecordings()];
+    // A-14: كل تبويب شايل عنوانه، فإضافة تبويب مابتحركش أرقام الباقي.
+    final pages = <({String title, Widget page})>[
+      (title: 'المحاضرات', page: _meetings()),
+      (title: 'مراجعة الكورسات', page: _courses()),
+      (title: 'المفهّمين', page: _mufahems()),
+      (title: 'المستخدمون', page: _users()),
+      (title: 'الإشعارات', page: _notifications()),
+      if (isOwner) (title: 'حسابات الأدمن', page: _admins()),
+      (title: 'تسجيلات الاستفهام والشكاوى', page: _sessionRecordings()),
+      // A-14: توثيق الهوية + السجلات + الإحصائيات + المالية (كانوا على ويندوز بس).
+      (title: 'توثيق الهوية', page: _identityDocs()),
+      (title: 'السجلات', page: _adminLogs()),
+      (title: 'الإحصائيات', page: const AdminStatsTab()),
+      (title: 'المالية', page: const AdminFinanceTab()),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('مركز الاعتماد الموحد'),
@@ -210,20 +236,24 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _tab('المحاضرات', 0),
-                _tab('مراجعة الكورسات', 1),
-                _tab('المفهّمين', 2),
-                _tab('المستخدمون', 3),
-                _tab('الإشعارات', 4),
-                _tab('حسابات الأدمن', 5),
-                _tab('تسجيلات الاستفهام والشكاوى', 6),
+                for (var i = 0; i < pages.length; i++) _tab(pages[i].title, i),
               ],
             ),
           ),
-          Expanded(child: pages[tab]),
+          Expanded(child: pages[tab.clamp(0, pages.length - 1)].page),
         ],
       ),
     );
+  }
+
+  /// A-14: توثيق الهوية — قائمة الطلبات من adminGetIdentityDocs، وقبول/رفض بسبب.
+  Widget _identityDocs() {
+    return _IdentityDocsList(fn: fn, onChanged: () => setState(() {}));
+  }
+
+  /// A-14: السجلات — اعتماد / احتيال / جلسات.
+  Widget _adminLogs() {
+    return _AdminLogsTabs(fn: fn);
   }
 
   /// تسجيلات جلسات الاستفهام (للإدارة فقط) + الشكاوى: مشاهدة، وإنهاء الرد على الشكوى.
@@ -470,6 +500,233 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
               );
             }),
           ],
+        );
+      },
+    );
+  }
+}
+
+
+/// A-14: قائمة طلبات توثيق الهوية مع قبول/رفض بسبب إلزامي.
+class _IdentityDocsList extends StatefulWidget {
+  const _IdentityDocsList({required this.fn, required this.onChanged});
+  final FirebaseFunctions fn;
+  final VoidCallback onChanged;
+
+  @override
+  State<_IdentityDocsList> createState() => _IdentityDocsListState();
+}
+
+class _IdentityDocsListState extends State<_IdentityDocsList> {
+  List<Map<String, dynamic>> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await widget.fn.httpsCallable('adminGetIdentityDocs').call<Map<String, dynamic>>({});
+      final raw = r.data['items'] ?? r.data['docs'] ?? r.data['requests'] ?? r.data['users'];
+      if (!mounted) return;
+      setState(() {
+        _items = (raw is List ? raw : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تحميل الطلبات: $e';
+      });
+    }
+  }
+
+  Future<void> _decide(Map<String, dynamic> doc, bool approve) async {
+    final uid = (doc['uid'] ?? doc['id'] ?? '').toString();
+    if (uid.isEmpty) return;
+    String reason = '';
+    if (!approve) {
+      final ctrl = TextEditingController();
+      final r = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('سبب الرفض'),
+          content: TextField(controller: ctrl, maxLines: 3, autofocus: true, decoration: const InputDecoration(labelText: 'السبب (إلزامي)')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('رفض')),
+          ],
+        ),
+      );
+      ctrl.dispose();
+      if (r == null || r.isEmpty) return;
+      reason = r;
+    }
+    try {
+      await widget.fn.httpsCallable('adminDecideIdentity').call<Map<String, dynamic>>({
+        'uid': uid,
+        'decision': approve ? 'approved' : 'rejected',
+        if (reason.isNotEmpty) 'reason': reason,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(approve ? 'اتقبل التوثيق.' : 'اترفض التوثيق.')));
+      widget.onChanged();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر الحفظ: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_error!, textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+        ]),
+      );
+    }
+    if (_items.isEmpty) return const Center(child: Text('مفيش طلبات توثيق.'));
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: _items.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (ctx, i) {
+        final d = _items[i];
+        final name = (d['fullName'] ?? d['name'] ?? d['uid'] ?? '').toString();
+        final front = (d['frontUrl'] ?? d['idFrontUrl'] ?? '').toString();
+        final back = (d['backUrl'] ?? d['idBackUrl'] ?? d['selfieUrl'] ?? '').toString();
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: const TextStyle(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Row(children: [
+                if (front.isNotEmpty)
+                  Expanded(child: Image.network(front, height: 120, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 120))),
+                if (front.isNotEmpty && back.isNotEmpty) const SizedBox(width: 8),
+                if (back.isNotEmpty)
+                  Expanded(child: Image.network(back, height: 120, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 120))),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                FilledButton.icon(onPressed: () => _decide(d, true), icon: const Icon(Icons.check, size: 18), label: const Text('قبول')),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(onPressed: () => _decide(d, false), icon: const Icon(Icons.close, size: 18), label: const Text('رفض')),
+              ]),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A-14: سجلات الاعتماد والاحتيال والجلسات.
+class _AdminLogsTabs extends StatelessWidget {
+  const _AdminLogsTabs({required this.fn});
+  final FirebaseFunctions fn;
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: Column(children: [
+        const TabBar(tabs: [Tab(text: 'الاعتماد'), Tab(text: 'الاحتيال'), Tab(text: 'الجلسات')]),
+        Expanded(
+          child: TabBarView(children: [
+            _logList('adminApprovalLog', const ['action', 'byName', 'targetName', 'reason']),
+            _logList('adminListFraudLog', const ['type', 'uid', 'reason', 'details']),
+            _logList('adminSessionLogs', const ['sessionId', 'uid', 'event', 'reason']),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _logList(String fnName, List<String> fields) => _AdminLogList(fn: fn, fnName: fnName, fields: fields);
+}
+
+class _AdminLogList extends StatefulWidget {
+  const _AdminLogList({required this.fn, required this.fnName, required this.fields});
+  final FirebaseFunctions fn;
+  final String fnName;
+  final List<String> fields;
+
+  @override
+  State<_AdminLogList> createState() => _AdminLogListState();
+}
+
+class _AdminLogListState extends State<_AdminLogList> {
+  List<Map<String, dynamic>> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final r = await widget.fn.httpsCallable(widget.fnName).call<Map<String, dynamic>>({});
+      final raw = r.data['items'] ?? r.data['logs'] ?? r.data['sessions'];
+      if (!mounted) return;
+      setState(() {
+        _items = (raw is List ? raw : const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تحميل السجل: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_error!, textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+        ]),
+      );
+    }
+    if (_items.isEmpty) return const Center(child: Text('السجل فاضي.'));
+    return ListView.separated(
+      padding: const EdgeInsets.all(12),
+      itemCount: _items.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (ctx, i) {
+        final m = _items[i];
+        final parts = [for (final f in widget.fields) if ((m[f] ?? '').toString().isNotEmpty) '${m[f]}'];
+        return ListTile(
+          dense: true,
+          title: Text(parts.isEmpty ? '—' : parts.join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
         );
       },
     );

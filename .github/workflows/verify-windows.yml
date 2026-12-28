@@ -1,0 +1,217 @@
+name: Verify Windows app starts (Firebase init)
+
+# تحقق آلي من غير جهاز محمد: بنسطّب المثبّت صامت على رانر ويندوز، بنشغّل التطبيق،
+# وبنجمع كل أثر ممكن (stdout/stderr، ملفات التطبيق، Event Log، WER، وسكرين شوت).
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/windows-desktop]
+    paths:
+      - '.github/workflows/verify-windows.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # بنجيب الـartifact من آخر بيلد ويندوز ناجح تلقائيًا (مش run-id ثابت)،
+      # عشان التحقق دايمًا يشتغل على أحدث نسخة من غير تعديل يدوي.
+      - name: Find the latest successful Windows build
+        id: latestbuild
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $runs = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' } `
+            -Uri "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build-windows.yml/runs?status=success&per_page=1"
+          $id = $runs.workflow_runs[0].id
+          if (-not $id) { Write-Error 'no successful Windows build found'; exit 1 }
+          Write-Host "using build run $id ($($runs.workflow_runs[0].head_sha))"
+          "run_id=$id" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Download the installer artifact from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: FahemtSetup-windows
+          run-id: ${{ steps.latestbuild.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: installer
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          Get-ChildItem installer
+          $exe = (Get-ChildItem installer -Filter *.exe | Select-Object -First 1).FullName
+          Write-Host "installing $exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=C:\install.log' -Wait -PassThru
+          Write-Host "installer exit: $($p.ExitCode)"
+          Get-ChildItem "${env:ProgramFiles}\Fahemt" | Select-Object Name,Length | Format-Table
+
+      - name: Run the app for 45 seconds
+        shell: pwsh
+        run: |
+          # اسم الـexe بييجي من اسم مشروع Flutter مش من المثبّت، فبندوّر عليه بدل ما نفترضه.
+          $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
+                   Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
+          if (-not $exe) { Write-Error 'no application exe found after install'; exit 1 }
+          Write-Host "launching $exe"
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput C:\applog\stdout.txt -RedirectStandardError C:\applog\stderr.txt
+          Start-Sleep -Seconds 30
+          $proc = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($proc) {
+            Write-Host "PROCESS_ALIVE pid=$($p.Id) title='$($proc.MainWindowTitle)' hwnd=$($proc.MainWindowHandle)"
+          } else {
+            Write-Host "PROCESS_EXITED code=$($p.ExitCode)"
+          }
+          Start-Sleep -Seconds 15
+          $proc2 = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($proc2) { Write-Host "STILL_ALIVE_AFTER_45S title='$($proc2.MainWindowTitle)' hwnd=$($proc2.MainWindowHandle)" } else { Write-Host 'DIED_BEFORE_45S' }
+          Get-Process | Select-Object Id,ProcessName,MainWindowTitle | Where-Object { $_.MainWindowTitle } | Format-Table -AutoSize
+          # التصوير بيحصل هنا في نفس الخطوة اللي شغّلت التطبيق، لأن مقبض النافذة
+          # بيبقى متاح هنا (خطوة تانية بعدها بتلاقي العملية نفسها مش موجودة).
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $live = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($live) {
+            Write-Host "capture: fahemt alive pid=$($p.Id) hwnd=$($live.MainWindowHandle)"
+            try { $ok = (New-Object -ComObject WScript.Shell).AppActivate($p.Id); Write-Host "AppActivate=$ok" } catch { Write-Host "activate failed: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 3
+          } else {
+            Write-Host 'capture: fahemt is gone before capture'
+          }
+          $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          Write-Host "screen $($vs.Width)x$($vs.Height)"
+          $bmp = New-Object System.Drawing.Bitmap $vs.Width, $vs.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($vs.Location, [System.Drawing.Point]::Empty, $vs.Size)
+          $bmp.Save('C:\applog\screen-full.png', [System.Drawing.Imaging.ImageFormat]::Png)
+          Write-Host 'screen-full.png saved'
+
+      # تحقق كامل من تسجيل الدخول (طلب محمد ٢٣ ديسمبر): بيكتب إيميل وباسورد حساب
+      # الاختبار في شاشة الدخول، يدوس دخول، ويصوّر النتيجة. الإيميل والباسورد من
+      # GitHub Secrets (WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD) — مفيش أي قيمة
+      # في الكود ولا في اللوج، والكتابة بتحصل عبر الحافظة عشان الرموز ماتتفسرش.
+      # معيار النجاح: التطبيق يكتب ملف الجلسة fahemt_session.json في بيانات المستخدم.
+      # تحقق كامل من مسار الدخول (طلب محمد ٢٣ ديسمبر): التطبيق نفسه بيشغّل
+      # RestAuthService.signIn ثم desktopBootstrap في وضع تشخيص (FAHEMT_SELF_TEST_LOGIN=1)
+      # وبيطبع سطر نتيجة واحد. الإيميل والباسورد من GitHub Secrets ومابيتطبعوش.
+      # البناء بيفشل لو السطر مش SELFTEST_LOGIN_OK.
+      - name: Sign in with the test account (app self-test)
+        shell: pwsh
+        env:
+          TEST_EMAIL: ${{ secrets.WINDOWS_TEST_EMAIL }}
+          TEST_PASSWORD: ${{ secrets.WINDOWS_TEST_PASSWORD }}
+        run: |
+          if (-not $env:TEST_EMAIL -or -not $env:TEST_PASSWORD) {
+            Write-Error 'secrets WINDOWS_TEST_EMAIL / WINDOWS_TEST_PASSWORD are missing'
+            exit 1
+          }
+          Get-Process fahemt -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $exe = (Get-ChildItem "${env:ProgramFiles}\Fahemt" -Filter *.exe |
+                   Where-Object { $_.Name -notlike 'unins*' } | Select-Object -First 1).FullName
+          if (-not $exe) { Write-Error 'no application exe found after install'; exit 1 }
+
+          $env:FAHEMT_SELF_TEST_LOGIN = '1'
+          $env:FAHEMT_SELF_TEST_LOGOUT = '1'
+          $env:FAHEMT_TEST_EMAIL = $env:TEST_EMAIL
+          $env:FAHEMT_TEST_PASSWORD = $env:TEST_PASSWORD
+          $outFile = 'C:\applog\selftest.txt'
+          $errFile = 'C:\applog\selftest-err.txt'
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+          $p | Wait-Process -Timeout 90 -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+          $lines = Get-Content $outFile -ErrorAction SilentlyContinue
+          $result = $lines | Where-Object { $_ -match 'SELFTEST_LOGIN_(OK|FAIL)' } | Select-Object -Last 1
+          Write-Host "self-test result: $result"
+          if (-not $result) {
+            Write-Host '--- stdout ---'; $lines | Select-Object -Last 20
+            Write-Host '--- stderr ---'; Get-Content $errFile -ErrorAction SilentlyContinue | Select-Object -Last 20
+            Write-Error 'LOGIN FAILED: the app did not print a self-test result'
+            exit 1
+          }
+          if ($result -notmatch 'SELFTEST_LOGIN_OK') {
+            Write-Error "LOGIN FAILED: $result"
+            exit 1
+          }
+          $encLine = $lines | Where-Object { $_ -match 'SELFTEST_SESSION_FILE' } | Select-Object -Last 1
+          Write-Host "session file check: $encLine"
+          if ($encLine -match 'plaintext=True') {
+            Write-Error 'SECURITY: session file contains plaintext tokens'
+            exit 1
+          }
+          if ($encLine -notmatch 'enc=dpapi') {
+            Write-Error "SECURITY: session file is not DPAPI-encrypted ($encLine)"
+            exit 1
+          }
+          $logoutLine = $lines | Where-Object { $_ -match 'SELFTEST_LOGOUT_' } | Select-Object -Last 1
+          Write-Host "logout check: $logoutLine"
+          if ($logoutLine -notmatch 'SELFTEST_LOGOUT_OK') {
+            Write-Error "LOGOUT FAILED: $logoutLine"
+            exit 1
+          }
+          $leftover = Get-ChildItem $env:APPDATA -Recurse -Filter fahemt_session.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($leftover) {
+            Write-Error "LOGOUT FAILED: session file still on disk at $($leftover.FullName)"
+            exit 1
+          }
+          Write-Host 'LOGIN OK + LOGOUT OK + SESSION ENCRYPTED'
+
+      - name: Check whether the app is still running (late)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $late = Get-Process -Name fahemt -ErrorAction SilentlyContinue
+          if ($late) {
+            "alive_late pid=$($late.Id) title='$($late.MainWindowTitle)' hwnd=$($late.MainWindowHandle)" | Tee-Object -FilePath C:\applog\alive-late.txt
+          } else {
+            'GONE_LATE: fahemt process no longer running' | Tee-Object -FilePath C:\applog\alive-late.txt
+          }
+
+      - name: Collect logs and dumps
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\applog | Out-Null
+          foreach ($d in @("$env:LOCALAPPDATA\Fahemt", "$env:APPDATA\Fahemt")) {
+            if (Test-Path $d) { Copy-Item $d C:\applog\ -Recurse -Force; Write-Host "copied $d" } else { Write-Host "missing $d" }
+          }
+          Get-WinEvent -LogName Application -MaxEvents 40 |
+            Where-Object { $_.Message -match 'fahemt' } |
+            ForEach-Object { "EVENT $($_.TimeCreated) $($_.LevelDisplayName) $($_.Message)" } |
+            Out-File C:\applog\events.txt -Encoding utf8
+          if (Test-Path 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive') {
+            Get-ChildItem 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive' -Recurse -File |
+              Where-Object { $_.Name -match 'fahemt|Report.wer' } |
+              ForEach-Object { $_.FullName; Get-Content $_.FullName -ErrorAction SilentlyContinue } |
+              Out-File C:\applog\wer.txt -Encoding utf8
+          }
+          Get-ChildItem C:\applog -Recurse | Select-Object FullName,Length | Format-Table
+
+      - name: Look for Firebase symptoms
+        shell: pwsh
+        run: |
+          $patterns = 'Unsupported operation','Firebase is not configured','MissingPluginException','no-app','channel-error','firebase'
+          foreach ($f in Get-ChildItem C:\applog -Recurse -File -Include *.txt,*.json,*.log) {
+            Write-Host "== $($f.FullName)"
+            Get-Content $f.FullName -TotalCount 40 -ErrorAction SilentlyContinue
+            Select-String -Path $f.FullName -Pattern $patterns -SimpleMatch -ErrorAction SilentlyContinue |
+              ForEach-Object { "MATCH: $($_.Line)" }
+          }
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-verify-evidence
+          path: |
+            C:\applog\**
+            C:\install.log
+          if-no-files-found: warn

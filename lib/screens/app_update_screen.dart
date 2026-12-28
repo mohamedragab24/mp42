@@ -1,11 +1,14 @@
+import 'dart:io' show File, Platform;
 import '../widgets/smart_image.dart';
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:ota_update/ota_update.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../services/app_update_service.dart';
+import '../services/update_downloader.dart';
+import '../services/update_session.dart';
+import '../services/update_verifier.dart';
+import '../update/windows_updater.dart';
 
 /// ألوان المنصة (نفس ألوان الموقع: أزرق سماوي + برتقالي).
 class _C {
@@ -18,62 +21,238 @@ class _C {
   static const soft = Color(0xFFEEF4F6);
 }
 
-/// شاشة التحديث بملء الصفحة: صورة + عنوان + وصف + تنزيل وتثبيت.
+/// شاشة التحديث بملء الصفحة: صورة + عنوان + وصف + تنزيل (بإيقاف واستكمال) وتثبيت.
 /// - إجباري: لا يوجد زر تخطي ولا رجوع.
 /// - اختياري: زر «تخطي الآن».
+///
+/// التنزيل نفسه يجري في خدمة أمامية داخل أندرويد (UpdateDownloadService):
+/// يحفظ عدد البايتات على القرص، يستكمل بـ HTTP Range، يكمل بعد إغلاق التطبيق،
+/// ويعرض شريط تقدم في الإشعارات.
 class AppUpdateScreen extends StatefulWidget {
   final AppUpdateInfo update;
   final VoidCallback? onSkip;
-  const AppUpdateScreen({super.key, required this.update, this.onSkip});
+
+  /// يُستبدل في الاختبارات بنسخة وهمية.
+  final UpdateDownloaderBase? downloader;
+
+  const AppUpdateScreen({super.key, required this.update, this.onSkip, this.downloader});
 
   @override
   State<AppUpdateScreen> createState() => _AppUpdateScreenState();
 }
 
 class _AppUpdateScreenState extends State<AppUpdateScreen> {
-  bool _busy = false;
-  int _progress = 0;
+  // ويندوز مالوش الخدمة الأصلية بتاعة أندرويد، فبنستخدم تنزيل Dart (WindowsUpdateDownloader).
+  late final UpdateDownloaderBase _dl = widget.downloader ??
+      (Platform.isWindows ? WindowsUpdateDownloader.instance : UpdateDownloader.instance);
+
+  UpdateDownloadState _state = const UpdateDownloadState();
+  Timer? _poll;
+  bool _starting = false;
+  bool _autoInstallTried = false;
   String? _error;
-  bool _installing = false;
-  StreamSubscription<OtaEvent>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
 
   @override
   void dispose() {
-    _sub?.cancel();
+    _poll?.cancel();
     super.dispose();
   }
 
-  /// التنزيل يتم خارج التطبيق (المتصفح/مدير التنزيلات) بدل إضافة ota_update التي تسببت في توقف التطبيق عند تسليم التثبيت.
+  /// يستعيد حالة تنزيل سابقة (متوقف/مكتمل/جارٍ) حتى لو التطبيق اتقفل وفتح تاني.
+  Future<void> _restore() async {
+    try {
+      final s = await _dl.status();
+      if (!mounted) return;
+      if (s.status == UpdateDownloadStatus.idle) return;
+      if (s.versionCode != 0 && s.versionCode != widget.update.versionCode) return;
+      setState(() => _state = s);
+      if (s.status == UpdateDownloadStatus.downloading) _startPolling();
+      if (s.status == UpdateDownloadStatus.completed) _onCompleted();
+    } catch (_) {
+      // المنصة غير متاحة (اختبار/سطح مكتب): لا شيء نستعيده
+    }
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(milliseconds: 700), (_) async {
+      try {
+        final s = await _dl.status();
+        if (!mounted) return;
+        final wasActive = _state.status;
+        setState(() => _state = s);
+        if (s.status == UpdateDownloadStatus.completed) {
+          _poll?.cancel();
+          if (wasActive != UpdateDownloadStatus.completed) _onCompleted();
+        } else if (s.status == UpdateDownloadStatus.failed) {
+          _poll?.cancel();
+        } else if (!s.isActive) {
+          _poll?.cancel();
+        }
+      } catch (_) {
+        _poll?.cancel();
+      }
+    });
+  }
+
+  /// اكتمل التنزيل: بنتحقق من الحجم والبصمة قبل أي تثبيت، وبعدها بنفتح المثبّت.
+  Future<void> _onCompleted() async {
+    if (_autoInstallTried) return;
+    _autoInstallTried = true;
+    if (UpdateSession.isHandled(widget.update.versionCode)) return;
+    final ok = await _verifyDownloaded();
+    if (!ok || !mounted) return;
+    _install();
+  }
+
+  /// التحقق من الملف المنزّل مقابل مستند التحديث (الحجم + sha256).
+  /// لو مش مطابق: بنمسح الملف وبنرفض التثبيت.
+  Future<bool> _verifyDownloaded() async {
+    final path = _state.path;
+    if (path == null || path.isEmpty) return false;
+    final u = widget.update;
+    final v = await UpdateVerifier.verify(
+      path: path,
+      expectedSize: u.apkSize,
+      expectedSha256: u.sha256,
+    );
+    if (!v.ok) {
+      // A-06: مستند بدون sha256 → منع التثبيت من غير ما نمسح الملف القديم.
+      if (v.reason == 'missing-hash') {
+        UpdateSession.markHandled(u.versionCode);
+        if (mounted) {
+          setState(() {
+            _error = 'التحديث ده مش متحقق (مفيش بصمة ملف في مستند التحديث)، فمش هنثبّته. بلّغنا والمشكلة هتتصلح.';
+          });
+        }
+        return false;
+      }
+      try {
+        await File(path).delete();
+      } catch (_) {}
+      UpdateSession.markHandled(u.versionCode);
+      if (mounted) {
+        setState(() {
+          _state = const UpdateDownloadState();
+          _error = 'الملف المنزّل مش مطابق للتحديث (${v.reason}). اتمسح، ومش هنثبّت حاجة مش متأكدين منها. جرّب تنزّله تاني.';
+        });
+      }
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _askNotificationPermission() async {
+    // إشعار التقدم لا يظهر على أندرويد 13+ بدون إذن الإشعارات
+    try {
+      final st = await Permission.notification.status;
+      if (!st.isGranted) await Permission.notification.request();
+    } catch (_) {}
+  }
+
   Future<void> _start() async {
-    setState(() { _busy = true; _installing = false; _progress = 0; _error = null; });
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    await _askNotificationPermission();
     try {
       final u = widget.update;
+
       final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (url.trim().isEmpty) {
+        setState(() {
+          _starting = false;
+          _error = 'مفيش رابط تنزيل متاح للتحديث ده. جرّب «تحقق من التحديث» تاني.';
+        });
+        return;
+      }
+
+      // التنزيل جوه التطبيق على المنصتين: أندرويد عبر خدمة أصلية، وويندوز عبر Dart.
+      final s = await _dl.start(
+        url: url,
+        versionCode: u.versionCode,
+        versionName: u.versionName,
+        total: u.apkSize,
+        expectedSize: u.apkSize,
+        expectedSha256: u.sha256,
+      );
       if (!mounted) return;
       setState(() {
-        _busy = false;
-        _installing = ok;
-        _error = ok ? null : 'تعذر فتح رابط التنزيل. أعد المحاولة.';
+        _starting = false;
+        _state = s;
       });
+      _startPolling();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _error = 'تعذر بدء التنزيل. تأكد من الإنترنت ثم أعد المحاولة.';
+      });
+    }
+  }
+
+  Future<void> _pause() async {
+    try {
+      final s = await _dl.pause();
+      if (!mounted) return;
+      setState(() => _state = s);
+      _startPolling(); // قد يستغرق ثانية ليقفل الاتصال ويحفظ العدد
+    } catch (_) {}
+  }
+
+  Future<void> _resume() async {
+    try {
+      final s = await _dl.resume();
+      if (!mounted) return;
+      setState(() => _state = s);
+      _startPolling();
+    } catch (_) {}
+  }
+
+  Future<void> _cancel() async {
+    try {
+      final s = await _dl.cancel();
+      _poll?.cancel();
+      if (!mounted) return;
+      setState(() => _state = s);
+    } catch (_) {}
+  }
+
+  Future<void> _install() async {
+    final path = _state.path;
+    if (path == null || path.isEmpty) {
+      setState(() => _error = 'ملف التحديث غير موجود. اضغط «تحديث الآن» لتنزيله من جديد.');
+      return;
+    }
+    // منع حلقة التنزيل/التثبيت في نفس الجلسة: بعد أول محاولة مش بنعيدها لوحدنا.
+    UpdateSession.markHandled(widget.update.versionCode);
+    try {
+      final r = await _dl.install(path);
+      if (!mounted) return;
+      if (r == 'needPermission') {
+        setState(() => _error =
+            'اسمح لفهمت بتثبيت التطبيقات من الشاشة اللي اتفتحت، ثم ارجع واضغط «تثبيت التحديث».');
+      } else if (r == 'missing') {
+        setState(() => _error = 'ملف التحديث غير موجود. اضغط «تحديث الآن» لتنزيله من جديد.');
+      } else if (r == 'failed') {
+        setState(() => _error = _state.error ??
+            'الملف مش مطابق للتحديث فمش هنثبّته. اضغط «تحديث الآن» لتنزيله من جديد.');
+      } else {
+        setState(() => _error = null);
+      }
     } catch (_) {
-      if (mounted) setState(() { _busy = false; _installing = false; _error = 'تعذر الحصول على رابط التحديث. تأكد من الإنترنت ثم أعد المحاولة.'; });
+      if (mounted) setState(() => _error = 'تعذر بدء التثبيت. أعد المحاولة.');
     }
   }
 
-  String _mb(double bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
-
-  /// نص الحالة: النسبة + الميجابايت المنزّلة من الإجمالي، وحالة التثبيت.
-  String _statusText(AppUpdateInfo u) {
-    if (_installing) return 'بدأ التنزيل في المتصفح. بعد انتهائه افتح الملف من إشعارات التنزيل واضغط «تثبيت».';
-    if (_progress <= 0) return 'جارٍ الاتصال وبدء التنزيل...';
-    final total = u.apkSize;
-    if (total > 0) {
-      final done = total * _progress / 100;
-      return 'جارٍ التنزيل $_progress% • ${_mb(done)} من ${_mb(total.toDouble())} ميجا';
-    }
-    return 'جارٍ التنزيل $_progress%';
-  }
+  String _mb(num bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
 
   String _size(int b) {
     if (b <= 0) return '';
@@ -81,12 +260,35 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} ميجا';
   }
 
+  String _statusText(AppUpdateInfo u) {
+    final s = _state;
+    final total = s.total > 0 ? s.total : u.apkSize;
+    switch (s.status) {
+      case UpdateDownloadStatus.downloading:
+        if (total > 0) {
+          return 'جارٍ التنزيل ${s.percent}% • ${_mb(s.bytes)} من ${_mb(total)} ميجا';
+        }
+        return 'جارٍ التنزيل • ${_mb(s.bytes)} ميجا';
+      case UpdateDownloadStatus.paused:
+        return 'متوقف مؤقتًا عند ${_mb(s.bytes)} ميجا • هيستكمل من نفس النقطة';
+      case UpdateDownloadStatus.completed:
+        return 'تم تنزيل ${_mb(s.bytes)} ميجا • أكمل التثبيت من نافذة أندرويد';
+      case UpdateDownloadStatus.failed:
+        return 'التنزيل اتوقف. اضغط «استكمال» لمحاولة الإكمال من نفس النقطة.';
+      default:
+        return '';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.update;
     final mandatory = u.mandatory;
     final hasImage = u.imageUrl.isNotEmpty;
-    final height = MediaQuery.of(context).size.height;
+    final s = _state;
+    final busy = _starting || s.status == UpdateDownloadStatus.downloading;
+    final showBar = s.isActive || s.status == UpdateDownloadStatus.completed || _starting;
+
     return PopScope(
       canPop: !mandatory,
       child: Directionality(
@@ -128,7 +330,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12.5)),
                               )
                             : TextButton(
-                                onPressed: _busy ? null : widget.onSkip,
+                                onPressed: busy ? null : widget.onSkip,
                                 style: TextButton.styleFrom(
                                   foregroundColor: Colors.white,
                                   backgroundColor: Colors.black38,
@@ -147,16 +349,6 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                     const SizedBox(height: 6),
                     Text('الإصدار ${u.versionName}${_size(u.apkSize).isEmpty ? '' : ' • ${_size(u.apkSize)}'}',
                         style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
-                    if (u.description.trim().isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: height * .26),
-                        child: SingleChildScrollView(
-                          child: Text(u.description.trim(),
-                              style: const TextStyle(height: 1.8, color: Colors.white, fontSize: 15)),
-                        ),
-                      ),
-                    ],
                     if (mandatory) ...[
                       const SizedBox(height: 12),
                       const Text('يجب تحديث التطبيق للمتابعة.',
@@ -167,42 +359,107 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       Text(_error!, style: const TextStyle(color: Color(0xFFFF8A8A), fontWeight: FontWeight.w700)),
                     ],
                     const SizedBox(height: 18),
-                    if (_busy || _installing) ...[
+                    if (showBar) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(99),
                         child: LinearProgressIndicator(
-                          value: _installing ? 0.0 : (_progress > 0 ? _progress / 100 : null),
+                          value: s.status == UpdateDownloadStatus.completed
+                              ? 1.0
+                              : (s.total > 0 ? s.fraction : null),
                           minHeight: 10,
                           backgroundColor: Colors.white24,
                           valueColor: const AlwaysStoppedAnimation(_C.primary),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text(_statusText(u),
-                          style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                      // A-12: مستند من غير apkSize → مفيش نسبة، فنعرض الحجم المتحمّل.
+                      if (s.total <= 0 && s.status == UpdateDownloadStatus.downloading)
+                        Text('بيتنزّل… ${_mb(s.bytes)} ميجا',
+                            style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                      Text(_statusText(u), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
+                      if (s.status == UpdateDownloadStatus.downloading || s.status == UpdateDownloadStatus.paused) ...[
+                        const SizedBox(height: 4),
+                        const Text('التنزيل بيكمل في الخلفية ولو قفلت التطبيق، والتقدم بيبان في الإشعارات.',
+                            style: TextStyle(color: Colors.white54, fontWeight: FontWeight.w600, fontSize: 12)),
+                      ],
                       const SizedBox(height: 12),
                     ],
-                    SizedBox(
-                      height: 56,
-                      child: ElevatedButton.icon(
-                        onPressed: _busy ? null : _start,
-                        icon: const Icon(Icons.system_update_rounded),
-                        label: Text(_error != null ? 'إعادة المحاولة' : (_installing ? 'فتح رابط التنزيل مرة أخرى' : 'تحديث الآن'),
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _C.primary,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: _C.primary.withOpacity(.5),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                        ),
-                      ),
-                    ),
+                    ..._buttons(u),
                   ]),
                 ),
               ),
             ]),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// الأزرار حسب الحالة: تنزيل / إيقاف مؤقت / استكمال / تثبيت.
+  List<Widget> _buttons(AppUpdateInfo u) {
+    final s = _state;
+    final primary = _primaryButton(u);
+    if (s.status == UpdateDownloadStatus.downloading || s.status == UpdateDownloadStatus.paused) {
+      return [
+        primary,
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 44,
+          child: TextButton.icon(
+            onPressed: _cancel,
+            icon: const Icon(Icons.close_rounded, size: 18),
+            label: const Text('إلغاء التنزيل', style: TextStyle(fontWeight: FontWeight.w800)),
+            style: TextButton.styleFrom(foregroundColor: Colors.white70),
+          ),
+        ),
+      ];
+    }
+    return [primary];
+  }
+
+  Widget _primaryButton(AppUpdateInfo u) {
+    final s = _state;
+    late final IconData icon;
+    late final String label;
+    VoidCallback? onTap;
+
+    if (_starting) {
+      icon = Icons.downloading_rounded;
+      label = 'جارٍ بدء التنزيل...';
+    } else if (s.status == UpdateDownloadStatus.downloading) {
+      icon = Icons.pause_circle_filled_rounded;
+      label = 'إيقاف مؤقت';
+      onTap = _pause;
+    } else if (s.status == UpdateDownloadStatus.paused) {
+      icon = Icons.play_circle_fill_rounded;
+      label = 'استكمال التنزيل';
+      onTap = _resume;
+    } else if (s.status == UpdateDownloadStatus.completed) {
+      icon = Icons.system_update_rounded;
+      label = 'تثبيت التحديث';
+      onTap = _install;
+    } else if (s.status == UpdateDownloadStatus.failed) {
+      icon = Icons.refresh_rounded;
+      label = 'استكمال التنزيل';
+      onTap = _resume;
+    } else {
+      icon = Icons.system_update_rounded;
+      label = 'تحديث الآن';
+      onTap = _start;
+    }
+
+    return SizedBox(
+      height: 56,
+      child: ElevatedButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon),
+        label: Text(label, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _C.primary,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: _C.primary.withOpacity(.5),
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         ),
       ),
     );

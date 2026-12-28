@@ -1,16 +1,25 @@
 import '../widgets/copy_error.dart';
 import '../services/session_recorder.dart';
+import '../services/session_telemetry.dart';
+import '../services/desktop_screen_share.dart';
+import '../services/auth_state.dart';
+import '../services/istifham_session_service.dart';
+import '../services/pricing_service.dart';
+import '../services/pip_service.dart';
 import '../services/api_functions.dart';
 import 'package:go_router/go_router.dart';
 import '../widgets/post_session_prompt.dart';
 import '../widgets/moving_watermark.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import '../widgets/smart_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/media_upload.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +50,10 @@ class AgoraMeetingRoom extends StatefulWidget {
   final Future<void> Function(List<Map<String, dynamic>> messages)? onSaveChat;
   // جلسة استفهام (محاضرة): تُسجَّل تلقائيًا للإدارة، ويُطلب من الطرفين اختيار حفظها
   final String? requestId;
+  /// نهاية الجلسة كما يحسبها السيرفر (sessionEndsAtMs) ووقت السيرفر وقت الدخول،
+  /// عشان العدّاد يتحسب من ساعة السيرفر مش من ساعة الجهاز.
+  final int? sessionEndsAtMs;
+  final int? serverNowMs;
 
   const AgoraMeetingRoom({
     super.key,
@@ -56,6 +69,8 @@ class AgoraMeetingRoom extends StatefulWidget {
     this.record = false,
     this.onSaveChat,
     this.requestId,
+    this.sessionEndsAtMs,
+    this.serverNowMs,
   });
 
   @override
@@ -95,6 +110,9 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   }
   final Set<int> _remoteUsers = <int>{};
   bool _joined = false;
+  // معرّف كل مشارك على المنصة (Firebase) مقابل رقمه في Agora — لسجل الجلسات.
+  final Map<int, String> _peerUid = <int, String>{};
+  final Set<int> _joinLoggedWithUid = <int>{};
   bool _muted = true; // مقفول افتراضيًا
   bool _cameraOff = true; // مقفولة افتراضيًا
 
@@ -157,40 +175,99 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   String? _fileUrl;
   bool _uploading = false;
 
+  // ===== عدّاد مدة الجلسة (ساعة السيرفر) =====
+  Timer? _sessionTick;
+  Timer? _sessionPoll;
+  int? _remainingMs;
+  bool _sessionWarning = false;
+  bool _endedShown = false;
+
   @override
   void initState() {
     super.initState();
+    PipService.allow(true);
     _initialize();
     _watchSession();
+    _startSessionClock();
     if (widget.requestId != null) WidgetsBinding.instance.addPostFrameCallback((_) => _istifhamRecordingNotice());
     if (widget.requestId == null && widget.groupId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _toast('تُسجَّل هذه الجلسة تلقائيًا (فيديو وصوت وسبورة وملفات وشات)'); });
     }
   }
 
-  bool _recStarted = false;
-
-  /// زر «تسجيل»: يبدأ/يوقف تسجيل شاشة الجلسة كاملة (الاجتماع + الملفات والسبورة والشاشة المشاركة والشات وأي شيء يظهر على الشاشة).
-  Future<void> _toggleRecording() async {
-    if (SessionRecorder.isRecording) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('إيقاف التسجيل؟'),
-          content: const Text('سيتوقف التسجيل ويُرفع إلى التخزين. لا يمكن إعادة بدئه في نفس الجلسة.'),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('متابعة التسجيل')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إيقاف'))],
-        ),
-      );
-      if (ok != true) return;
-      await SessionRecorder.stopAndUpload();
-      _recStopped = true;
-      if (mounted) { setState(() {}); _toast('تم إيقاف التسجيل وجاري رفعه في الخلفية'); }
-      return;
+  /// العدّاد بيتحسب من ساعة السيرفر: بنحفظ الفرق بين serverNow وساعة الجهاز مرة واحدة،
+  /// والباقي بيتناقص كل ثانية. وفي كل دقيقة بنسأل getIstifhamSessionClock عن الحالة الحقيقية.
+  void _startSessionClock() {
+    final endsAt = widget.sessionEndsAtMs;
+    if (endsAt == null) return;
+    final serverNow = widget.serverNowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final offset = serverNow - DateTime.now().millisecondsSinceEpoch;
+    void compute() {
+      final remaining = endsAt - (DateTime.now().millisecondsSinceEpoch + offset);
+      if (!mounted) return;
+      setState(() {
+        _remainingMs = remaining;
+        if (remaining <= 5 * 60 * 1000) _sessionWarning = true;
+      });
+      if (remaining <= 0 && !_endedShown) _onSessionEnded();
     }
-    if (_recStopped) { _toast('تم تسجيل هذه الجلسة بالفعل'); return; }
-    await _startDeviceRecording(manual: true);
-    if (mounted) setState(() {});
+    compute();
+    _sessionTick = Timer.periodic(const Duration(seconds: 1), (_) => compute());
+    final requestId = widget.requestId;
+    if (requestId != null) {
+      _sessionPoll = Timer.periodic(const Duration(seconds: 60), (_) async {
+        try {
+          final c = await IstifhamSessionService.instance.clock(requestId);
+          if (!mounted) return;
+          if (c.ended) {
+            if (!_endedShown) _onSessionEnded();
+            return;
+          }
+          if (c.remainingMs != null) {
+            setState(() => _remainingMs = c.remainingMs);
+          }
+          if (c.warning && !_sessionWarning) setState(() => _sessionWarning = true);
+        } catch (_) {
+          // فشل شبكة: العدّاد المحلي مكمل، والاستطلاع بيتكرر بعد دقيقة.
+        }
+      });
+    }
   }
+
+  Future<void> _onSessionEnded() async {
+    if (_endedShown) return;
+    _endedShown = true;
+    _sessionTick?.cancel();
+    _sessionPoll?.cancel();
+    String text = 'انتهت مدة الجلسة.';
+    try {
+      final p = await PricingService.instance.sessionPricing();
+      final t = p.text('durationExpired');
+      if (t.isNotEmpty) text = t;
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('انتهت الجلسة'),
+        content: Text(text),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('خروج'))],
+      ),
+    );
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  String get _remainingLabel {
+    final ms = _remainingMs;
+    if (ms == null) return '';
+    final total = ms <= 0 ? 0 : (ms / 1000).round();
+    final m = (total ~/ 60).toString().padLeft(2, '0');
+    final sec = (total % 60).toString().padLeft(2, '0');
+    return '$m:$sec';
+  }
+
+  bool _recStarted = false;
 
   /// تسجيل الجلسة من جهاز صاحبها (المدير/المُفهم): شاشة + صوت ثم رفع إلى R2 (بدل Agora السحابي).
   /// يبدأ تلقائيًا في جلسات الاستفهام والجلسات المنشأة بخيار التسجيل، وإلا بطلب المدير من زر «تسجيل».
@@ -250,18 +327,45 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   }
 
   /// جلسات الاستفهام: تنبيه التسجيل + اختيار مدة حفظ التسجيل عند المستفهم (يلزم اتفاق الطرفين).
+  /// W-19: علامة بدء التسجيل بتتبعت مرة واحدة بس لكل requestId (مش مع كل دخول).
+  static final Set<String> _recordingMarked = <String>{};
+
   Future<void> _istifhamRecordingNotice() async {
     final id = widget.requestId;
     if (id == null || !mounted) return;
     final fn = FirebaseFunctions.instanceFor(region: 'us-central1');
-    try {
-      final rr = await fn.httpsCallable('startIstifhamRecording').call<Map<String, dynamic>>({'requestId': id});
-      if (rr.data['ok'] == false && mounted) await showErrorWithCopy(context, title: 'تعذر بدء تسجيل الجلسة', text: '${rr.data['error'] ?? ''}');
-    } catch (e) {
-      if (mounted) await showErrorWithCopy(context, title: 'تعذر بدء تسجيل الجلسة', text: '$e');
+    if (!_recordingMarked.contains(id)) {
+      try {
+        final rr = await fn.httpsCallable('startIstifhamRecording').call<Map<String, dynamic>>({'requestId': id});
+        debugPrint('[rec] start -> ${rr.data}');
+        if (rr.data['ok'] == false) {
+          if (mounted) {
+            await showErrorWithCopy(
+              context,
+              title: 'الجلسة بتتسجل، لكن ماقدرناش نسجّل علامة البدء',
+              text: '${rr.data['error'] ?? ''}',
+            );
+          }
+        } else {
+          _recordingMarked.add(id);
+        }
+      } catch (e) {
+        debugPrint('[rec] start failed -> $e');
+        if (mounted) {
+          await showErrorWithCopy(
+            context,
+            title: 'الجلسة بتتسجل، لكن ماقدرناش نسجّل علامة البدء',
+            text: '$e',
+          );
+        }
+      }
     }
     if (!mounted) return;
     var days = 0;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      days = sp.getInt('retention_days_$id') ?? 0;
+    } catch (_) {}
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -284,8 +388,25 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           actions: [
             FilledButton(
               onPressed: () async {
-                try { await fn.httpsCallable('setSessionRetention').call<Map<String, dynamic>>({'requestId': id, 'days': days}); } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
+                // W-20: الاختيار بيتحفظ على السيرفر ومحليًا، ولو فشل بنقول للمستخدم.
+                var ok = true;
+                try {
+                  final r = await fn.httpsCallable('setSessionRetention').call<Map<String, dynamic>>({'requestId': id, 'days': days});
+                  ok = r.data['ok'] != false;
+                } catch (_) {
+                  ok = false;
+                }
+                try {
+                  final sp = await SharedPreferences.getInstance();
+                  if (ok) await sp.setInt('retention_days_$id', days);
+                } catch (_) {}
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                if (!ok && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('ماحفظناش اختيارك، جرّب تاني')),
+                  );
+                }
               },
               child: const Text('موافق'),
             ),
@@ -308,7 +429,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     }, onError: (_) {});
   }
 
-  void _sendHello() { _send({'t': 'n', 'n': widget.displayName, 'mod': widget.moderator ? 1 : 0}); if (!widget.moderator) { _sendState(); if (_handUp) _send({'t': 'h', 'v': 1}); } }
+  void _sendHello() { _send({'t': 'n', 'n': widget.displayName, 'mod': widget.moderator ? 1 : 0, 'u': FirebaseAuth.instance.currentUser?.uid ?? ''}); if (!widget.moderator) { _sendState(); if (_handUp) _send({'t': 'h', 'v': 1}); } }
 
   Future<void> _initialize() async {
     try {
@@ -333,6 +454,18 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
       engine.registerEventHandler(RtcEngineEventHandler(
         onJoinChannelSuccess: (connection, elapsed) async {
           if (mounted) setState(() { _joined = true; _busy = false; });
+          // سجل الجلسات: بدء التسجيل بعد نجاح الدخول للقناة.
+          unawaited(SessionTelemetryService.instance.start(
+            sessionId: widget.sessionId ?? widget.requestId ?? widget.channel,
+            kind: widget.groupId != null ? SessionKind.group : SessionKind.istifham,
+            groupId: widget.groupId,
+            requestId: widget.requestId,
+            role: widget.moderator ? 'mufhem' : 'mustafhem',
+            userId: Platform.isWindows ? AuthState.uid.value : (FirebaseAuth.instance.currentUser?.uid ?? ''),
+            micOn: !_muted,
+            cameraOn: !_cameraOff,
+            screenSharing: _sharingScreen,
+          ));
           try {
             _streamId = await engine.createDataStream(const DataStreamConfig(syncWithAudio: false, ordered: true));
             _sendHello();
@@ -340,6 +473,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           _startDeviceRecording();
         },
         onUserJoined: (connection, remoteUid, elapsed) {
+          SessionTelemetryService.instance.userJoined(remoteUid, uid: _peerUid[remoteUid]);
           if (mounted) setState(() => _remoteUsers.add(remoteUid));
           _sendHello(); // يعرّف المنضم الجديد باسمي
           // المدرّس يعيد إرسال حالة السبورة/الملف للمنضم الجديد
@@ -350,12 +484,30 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           }
         },
         onUserOffline: (connection, remoteUid, reason) {
+          SessionTelemetryService.instance.userLeft(remoteUid, uid: _peerUid[remoteUid], reason: reason.name);
+          _peerUid.remove(remoteUid);
+          _joinLoggedWithUid.remove(remoteUid);
           if (mounted) setState(() { _remoteUsers.remove(remoteUid); _names.remove(remoteUid); });
+        },
+        onRtcStats: (connection, stats) {
+          // rtt وفقد الحزم: النبضة بتاخد آخر قيمة منهم.
+          SessionTelemetryService.instance.rtcStats(
+            gatewayRtt: stats.gatewayRtt,
+            txPacketLossRate: stats.txPacketLossRate,
+            rxPacketLossRate: stats.rxPacketLossRate,
+          );
+        },
+        onNetworkQuality: (connection, remoteUid, txQuality, rxQuality) {
+          SessionTelemetryService.instance.networkQuality(remoteUid, txQuality.name, rxQuality.name);
+        },
+        onRemoteVideoStateChanged: (connection, remoteUid, state, reason, elapsed) {
+          SessionTelemetryService.instance.remoteVideoState(remoteUid, state.name, reason.name);
         },
         onStreamMessage: (connection, remoteUid, streamId, data, length, sentTs) {
           _onData(data, remoteUid);
         },
         onError: (err, msg) {
+          SessionTelemetryService.instance.agoraError(err.name, msg);
           String text = 'خطأ Agora: $err ${msg ?? ''}';
           if (err == ErrorCodeType.errInvalidToken) {
             text = 'ERR_INVALID_TOKEN: التوكن غير صالح. غالبًا AGORA_APP_ID أو AGORA_APP_CERTIFICATE في Firebase Functions من مشروع Agora مختلف، أو الشهادة اتغيّرت. راجعهم وأعد نشر الدوال.';
@@ -365,6 +517,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           if (mounted) setState(() { _error = text; _busy = false; });
         },
         onConnectionStateChanged: (connection, state, reason) {
+          SessionTelemetryService.instance.connectionStateChanged(state.name, reason.name);
           if (reason == ConnectionChangedReasonType.connectionChangedInvalidToken && mounted) {
             setState(() {
               _error = 'التوكن مرفوض من Agora (Invalid Token). تأكد إن App ID والـ Certificate لنفس المشروع.';
@@ -413,14 +566,26 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     final engine = _engine;
     if (engine == null) return;
     if (on) {
-      final st = await Permission.microphone.request();
-      if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف'); return; }
-      await engine.enableLocalAudio(true);
-      await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: true));
+      if (!Platform.isWindows) {
+        final st = await Permission.microphone.request();
+        if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف'); return; }
+      }
+      try {
+        await engine.enableLocalAudio(true);
+        await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: true));
+      } catch (e) {
+        // W-26: على ويندوز مفيش حوار صلاحيات — الرسالة بتقول السبب الحقيقي.
+        _toast(Platform.isWindows
+            ? 'مش قادرين نفتح المايك. لو مستخدم من تطبيق تاني اقفله، أو اسمح بالوصول من إعدادات ويندوز ← الخصوصية ← الميكروفون.'
+            : 'اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف');
+        debugPrint('[mic] enable failed: $e');
+        return;
+      }
     } else {
       await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishMicrophoneTrack: false));
     }
     if (mounted) setState(() => _muted = !on);
+    SessionTelemetryService.instance.mediaState(micOn: on);
     _sendState();
   }
 
@@ -433,16 +598,29 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     final engine = _engine;
     if (engine == null) return;
     if (on) {
-      final st = await Permission.camera.request();
-      if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف'); return; }
-      await engine.enableLocalVideo(true);
-      await engine.startPreview();
-      await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: true));
+      if (!Platform.isWindows) {
+        final st = await Permission.camera.request();
+        if (!st.isGranted) { _toast('اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف'); return; }
+      }
+      try {
+        await engine.enableLocalVideo(true);
+        await engine.startPreview();
+        await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: true));
+      } catch (e) {
+        // W-26: مفيش كاميرا متاحة (أو مستخدمة من تطبيق تاني) — الجلسة تكمل بالصوت.
+        _toast(Platform.isWindows
+            ? 'مفيش كاميرا متاحة على الجهاز. الجلسة هتكمّل بالصوت، وتقدر تسمح بالكاميرا من إعدادات ويندوز ← الخصوصية ← الكاميرا.'
+            : 'اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف');
+        debugPrint('[cam] enable failed: $e');
+        if (mounted) setState(() => _cameraOff = true);
+        return;
+      }
     } else {
       await engine.updateChannelMediaOptions(const ChannelMediaOptions(publishCameraTrack: false));
       await engine.stopPreview();
     }
     if (mounted) setState(() => _cameraOff = !on);
+    SessionTelemetryService.instance.mediaState(cameraOn: on);
     _sendState();
   }
 
@@ -516,29 +694,70 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           );
           if (go != true) return;
         }
-        await engine.startScreenCapture(const ScreenCaptureParameters2(
-          captureAudio: true,
-          captureVideo: true,
-          videoParams: ScreenVideoParameters(
-            dimensions: VideoDimensions(width: 1280, height: 720),
-            frameRate: 15,
-            bitrate: 0,
-          ),
-        ));
-        await engine.updateChannelMediaOptions(const ChannelMediaOptions(
-          publishScreenCaptureVideo: true,
-          publishScreenCaptureAudio: true,
-          publishCameraTrack: false,
-        ));
+        if (Platform.isWindows) {
+          // W-24: ويندوز بيستخدم startScreenCaptureByDisplayId/WindowId، فبنعرض
+          // قائمة الشاشات والنوافذ وبعدها نبدأ بالمصدر المختار.
+          final list = await DesktopScreenShare.sources(engine);
+          if (!mounted) return;
+          if (list.isEmpty) {
+            _toast('مفيش شاشة أو نافذة متاحة للمشاركة.');
+            return;
+          }
+          final picked = await showDialog<ScreenCaptureSourceInfo>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: const Text('اختار اللي تشاركه'),
+              children: [
+                for (final src in list.take(30))
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(ctx, src),
+                    child: Row(children: [
+                      Icon(
+                        src.type == ScreenCaptureSourceType.screencapturesourcetypeWindow
+                            ? Icons.window_outlined
+                            : Icons.desktop_windows_outlined,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(DesktopScreenShare.label(src))),
+                    ]),
+                  ),
+              ],
+            ),
+          );
+          if (picked == null) return;
+          await DesktopScreenShare.start(engine, picked);
+        } else {
+          await engine.startScreenCapture(const ScreenCaptureParameters2(
+            captureAudio: true,
+            captureVideo: true,
+            videoParams: ScreenVideoParameters(
+              dimensions: VideoDimensions(width: 1280, height: 720),
+              frameRate: 15,
+              bitrate: 0,
+            ),
+          ));
+          await engine.updateChannelMediaOptions(const ChannelMediaOptions(
+            publishScreenCaptureVideo: true,
+            publishScreenCaptureAudio: true,
+            publishCameraTrack: false,
+          ));
+        }
         if (mounted) setState(() => _sharingScreen = true);
+        SessionTelemetryService.instance.mediaState(screenSharing: true);
       } else {
-        await engine.stopScreenCapture();
-        await engine.updateChannelMediaOptions(ChannelMediaOptions(
-          publishScreenCaptureVideo: false,
-          publishScreenCaptureAudio: false,
-          publishCameraTrack: !_cameraOff,
-        ));
+        if (Platform.isWindows) {
+          await DesktopScreenShare.stop(engine);
+        } else {
+          await engine.stopScreenCapture();
+          await engine.updateChannelMediaOptions(ChannelMediaOptions(
+            publishScreenCaptureVideo: false,
+            publishScreenCaptureAudio: false,
+            publishCameraTrack: !_cameraOff,
+          ));
+        }
         if (mounted) setState(() => _sharingScreen = false);
+        SessionTelemetryService.instance.mediaState(screenSharing: false);
         _ensureRecording(); // استكمال تسجيل الفيديو بعد انتهاء المشاركة
       }
     } catch (e) {
@@ -579,7 +798,17 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     try {
       final m = jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
       switch (m['t']) {
-        case 'n': // اسم مشارك (+ هل هو مدير الاجتماع)
+        case 'n': // اسم مشارك (+ هل هو مدير الاجتماع + معرّفه على المنصة)
+          final peerUid = (m['u'] ?? '').toString();
+          if (peerUid.isNotEmpty) {
+            _peerUid[fromUid] = peerUid;
+            // لو كنا سجلنا دخوله قبل ما نعرف معرّفه، نسجل دخول بالمعرّف الصح
+            // عشان السيرفر يربطه بعضوية الجلسة بدل ما يتحسب «غير موثّق».
+            if (!_joinLoggedWithUid.contains(fromUid) && _remoteUsers.contains(fromUid)) {
+              _joinLoggedWithUid.add(fromUid);
+              SessionTelemetryService.instance.userJoined(fromUid, uid: peerUid);
+            }
+          }
           if (!mounted) return;
           setState(() {
             _names[fromUid] = (m['n'] ?? '').toString();
@@ -909,10 +1138,28 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     }
     final lastOut = _remoteUsers.isEmpty;
     try { await _engine?.leaveChannel(); } catch (_) {}
+    await SessionTelemetryService.instance.end(
+      reason: SessionEndReason.left,
+      endedBy: widget.moderator ? 'mufhem' : 'mustafhem',
+    );
     // جلسة استفهام: آخر من يخرج يُنهي التسجيل ويحفظه للإدارة
     final rid = widget.requestId;
     if (rid != null && lastOut) {
-      try { await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('endIstifhamRecording').call<Map<String, dynamic>>({'requestId': rid}); } catch (_) {}
+      // W-21: بنسجّل إن فيه إغلاق معلّق قبل النداء، ونمسحه بعد النجاح.
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString('pending_end_recording', rid);
+      } catch (_) {}
+      try {
+        await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('endIstifhamRecording')
+            .call<Map<String, dynamic>>({'requestId': rid})
+            .timeout(const Duration(seconds: 5));
+        final sp = await SharedPreferences.getInstance();
+        await sp.remove('pending_end_recording');
+      } catch (e) {
+        debugPrint('[rec] end failed (retry on next launch) -> $e');
+      }
     }
     // المستفهم/الطالب: تقييم الجلسة ثم رسالة «استفهم الآن»
     var goAsk = false;
@@ -1023,12 +1270,19 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
 
   @override
   void dispose() {
+    // لو الشاشة اتقفلت من غير خروج طبيعي: نسجل آخر حالة معروفة كخروج مفاجئ.
+    if (SessionTelemetryService.instance.isRunning) {
+      unawaited(SessionTelemetryService.instance.abrupt());
+    }
+    _sessionTick?.cancel();
+    _sessionPoll?.cancel();
     _sessionSub?.cancel();
     _flushTimer?.cancel();
     _recWatch?.cancel();
     if (SessionRecorder.hasSession) unawaited(SessionRecorder.stopAndUpload());
     _chatC.dispose();
     _chatScroll.dispose();
+    PipService.allow(false);
     final engine = _engine;
     if (engine != null) {
       _pendingRelease = _releaseEngine(engine, _sharingScreen);
@@ -1040,7 +1294,14 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   @override
   Widget build(BuildContext context) {
     final engine = _engine;
-    return Scaffold(
+    // زر الرجوع أثناء الجلسة: يحوّل الجلسة لنافذة مصغرة بدل الخروج (الخروج بزر إنهاء المكالمة)
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) async {
+        if (didPop) return;
+        if (!await PipService.enter()) _toast('للخروج من الجلسة اضغط زر الإنهاء');
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF101318),
       body: SafeArea(
         child: Stack(
@@ -1058,6 +1319,33 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
                 ),
               ),
             const Positioned(top: 8, right: 12, child: FahmtLogoBadge(size: 30)),
+            // W-24: شريط أحمر ثابت طول مدة مشاركة الشاشة، وفيه زر إيقاف.
+            if (_sharingScreen)
+              Positioned(
+                top: 48,
+                left: 12,
+                right: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDC2626),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(children: [
+                    const Icon(Icons.screen_share, color: Colors.white, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text('انت بتشارك شاشتك',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ),
+                    TextButton(
+                      onPressed: _toggleScreenShare,
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: const Text('إيقاف المشاركة'),
+                    ),
+                  ]),
+                ),
+              ),
             // الشريط العلوي
             Positioned(
               top: 0, left: 0, right: 0,
@@ -1069,10 +1357,36 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
                     const Icon(Icons.lock, size: 14, color: Colors.white70),
                     const SizedBox(width: 6),
                     Text(_joined ? 'متصل • ${_remoteUsers.length + 1} مشارك' : 'جارٍ الاتصال...', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                    const Spacer(),
+                    if (_remainingMs != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _sessionWarning ? const Color(0xCCB91C1C) : const Color(0x66000000),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.timer_outlined, size: 13, color: Colors.white),
+                          const SizedBox(width: 4),
+                          Text(_remainingLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                        ]),
+                      ),
                   ],
                 ),
               ),
             ),
+            if (_sessionWarning && !_endedShown)
+              Positioned(
+                top: 46, left: 16, right: 16,
+                child: Material(
+                  color: const Color(0xCCB91C1C),
+                  borderRadius: BorderRadius.circular(10),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    child: Text('تنتهي الجلسة بعد خمس دقائق.', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
+                  ),
+                ),
+              ),
             // معاينة الكاميرا الشخصية
             if (engine != null && !_cameraOff && !_sharingScreen)
               Positioned(
@@ -1112,6 +1426,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           ],
         ),
       ),
+    ),
     );
   }
 

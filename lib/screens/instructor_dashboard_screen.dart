@@ -1,9 +1,35 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/api_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../models/user_profile.dart';
 import '../services/firestore_service.dart';
-import '../theme/app_theme.dart';
+import '../widgets/identity_gate.dart';
+import '../widgets/ratings_section.dart';
+
+/// حالة الكورس من reviewStatus (الحقل الحاكم) مع fallback للحقل القديم status.
+String _courseState(Map<String, dynamic> d) {
+  final s = (d['reviewStatus'] ?? d['status'] ?? '').toString().trim();
+  return s.isEmpty ? 'pending' : s;
+}
+
+String _courseLabel(String s) => switch (s) {
+      'published' => 'منشور',
+      'pending' => 'قيد المراجعة',
+      'draft' => 'مسودة',
+      'rejected' => 'مرفوض',
+      'stopped' => 'موقوف',
+      _ => s,
+    };
+
+IconData _courseIcon(String s) => switch (s) {
+      'published' => Icons.check_circle,
+      'rejected' => Icons.cancel,
+      'stopped' => Icons.pause_circle,
+      'draft' => Icons.edit_note,
+      _ => Icons.hourglass_top,
+    };
 
 class InstructorDashboardScreen extends StatelessWidget {
   final UserProfile profile;
@@ -21,9 +47,14 @@ class InstructorDashboardScreen extends StatelessWidget {
             title: const Text('نشر كورس جديد', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: const Text('الكورس يذهب للمراجعة قبل نشره للطلاب'),
             trailing: const Icon(Icons.chevron_left),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreateCourseScreen())),
+            onTap: () async {
+              if (!await ensureIdentityVerified(context, what: 'ترفع كورس')) return;
+              if (context.mounted) context.push('/courses/new');
+            },
           ),
         ),
+        const SizedBox(height: 8),
+        RatingsSection(mufhemId: profile.uid, title: 'تقييمات المستفهمين'),
         const SizedBox(height: 16),
         const Text('كورساتي', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
@@ -36,14 +67,8 @@ class InstructorDashboardScreen extends StatelessWidget {
             return Column(
               children: docs.map((d) {
                 final data = d.data();
-                final status = (data['status'] ?? 'pending').toString();
-                final label = status == 'published' ? 'منشور' : status == 'rejected' ? 'مرفوض' : 'قيد المراجعة';
                 return Card(
-                  child: ListTile(
-                    title: Text((data['title'] ?? 'بدون عنوان').toString()),
-                    subtitle: Text(label),
-                    trailing: Icon(status == 'published' ? Icons.check_circle : status == 'rejected' ? Icons.cancel : Icons.hourglass_top),
-                  ),
+                  child: _CourseRow(courseId: d.id, data: data, state: _courseState(data)),
                 );
               }).toList(),
             );
@@ -54,85 +79,73 @@ class InstructorDashboardScreen extends StatelessWidget {
   );
 }
 
-class CreateCourseScreen extends StatefulWidget {
-  const CreateCourseScreen({super.key});
+
+/// صف كورس في لوحة المفهم: يعرض reviewStatus وبيسمح بوقف/استئناف البيع وإرسال
+/// المسودة للمراجعة عبر نفس دوال السيرفر اللي الويب بيستخدمها.
+class _CourseRow extends StatefulWidget {
+  const _CourseRow({required this.courseId, required this.data, required this.state});
+
+  final String courseId;
+  final Map<String, dynamic> data;
+  final String state;
+
   @override
-  State<CreateCourseScreen> createState() => _CreateCourseScreenState();
+  State<_CourseRow> createState() => _CourseRowState();
 }
 
-class _CreateCourseScreenState extends State<CreateCourseScreen> {
-  final _title = TextEditingController();
-  final _description = TextEditingController();
-  final _price = TextEditingController();
-  final _thumbnail = TextEditingController();
-  String _category = 'برمجة';
-  bool _loading = false;
-  final _categories = const ['برمجة', 'تصميم', 'تسويق', 'بيانات'];
+class _CourseRowState extends State<_CourseRow> {
+  bool _busy = false;
 
-  @override
-  void dispose() {
-    _title.dispose(); _description.dispose(); _price.dispose(); _thumbnail.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final title = _title.text.trim();
-    final description = _description.text.trim();
-    final price = double.tryParse(_price.text.trim().replaceAll(',', '.'));
-    if (title.isEmpty || description.isEmpty || price == null || price < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أكمل العنوان والوصف والسعر بشكل صحيح')));
-      return;
-    }
-    setState(() => _loading = true);
+  Future<void> _call(String name, Map<String, dynamic> body) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) { if (mounted) setState(() => _loading = false); return; }
-      final profile = await FirestoreService().getUserProfile(user.uid);
-      final pName = profile?.name ?? '';
-      final name = pName.isNotEmpty ? pName : (user.displayName ?? 'المُفهّم');
-      await FirestoreService().createPendingCourse(
-        uid: user.uid,
-        instructorName: name,
-        title: title,
-        description: description,
-        category: _category,
-        price: price,
-        thumbnailUrl: _thumbnail.text.trim(),
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال الكورس للمراجعة')));
-        Navigator.pop(context);
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال الكورس: $e')));
+      await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable(name).call(body);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(switch (name) {
+        'stopSelling' => 'اتوقف بيع الكورس.',
+        'resumeSelling' => 'رجع الكورس للبيع.',
+        _ => 'اترسل الكورس للمراجعة.',
+      })));
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'تعذّر تنفيذ الطلب')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر تنفيذ الطلب')));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('نشر كورس جديد')),
-    body: ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        TextField(controller: _title, decoration: const InputDecoration(labelText: 'عنوان الكورس')),
-        const SizedBox(height: 12),
-        TextField(controller: _description, maxLines: 5, decoration: const InputDecoration(labelText: 'وصف الكورس')),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          value: _category,
-          decoration: const InputDecoration(labelText: 'التصنيف'),
-          items: _categories.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-          onChanged: (v) => setState(() => _category = v ?? _category),
-        ),
-        const SizedBox(height: 12),
-        TextField(controller: _price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'السعر')),
-        const SizedBox(height: 12),
-        TextField(controller: _thumbnail, decoration: const InputDecoration(labelText: 'رابط صورة الكورس (اختياري)')),
-        const SizedBox(height: 22),
-        ElevatedButton(onPressed: _loading ? null : _submit, child: _loading ? const CircularProgressIndicator(strokeWidth: 2) : const Text('إرسال للمراجعة')),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final canStop = state == 'published';
+    final canResume = state == 'stopped';
+    final canSubmit = state == 'draft' || state == 'rejected';
+    return ListTile(
+      title: Text((widget.data['title'] ?? 'بدون عنوان').toString()),
+      subtitle: Text(_courseLabel(state)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (canSubmit)
+          TextButton(
+            onPressed: _busy ? null : () => _call('submitForReview', {'kind': 'course', 'id': widget.courseId}),
+            child: const Text('إرسال للمراجعة'),
+          ),
+        if (canStop || canResume)
+          TextButton(
+            onPressed: _busy ? null : () => _call(canStop ? 'stopSelling' : 'resumeSelling', {'id': widget.courseId}),
+            child: Text(canStop ? 'وقف البيع' : 'استئناف'),
+          ),
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else
+          Icon(_courseIcon(state)),
+      ]),
+    );
+  }
 }

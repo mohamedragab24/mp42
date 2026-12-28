@@ -1,4 +1,4 @@
-# Fahmani implementation batch
+# Fahemt implementation batch
 
 - Server-authoritative purchase state and purchase completion notification.
 - FCM token persistence and device registration.

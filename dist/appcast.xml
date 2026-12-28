@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Fahemt Desktop</title>
+    <item>
+      <title>Fahemt Desktop 1.2.0</title>
+      <pubDate>Mon, 22 Dec 2026 10:00:00 +0200</pubDate>
+      <enclosure
+        url="https://dl.fahemt.online/desktop/FahemtSetup-1.2.0.exe"
+        sparkle:version="1.2.0"
+        sparkle:shortVersionString="1.2.0"
+        sparkle:edSignature="BASE64_SIG"
+        length="48213376"
+        type="application/octet-stream" />
+    </item>
+  </channel>
+</rss>

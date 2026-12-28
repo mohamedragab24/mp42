@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/device_lock_service.dart';
@@ -5,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
+import '../services/desktop_api_service.dart';
+import '../services/rest_auth_service.dart';
+import '../services/auth_state.dart';
 import '../services/firebase_bootstrap.dart';
+import '../services/active_istifham.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../services/error_center.dart';
@@ -26,11 +32,120 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   String? _error;
 
+  /// W-06: جلسة موجودة بس مش قادرين نتأكد منها (نت مقطوع) — بنعرض إعادة محاولة
+  /// بدل ما نحول المستخدم لشاشة الدخول من جديد.
+  bool get _needsSessionRetry => Platform.isWindows && AuthState.windowsOffline.value;
+
+  Future<void> _retrySession() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    await AuthState.retryWindowsSession();
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (AuthState.windowsSignedIn.value) {
+      context.go('/home');
+    } else if (AuthState.windowsOffline.value) {
+      setState(() => _error = 'لسه مفيش نت. اتأكد من الاتصال وجرّب تاني.');
+    }
+  }
+
   @override
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
+  }
+
+  /// دخول ويندوز: Identity Toolkit REST (بيشتغل من غير أي حزمة Firebase أصلية)،
+  /// وبعده بنتحقق إن السيرفر شايف الجلسة وبيجيب ملخص الحساب (desktopBootstrap).
+  Future<void> _signInWindows(String email, String password) async {
+    try {
+      final session = await RestAuthService().signIn(email, password);
+      debugPrint('LOGIN_DIAG step=rest-signin-ok uid=${session.uid}');
+      Map<String, dynamic> data;
+      try {
+        data = await DesktopApiService().bootstrap(session.idToken);
+        debugPrint('LOGIN_DIAG step=bootstrap-ok keys=${data.keys.join(",")}');
+      } catch (_) {
+        // الدخول نجح بس السيرفر رفض التحقق (واقع/500): مفيش جلسة تتحفظ،
+        // ومفيش دخول للرئيسية — المستخدم يفضل على شاشة الدخول (W-05).
+        await RestAuthService().signOut();
+        AuthState.markSignedOut();
+        rethrow;
+      }
+      // الجلسة بتتحفظ بعد التحقق بس (W-05).
+      await RestAuthService().persist();
+      // W-38: قفل الجهاز — نفس الحساب على جهاز ويندوز تاني بيقفل على شاشة
+      // «الحساب مسجّل على جهاز آخر» مع مسار طلب النقل.
+      final lock = await DeviceLockService.claim();
+      debugPrint('LOGIN_DIAG step=device-lock locked=${lock.locked} unknown=${lock.unknown}');
+      if (lock.locked) {
+        AuthState.markSignedIn();
+        if (!mounted) return;
+        setState(() => _loading = false);
+        context.go('/desktop-device-locked');
+        return;
+      }
+      // A-01: مقدرناش نتأكد من الجهاز (شبكة) → مفيش دخول للمحتوى.
+      if (lock.unknown) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = lock.message.isNotEmpty
+              ? lock.message
+              : 'مش قادرين نتأكد من الجهاز. اتأكد من الإنترنت واضغط «دخول» تاني.';
+        });
+        return;
+      }
+      final profile = (data['profile'] as Map?) ?? const {};
+      final name = (profile['fullName'] ?? '').toString();
+
+      // الحالة بتتعلّم قبل التنقل عشان الراوتر مايرجّعش لشاشة الدخول.
+      AuthState.setProfile(
+        name: name,
+        mail: email,
+        id: session.uid,
+        tel: (profile['phone'] ?? '').toString(),
+        pub: (profile['publicId'] ?? '').toString(),
+      );
+      AuthState.markSignedIn();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+      if (name.isNotEmpty) {
+        // إشعار خفيف بالاسم من غير ما نعلّق التنقل على Firestore (مفيش تنفيذ على ويندوز).
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('أهلًا $name'), duration: const Duration(seconds: 2)),
+        );
+      }
+      context.go('/home');
+    } on RestAuthException catch (e) {
+      if (!mounted) return;
+      // تشخيص: الكود الحقيقي والتفاصيل التقنية في السجل (مفيش باسورد هنا).
+      debugPrint('LOGIN_DIAG kind=rest code=${e.code} msg=${e.messageAr} detail=${e.detail ?? ""}');
+      setState(() {
+        _loading = false;
+        _error = e.messageAr;
+      });
+    } on DesktopApiException catch (e) {
+      if (!mounted) return;
+      debugPrint('LOGIN_DIAG kind=api code=${e.code} msg=${e.message}');
+      setState(() {
+        _loading = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint('LOGIN_DIAG kind=other err=$e');
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تسجيل الدخول: $e';
+      });
+    }
   }
 
   Future<void> _submit() async {
@@ -58,9 +173,17 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
 
+    // ويندوز: حزم firebase_auth/cloud_firestore مالهاش تنفيذ، فالدخول بيتم على
+    // Identity Toolkit REST وبعده بنجيب بيانات الحساب من دوال السيرفر.
+    if (Platform.isWindows) {
+      await _signInWindows(email, password);
+      return;
+    }
+
     try {
+      // A-11: ١٢ ثانية بس في الواجهة؛ تهيئة Firebase بتكمل في الخلفية.
       final firebaseReady = await FirebaseBootstrap.instance.waitUntilReady(
-        timeout: const Duration(seconds: 30),
+        timeout: const Duration(seconds: 12),
       );
       if (!firebaseReady) {
         final details = FirebaseBootstrap.instance.lastError;
@@ -109,7 +232,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
-      context.go('/home');
+      // بعد الدخول: الإشعار/الديب لينك المعلّق، وإلا الاستفهام الحالي، وإلا الرئيسية.
+      final next = await ActiveIstifham.routeAfterAuth();
+      if (!mounted) return;
+      context.go(next);
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
 
@@ -155,8 +281,31 @@ class _LoginScreenState extends State<LoginScreen> {
               'تسجيل الدخول بالبريد الإلكتروني غير مفعّل في Firebase';
           break;
 
+        case 'channel-error':
+        case 'network-error':
+          message = 'تعذّر الاتصال بخدمة تسجيل الدخول. اتأكد من الإنترنت وجرّب تاني.';
+          break;
+
+        case 'internal-error':
+        case 'unknown':
+        case 'unknown-error':
+          message = 'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.';
+          break;
+
+        case 'configuration-not-found':
+        case 'invalid-api-key':
+        case 'api-not-available':
+        case 'app-not-authorized':
+          message = 'إعداد تسجيل الدخول غير مكتمل على النسخة دي. حدّث التطبيق أو كلّم الدعم.';
+          break;
+
+        case 'user-null':
+          message = 'تم الدخول بس مقدرناش نقرأ بيانات حسابك. جرّب تاني.';
+          break;
+
         default:
-          message = 'تعذر تسجيل الدخول. رمز الخطأ: ${e.code}';
+          // أي كود مش معروف: رسالة عربية عامة للمستخدم، والكود الحقيقي يروح للسجل.
+          message = 'تعذّر تسجيل الدخول. جرّب تاني، ولو استمرت المشكلة ابعتلنا التفاصيل.';
       }
 
       // الأخطاء التقنية (إعداد Firebase/الشبكة) تظهر فورًا بسببها والمطلوب لحلها
@@ -213,6 +362,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 26),
 
               TextField(
+                key: const Key('login_email'),
                 controller: _emailCtrl,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
@@ -228,6 +378,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 14),
 
               TextField(
+                key: const Key('login_password'),
                 controller: _passCtrl,
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.done,
@@ -254,6 +405,28 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
 
+              if (_needsSessionRetry) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.paperDim,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('مش قادرين نتأكد من الجلسة. اتأكد من الإنترنت وجرّب تاني.'),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: _loading ? null : _retrySession,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 12),
 
@@ -269,6 +442,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       SelectableText(
                         _error!,
+                        key: const Key('login_error'),
                         style: const TextStyle(
                           color: AppColors.coral,
                           fontSize: 12.5,
@@ -306,6 +480,7 @@ class _LoginScreenState extends State<LoginScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
+                  key: const Key('login_submit'),
                   onPressed: _loading ? null : _submit,
                   child: _loading
                       ? const SizedBox(
