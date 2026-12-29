@@ -101,22 +101,48 @@ Future<void> showSessionRatingDialog(
 }
 
 
-/// تقديم شكوى على جلسة استفهام: تُبقي تسجيل الجلسة عند الإدارة (حتى 14 يومًا كحد أقصى أو حتى الرد).
+/// AND-04: تقديم شكوى على جلسة استفهام — النوع إجباري (جودة / فنية / غياب)،
+/// الحمولة {requestId, type, text}، وبيرجع للمستخدم رقم مرجعي بعد الإرسال.
+/// النافذة الزمنية لكل نوع والسجل على السيرفر.
+const Map<String, String> kComplaintTypes = {
+  'quality': 'جودة الجلسة',
+  'technical': 'مشكلة فنية',
+  'absence': 'غياب الطرف الآخر',
+};
+
 Future<void> showSessionComplaintDialog(BuildContext context, String requestId) async {
   final text = TextEditingController();
+  var type = 'quality';
   final send = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('تقديم شكوى على الجلسة'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('سيراجع فريق الإدارة تسجيل الجلسة. اكتب ما حدث بإيجاز.', style: TextStyle(height: 1.5)),
-        const SizedBox(height: 10),
-        TextField(controller: text, maxLines: 4, maxLength: 800, decoration: const InputDecoration(labelText: 'تفاصيل الشكوى')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إرسال الشكوى')),
-      ],
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: const Text('تقديم شكوى على الجلسة'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('سيراجع فريق الإدارة تسجيل الجلسة. اختر نوع الشكوى واكتب ما حدث بإيجاز.', style: TextStyle(height: 1.5)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final e in kComplaintTypes.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: type == e.key,
+                    onSelected: (_) => setLocal(() => type = e.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: text, maxLines: 4, maxLength: 800, decoration: const InputDecoration(labelText: 'تفاصيل الشكوى')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إرسال الشكوى')),
+        ],
+      ),
     ),
   );
   final body = text.text.trim();
@@ -127,8 +153,15 @@ Future<void> showSessionComplaintDialog(BuildContext context, String requestId) 
     return;
   }
   try {
-    await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('fileSessionComplaint').call<Map<String, dynamic>>({'requestId': requestId, 'text': body});
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إرسال الشكوى للإدارة')));
+    final r = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('fileSessionComplaint')
+        .call<Map<String, dynamic>>({'requestId': requestId, 'type': type, 'text': body});
+    final ref = (r.data['referenceNo'] ?? r.data['reference'] ?? r.data['complaintRef'] ?? r.data['id'] ?? '').toString();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ref.isEmpty ? 'تم إرسال الشكوى للإدارة' : 'تم إرسال الشكوى للإدارة • رقم المرجع $ref'),
+      ));
+    }
   } on FirebaseFunctionsException catch (e) {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'تعذر إرسال الشكوى')));
   } catch (_) {

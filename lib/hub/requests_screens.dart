@@ -311,16 +311,11 @@ class RequestDetailScreen extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: OutlinedButton.icon(
-                          onPressed: () async {
-                            try {
-                              await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('completeIstifham').call<Map<String, dynamic>>({'requestId': requestId});
-                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تأكيد اكتمال الجلسة وتحويل أرباح المفهم')));
-                            } on FirebaseFunctionsException catch (e) {
-                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'تعذر التأكيد')));
-                            }
-                          },
+                          // AND-03: إنهاء الجلسة بيسجّل ended_at على السيرفر بس —
+                          // التطبيق مابيطلبش أي تحويل أرباح، والحصة تفضل محجوزة ١٤ يوم من الإنهاء.
+                          onPressed: () => showSessionRatingDialog(context, requestId: requestId),
                           icon: const Icon(Icons.check_circle_outline),
-                          label: const Text('تأكيد اكتمال الجلسة'),
+                          label: const Text('إنهاء الجلسة'),
                         ),
                       ),
                     if (mine != null && !isOwner)
