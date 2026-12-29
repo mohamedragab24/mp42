@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'rest_auth_service.dart';
 import 'download_service.dart';
+import 'entitlement_cache.dart';
 import 'auth_state.dart';
 
 class AuthService {
@@ -91,6 +92,7 @@ class AuthService {
     try {
       final uid = _auth.currentUser?.uid;
       if (uid != null && uid.isNotEmpty) await DownloadService.instance.purgeAll(uid);
+      await EntitlementCache.instance.clear();
     } catch (_) {}
     await _auth.signOut();
   }
