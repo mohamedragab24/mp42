@@ -105,6 +105,22 @@ jobs:
           Set-Content -Path $f -Value $c -NoNewline
           Select-String -Path $f -Pattern 'screen_protection_channel|RegisterScreenProtectionChannel'
 
+      # §6: قناة تسجيل الجلسة (fahemt/session_recorder). بتتسجّل بعد RegisterPlugins
+      # زي قناة منع تصوير الشاشة، والملف نفسه بيتضاف للـCMake من الخطوة اللي فوق.
+      - name: Register the fahemt/session_recorder channel
+        shell: pwsh
+        run: |
+          $f = "windows/runner/flutter_window.cpp"
+          $c = Get-Content $f -Raw
+          if ($c -match 'session_recorder') {
+            Write-Host "session recorder channel already registered"
+            exit 0
+          }
+          $c = $c -replace '#include "flutter_window.h"', '#include "flutter_window.h"' + [Environment]::NewLine + '#include "session_recorder.h"'
+          $c = $c -replace '(RegisterScreenProtectionChannel\(flutter_controller_->engine\(\), GetHandle\(\)\);)', '$1' + [Environment]::NewLine + '  RegisterSessionRecorderChannel(flutter_controller_->engine(), GetHandle());'
+          Set-Content -Path $f -Value $c -NoNewline
+          Select-String -Path $f -Pattern 'session_recorder|RegisterSessionRecorderChannel'
+
       - name: Diagnose Visual Studio
         shell: pwsh
         run: |
