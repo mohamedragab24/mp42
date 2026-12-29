@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
+import '../../services/pricing_service.dart';
 import '../../theme/app_theme.dart';
 
 /// أرضية السعر لكل شريحة سعة (من عقد createCourse).
@@ -46,11 +47,52 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
   final List<_LessonDraft> _lessons = [_LessonDraft()];
 
   String _tier = '1gb';
+
+  /// DSK-11: جدول الشرائح والأرضيات من السيرفر (getCoursePricing)، والنسخة
+  /// المكتوبة في الكود بتفضل احتياطي لو النداء فشل.
+  CoursePricing? _pricing;
   String _coverKey = '';
   String _coverName = '';
   bool _busy = false;
   String _progress = '';
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPricing();
+  }
+
+  Future<void> _loadPricing() async {
+    try {
+      final d = await _actions.call('getCoursePricing');
+      final p = CoursePricing.fromMap(d);
+      if (p.tiers.isEmpty) return;
+      if (!mounted) return;
+      setState(() {
+        _pricing = p;
+        if (!_tierIds.contains(_tier)) _tier = _tierIds.first;
+      });
+    } catch (_) {}
+  }
+
+  List<String> get _tierIds {
+    final p = _pricing;
+    if (p != null && p.tiers.isNotEmpty) return p.tiers.map((t) => t.id).toList();
+    return _tiers.keys.toList();
+  }
+
+  int _floorFor(String id) {
+    final t = _pricing?.tierById(id);
+    if (t != null && t.floor > 0) return t.floor;
+    return _tiers[id]?.floor ?? 0;
+  }
+
+  String _labelFor(String id) {
+    final t = _pricing?.tierById(id);
+    if (t != null && t.label.isNotEmpty) return t.label;
+    return _tiers[id]?.label ?? id;
+  }
 
   @override
   void dispose() {
@@ -193,9 +235,9 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
       setState(() => _error = 'وصف الكورس مطلوب.');
       return;
     }
-    final floor = _tiers[_tier]!.floor;
+    final floor = _floorFor(_tier);
     if (price == null || price < floor) {
-      setState(() => _error = 'سعر الشريحة «${_tiers[_tier]!.label}» لازم يكون $floor ج.م أو أكثر.');
+      setState(() => _error = 'سعر الشريحة «${_labelFor(_tier)}» لازم يكون $floor ج.م أو أكثر.');
       return;
     }
     final lessons = <Map<String, dynamic>>[];
@@ -254,7 +296,7 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final floor = _tiers[_tier]!.floor;
+    final floor = _floorFor(_tier);
     return Scaffold(
       appBar: AppBar(title: const Text('رفع كورس جديد'), centerTitle: true),
       body: ListView(
@@ -280,10 +322,10 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
             key: const ValueKey('course-tier'),
             value: _tier,
             decoration: const InputDecoration(labelText: 'سعة الكورس', border: OutlineInputBorder()),
-            items: _tiers.entries
-                .map((e) => DropdownMenuItem(
-                      value: e.key,
-                      child: Text('${e.value.label} — أقل سعر ${e.value.floor} ج.م'),
+            items: _tierIds
+                .map((id) => DropdownMenuItem(
+                      value: id,
+                      child: Text('${_labelFor(id)} — أقل سعر ${_floorFor(id)} ج.م'),
                     ))
                 .toList(),
             onChanged: _busy
@@ -293,7 +335,7 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
                     setState(() {
                       _tier = v;
                       final current = double.tryParse(_price.text.trim());
-                      if (current == null || current < _tiers[v]!.floor) _price.text = '${_tiers[v]!.floor}';
+                      if (current == null || current < _floorFor(v)) _price.text = '${_floorFor(v)}';
                     });
                   },
           ),
@@ -308,6 +350,12 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
               border: const OutlineInputBorder(),
             ),
           ),
+          if ((_pricing?.commissionLine ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_pricing!.commissionLine,
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.6)),
+            ),
           const SizedBox(height: 12),
           Row(children: [
             OutlinedButton.icon(

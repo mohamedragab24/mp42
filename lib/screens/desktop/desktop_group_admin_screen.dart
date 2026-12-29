@@ -34,6 +34,9 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
   String? _error;
   String _joinUrl = '';
 
+  /// DSK-12: استهلاك مساحة المجموعة (getGroupPlanUsage) لحساب اللي هيتحرر بالحذف.
+  Map<String, dynamic> _usage = const <String, dynamic>{};
+
   final _name = TextEditingController();
   final _desc = TextEditingController();
   final _contentTitle = TextEditingController();
@@ -43,6 +46,76 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
   void initState() {
     super.initState();
     _load();
+    _loadUsage();
+  }
+
+  /// DSK-12: مساحة المجموعة المستخدمة (ميجا/جيجا) من السيرفر.
+  Future<void> _loadUsage() async {
+    try {
+      final u = await _actions.call('getGroupPlanUsage', {'groupId': widget.groupId});
+      if (!mounted) return;
+      setState(() => _usage = u);
+    } catch (_) {}
+  }
+
+  double get _usedGb {
+    for (final k in const ['usedGb', 'usedGB', 'gb']) {
+      final v = _usage[k];
+      if (v is num) return v.toDouble();
+      if (v is String) {
+        final d = double.tryParse(v);
+        if (d != null) return d;
+      }
+    }
+    for (final k in const ['usedBytes', 'bytes', 'sizeBytes']) {
+      final v = _usage[k];
+      if (v is num && v > 0) return v / (1024 * 1024 * 1024);
+    }
+    for (final k in const ['usedMb', 'usedMB', 'mb']) {
+      final v = _usage[k];
+      if (v is num && v > 0) return v / 1024;
+    }
+    return 0;
+  }
+
+  /// DSK-12: حذف كل محتوى المجموعة بعد تأكيد صريح، بنصوص SHR-32.
+  Future<void> _deleteContent() async {
+    if (_busy) return;
+    final gb = _usedGb;
+    final sizeText = gb > 0 ? '${gb.toStringAsFixed(1)} جيجا' : 'المحتوى';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('desktop-group-delete-content-dialog'),
+        title: const Text('حذف محتوى المجموعة'),
+        content: Text(
+          'سيتم حذف $sizeText من محتوى المجموعة (الفيديوهات والملفات) نهائيًا، '
+          'ويتم تحرير المساحة دي من باقة المجموعة. الحذف ما بيرجعش.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(
+            key: const ValueKey('desktop-group-delete-content-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف المحتوى'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final res = await _actions.call('deleteGroupContent', {'groupId': widget.groupId});
+      await _loadUsage();
+      if (!mounted) return;
+      final freed = res['freedGb'];
+      _snack(freed is num ? 'اتحذف المحتوى واتحرر ${freed.toStringAsFixed(1)} جيجا.' : 'اتحذف محتوى المجموعة.');
+      await _load();
+    } catch (e) {
+      if (mounted) _snack('تعذّر حذف المحتوى: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -368,6 +441,28 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
           ),
         ),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
+        const Divider(height: 32),
+        // DSK-12: المساحة المستخدمة + حذف المحتوى (نصوص SHR-32).
+        Row(children: [
+          const Icon(Icons.storage_outlined, size: 20, color: AppColors.primaryDark),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _usedGb > 0 ? 'المساحة المستخدمة: ${_usedGb.toStringAsFixed(1)} جيجا' : 'المساحة المستخدمة: مش معروفة',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            key: const ValueKey('desktop-group-delete-content'),
+            onPressed: _busy ? null : _deleteContent,
+            icon: const Icon(Icons.delete_sweep_outlined),
+            label: const Text('حذف محتوى المجموعة'),
+          ),
+        ),
       ]),
     );
   }
