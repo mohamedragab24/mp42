@@ -30,6 +30,7 @@ import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
 import 'screens/desktop/desktop_ledger_screens.dart';
+import 'screens/desktop/desktop_checkout_screen.dart';
 import 'screens/wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
@@ -289,6 +290,15 @@ GoRouter buildRouter() {
       ),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       // DSK-13: قوايم عمليات الدفع والسحب على سطح المكتب.
+      // الدفع (باي موب): شاشة واحدة لكل الخدمات.
+      GoRoute(
+        path: '/desktop-checkout',
+        builder: (context, state) => DesktopCheckoutScreen(
+          kind: state.uri.queryParameters['kind'] ?? 'course',
+          id: state.uri.queryParameters['id'] ?? '',
+          title: state.uri.queryParameters['title'] ?? '',
+        ),
+      ),
       GoRoute(path: '/desktop-account-payments', builder: (context, state) => const DesktopAccountPaymentsScreen()),
       GoRoute(path: '/desktop-account-withdrawals', builder: (context, state) => const DesktopAccountWithdrawalsScreen()),
       // A-15: شحن المحفظة داخل التطبيق (بدل صفحة الويب).
