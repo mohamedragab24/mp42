@@ -1,4 +1,5 @@
 import 'api_functions.dart';
+import 'device_binding_service.dart';
 import 'video_service.dart';
 
 /// قفل درس بسبب اختبار نصفي غير مُجتاز (بيجي من السيرفر في getCourseLessons.blockedBy).
@@ -101,6 +102,8 @@ class CourseLessonsService {
         // AND-14: جلسة مشاهدة واحدة لكل جهاز — السيرفر بيرفض التانية بـsession-conflict.
         if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
         if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
+        // قسم 6: المنصة جزء من قرار مفتاح التشغيل (playback_policy).
+        'platform': await DeviceBindingService.platform(),
       });
       final d = res.data;
       final url = (d['url'] ?? d['videoUrl'] ?? d['signedUrl'] ?? d['playbackUrl'] ?? '').toString();

@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/group_plan_usage.dart';
 import '../services/payment_flags.dart';
 import '../services/payment_checkout_service.dart';
+import '../widgets/action_button.dart';
 import '../widgets/identity_gate.dart';
 import '../widgets/payment_method_picker.dart';
 
@@ -418,12 +419,11 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
           const SizedBox(height: 2),
           Text('${_students(t)} طالب • ${_gbLabel(_gb(t))} جيجا تخزين', style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: anyBusy ? null : () => _openGateway(t),
-              child: Text('ادفع عبر بوابة الدفع (${_money(_price(t))} ج.م + إضافات)'),
-            ),
+          // SHR-32: نص الزر 2–3 كلمات، والسعر/التفاصيل سطر أصغر تحته.
+          ActionButton(
+            label: 'ادفع',
+            detail: 'عبر بوابة الدفع — ${_money(_price(t))} ج.م + إضافات',
+            onPressed: anyBusy ? null : () => _openGateway(t),
           ),
           // SHR-41: زر «الدفع من رصيد المحفظة» اتشال — الدفع من بوابة الدفع بس.
           if (kShowWalletPayments) ...[
