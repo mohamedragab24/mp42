@@ -366,6 +366,9 @@ class _SignupVerifyScreenState extends State<SignupVerifyScreen> {
         'role': d.role,
         'gender': d.gender,
         'birthDate': d.birthDate,
+        // SHR-13: مصدر القبول أندرويد — السيرفر بيسجّل الموافقة على الشروط مع الحساب.
+        'termsAccepted': true,
+        'source': 'android',
       });
       // A-09: الحساب اتعمل خلاص على السيرفر — بنعلّم كده محليًا عشان لو الدخول
       // فشل مايتقالش «البريد مسجّل بالفعل» والمستخدم يفضل في نص التسجيل.
