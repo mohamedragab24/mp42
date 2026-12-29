@@ -105,6 +105,11 @@ class CourseGroupsService {
   // ============================ شريحة المجموعة ============================
 
   /// { ok, state, planId, trial, legacy, storage: {...}, students: {...} }
+  /// SHR-22: الأرقام الخام من getGroupPlanUsage (usedBytes/limitBytes/percent/warning/message)
+  /// عشان شاشة الرفع تمنع عند 100% وتحذّر عند 80/95 بالرسالة الجاية من السيرفر.
+  Future<Map<String, dynamic>> planUsageRaw(String groupId) async =>
+      _call('getGroupPlanUsage', {'groupId': groupId});
+
   Future<GroupPlanUsage> planUsage(String groupId) async {
     final d = await _call('getGroupPlanUsage', {'groupId': groupId});
     return GroupPlanUsage.fromMap(d);

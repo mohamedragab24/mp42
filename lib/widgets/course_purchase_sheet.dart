@@ -1,5 +1,6 @@
 import 'course_validity.dart';
 import 'payment_method_picker.dart';
+import '../services/payment_flags.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -31,7 +32,8 @@ class _PurchaseSheet extends StatefulWidget {
 class _PurchaseSheetState extends State<_PurchaseSheet> {
   final _phone = TextEditingController();
   List<Map<String, dynamic>> _methods = [];
-  String _method = 'balance';
+  // SHR-41: مفيش محفظة على الموبايل — أول وسيلة دفع مفعّلة هي الافتراضي.
+  String _method = kShowWalletPayments ? 'balance' : '';
   double _balance = 0;
   bool _loading = true;
   bool _busy = false;
@@ -58,6 +60,9 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
     try {
       final ms = await db.collection('paymentMethods').where('active', isEqualTo: true).get();
       _methods = ms.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+      if (!kShowWalletPayments && _methods.isNotEmpty && (_method.isEmpty || _method == 'balance')) {
+        _method = (_methods.first['id'] ?? '').toString();
+      }
     } catch (_) {}
     if (uid != null) {
       try {
@@ -210,14 +215,15 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
                   const SizedBox(height: 4),
                   Text('صلاحية الكورس: ${courseValidityLabel(widget.course.raw)}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 12),
-                  RadioListTile<String>(
-                    contentPadding: EdgeInsets.zero,
-                    value: 'balance',
-                    groupValue: _method,
-                    onChanged: (v) => setState(() { _method = v!; _paymentId = null; _receipt = null; _msg = null; }),
-                    title: const Text('رصيد المحفظة'),
-                    subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
-                  ),
+                  if (kShowWalletPayments)
+                    RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: 'balance',
+                      groupValue: _method,
+                      onChanged: (v) => setState(() { _method = v!; _paymentId = null; _receipt = null; _msg = null; }),
+                      title: const Text('رصيد المحفظة'),
+                      subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
+                    ),
                   if (_methods.isNotEmpty)
                     PaymentMethodPicker(
                       methods: _methods,

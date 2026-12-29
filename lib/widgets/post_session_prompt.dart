@@ -104,6 +104,10 @@ Future<void> showSessionRatingDialog(
 /// AND-04: تقديم شكوى على جلسة استفهام — النوع إجباري (جودة / فنية / غياب)،
 /// الحمولة {requestId, type, text}، وبيرجع للمستخدم رقم مرجعي بعد الإرسال.
 /// النافذة الزمنية لكل نوع والسجل على السيرفر.
+/// نوافذ الشكوى بالأيام لكل نوع — القيم النهائية بتيجي من السيرفر في
+/// `windows` مع رد fileSessionComplaint، والدي القيمة الافتراضية في مكان واحد.
+Map<String, int> kComplaintWindowsDays = {'quality': 30, 'technical': 7, 'absence': 7};
+
 const Map<String, String> kComplaintTypes = {
   'quality': 'جودة الجلسة',
   'technical': 'مشكلة فنية',
@@ -156,6 +160,13 @@ Future<void> showSessionComplaintDialog(BuildContext context, String requestId) 
     final r = await FirebaseFunctions.instanceFor(region: 'us-central1')
         .httpsCallable('fileSessionComplaint')
         .call<Map<String, dynamic>>({'requestId': requestId, 'type': type, 'text': body});
+    final w = r.data['windows'];
+    if (w is Map) {
+      for (final k in kComplaintWindowsDays.keys.toList()) {
+        final v = w[k];
+        if (v is num) kComplaintWindowsDays[k] = v.toInt();
+      }
+    }
     final ref = (r.data['referenceNo'] ?? r.data['reference'] ?? r.data['complaintRef'] ?? r.data['id'] ?? '').toString();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

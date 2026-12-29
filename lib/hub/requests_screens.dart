@@ -311,9 +311,17 @@ class RequestDetailScreen extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: OutlinedButton.icon(
-                          // AND-03: إنهاء الجلسة بيسجّل ended_at على السيرفر بس —
-                          // التطبيق مابيطلبش أي تحويل أرباح، والحصة تفضل محجوزة ١٤ يوم من الإنهاء.
-                          onPressed: () => showSessionRatingDialog(context, requestId: requestId),
+                          // AND-03: إنهاء الجلسة بيسجّل ended_at على السيرفر بس
+                          // (endIstifhamRecording) — مفيش تحويل أرباح من التطبيق،
+                          // والحصة تفضل محجوزة ١٤ يوم من الإنهاء.
+                          onPressed: () async {
+                            try {
+                              await FirebaseFunctions.instanceFor(region: 'us-central1')
+                                  .httpsCallable('endIstifhamRecording')
+                                  .call<Map<String, dynamic>>({'requestId': requestId});
+                            } catch (_) {}
+                            if (context.mounted) await showSessionRatingDialog(context, requestId: requestId);
+                          },
                           icon: const Icon(Icons.check_circle_outline),
                           label: const Text('إنهاء الجلسة'),
                         ),

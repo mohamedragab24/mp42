@@ -8,6 +8,7 @@ import '../services/payment_receipt_service.dart';
 import '../theme/app_theme.dart';
 import 'identity_gate.dart';
 import 'payment_method_picker.dart';
+import '../services/payment_flags.dart';
 
 /// ورقة دفع الاستفهام: رصيد المحفظة أو بوابة الدفع بنفس قائمة طرق الدفع
 /// المستخدمة في الكورسات واشتراك المجموعات (paymentMethods النشطة مرتبة بـsortOrder).
@@ -46,7 +47,8 @@ class _IstifhamPaySheet extends StatefulWidget {
 class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   final _phone = TextEditingController();
   List<Map<String, dynamic>> _methods = const <Map<String, dynamic>>[];
-  String _method = 'balance';
+  // SHR-41: مفيش محفظة على الموبايل.
+  String _method = kShowWalletPayments ? 'balance' : '';
   double _balance = 0;
   bool _loading = true;
   bool _busy = false;
@@ -95,6 +97,9 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
         final b = w.data()?['balance'];
         if (b is num) _balance = b.toDouble();
       } catch (_) {}
+    }
+    if (!kShowWalletPayments && _methods.isNotEmpty && (_method.isEmpty || _method == 'balance')) {
+      _method = (_methods.first['id'] ?? '').toString();
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -338,14 +343,15 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       const SizedBox(height: 4),
       const Text('المبلغ النهائي بيحسبه السيرفر ويشمل رسوم المنصة.', style: TextStyle(fontSize: 12, color: AppColors.muted)),
       const SizedBox(height: 12),
-      RadioListTile<String>(
-        contentPadding: EdgeInsets.zero,
-        value: 'balance',
-        groupValue: _method,
-        onChanged: _busy ? null : (v) => setState(() { _method = v!; _msg = null; }),
-        title: const Text('رصيد المحفظة'),
-        subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
-      ),
+      if (kShowWalletPayments)
+        RadioListTile<String>(
+          contentPadding: EdgeInsets.zero,
+          value: 'balance',
+          groupValue: _method,
+          onChanged: _busy ? null : (v) => setState(() { _method = v!; _msg = null; }),
+          title: const Text('رصيد المحفظة'),
+          subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
+        ),
       const SizedBox(height: 4),
       const Text('أو ادفع عبر بوابة الدفع', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
       const SizedBox(height: 8),

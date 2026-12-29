@@ -47,17 +47,35 @@ class LedgerRow {
     return v.toString();
   }
 
+  /// حالات السيرفر: pending (محجوز) / available (متاح) / paid / rejected / refunded.
+  static String statusAr(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'pending':
+        return 'محجوز';
+      case 'available':
+        return 'متاح';
+      case 'paid':
+        return 'مدفوع';
+      case 'rejected':
+        return 'مرفوض';
+      case 'refunded':
+        return 'مسترد';
+      default:
+        return raw;
+    }
+  }
+
   factory LedgerRow.fromMap(Map<dynamic, dynamic> m) {
     final amount = m['amount'] ?? m['amountEgp'] ?? m['total'] ?? m['value'] ?? 0;
     return LedgerRow(
       id: _s(m['id'] ?? m['docId'] ?? m['operationId']),
-      kind: _s(m['type'] ?? m['kind'] ?? m['itemType'] ?? m['purpose']),
-      status: _s(m['status'] ?? m['state']),
+      kind: _s(m['source'] ?? m['type'] ?? m['kind'] ?? m['itemType'] ?? m['purpose']),
+      status: statusAr(_s(m['status'] ?? m['state'])),
       amount: amount is num ? amount : num.tryParse(_s(amount)) ?? 0,
       method: _s(m['method'] ?? m['paymentMethod'] ?? m['provider']),
       providerRef: _s(m['providerRef'] ?? m['transactionId'] ?? m['providerTxnId'] ?? m['operationNumber'] ?? m['chargeId']),
-      reference: _s(m['reference'] ?? m['ref'] ?? m['invoiceId']),
-      date: _date(m['date'] ?? m['createdAt'] ?? m['paidAt'] ?? m['at']),
+      reference: _s(m['refId'] ?? m['reference'] ?? m['ref'] ?? m['invoiceId']),
+      date: _date(m['createdAt'] ?? m['date'] ?? m['settleAt'] ?? m['paidAt'] ?? m['at']),
       paidDate: _date(m['paidAt'] ?? m['payoutAt'] ?? m['transferredAt']),
       account: _s(m['account'] ?? m['iban'] ?? m['bankAccount'] ?? m['accountLast4']),
       note: _s(m['rejectionReason'] ?? m['reason'] ?? m['note']),

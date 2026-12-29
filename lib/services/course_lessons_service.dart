@@ -88,11 +88,19 @@ class CourseLessonsService {
 
   /// رابط تشغيل مؤقت. بيرمي failed-precondition لو في اختبار غير مُجتاز قبل الدرس.
   /// لو الدالة الجديدة مش موجودة على السيرفر نرجع لـ getSignedVideoUrl (من غير كسر التشغيل).
-  Future<SignedVideoResult> playback({required String courseId, required String lessonId}) async {
+  Future<SignedVideoResult> playback({
+    required String courseId,
+    required String lessonId,
+    String? sessionId,
+    String? deviceId,
+  }) async {
     try {
       final res = await _fn.httpsCallable('getLessonPlayback').call<Map<String, dynamic>>({
         'courseId': courseId,
         'lessonId': lessonId,
+        // AND-14: جلسة مشاهدة واحدة لكل جهاز — السيرفر بيرفض التانية بـsession-conflict.
+        if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+        if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
       });
       final d = res.data;
       final url = (d['url'] ?? d['videoUrl'] ?? d['signedUrl'] ?? d['playbackUrl'] ?? '').toString();
@@ -101,6 +109,8 @@ class CourseLessonsService {
     } on FirebaseFunctionsException catch (e) {
       // قفل باختبار: ممنوع أي fallback يتخطى البوابة.
       if (e.code == 'failed-precondition') rethrow;
+      // AND-14: تعارض جلسة مشاهدة على جهاز تاني — ممنوع أي fallback يتخطى القرار.
+      if (e.code == 'session-conflict' || e.code == 'device-mismatch') rethrow;
       if (e.code == 'unauthenticated' || e.code == 'permission-denied') rethrow;
       return VideoService().getSignedVideoUrl(courseId: courseId, lessonId: lessonId);
     } catch (_) {

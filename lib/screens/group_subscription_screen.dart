@@ -10,6 +10,7 @@ import '../services/group_plan_service.dart';
 import '../services/payment_receipt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/group_plan_usage.dart';
+import '../services/payment_flags.dart';
 import '../widgets/identity_gate.dart';
 import '../widgets/payment_method_picker.dart';
 
@@ -303,16 +304,19 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
               child: Text('ادفع عبر بوابة الدفع (${_money(_price(t))} ج.م + إضافات)'),
             ),
           ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: anyBusy ? null : () => _payWallet(t),
-              child: busy
-                  ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(_walletLabel(t)),
+          // SHR-41: زر «الدفع من رصيد المحفظة» اتشال — الدفع من بوابة الدفع بس.
+          if (kShowWalletPayments) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: anyBusy ? null : () => _payWallet(t),
+                child: busy
+                    ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(_walletLabel(t)),
+              ),
             ),
-          ),
+          ],
         ]),
       ),
     );

@@ -13,6 +13,7 @@ import '../services/api_functions.dart' show FirebaseFunctionsException;
 import '../services/course_extras_service.dart';
 import '../services/course_gate.dart';
 import '../services/course_lessons_service.dart';
+import '../services/device_lock_service.dart';
 import 'group_pdf_screen.dart';
 import '../services/download_service.dart';
 import '../services/r2_worker_service.dart';
@@ -364,6 +365,9 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
         final signed = await CourseLessonsService.instance.playback(
           courseId: widget.courseId,
           lessonId: widget.lessonId,
+          // AND-14: جلسة مشاهدة واحدة لكل جهاز.
+          sessionId: _sessionId,
+          deviceId: await DeviceLockService.deviceId(),
         );
         videoUrl = signed.url;
         expiresAt = signed.expiresAt;
