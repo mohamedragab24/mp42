@@ -16,6 +16,8 @@ class DownloadItem {
   final String filePath;
   final int sizeBytes;
   final int downloadedAtMs;
+  /// AND-10/AND-13: آخر لحظة مسموح فيها بالملف (من صلاحية الكورس). 0 = مفتوح.
+  final int expiresAtMs;
 
   const DownloadItem({
     required this.key,
@@ -25,6 +27,7 @@ class DownloadItem {
     required this.filePath,
     required this.sizeBytes,
     required this.downloadedAtMs,
+    this.expiresAtMs = 0,
   });
 
   Map<String, dynamic> toMap() => {
@@ -35,6 +38,7 @@ class DownloadItem {
         'filePath': filePath,
         'sizeBytes': sizeBytes,
         'downloadedAtMs': downloadedAtMs,
+        'expiresAtMs': expiresAtMs,
       };
 
   factory DownloadItem.fromMap(Map m) => DownloadItem(
@@ -45,7 +49,10 @@ class DownloadItem {
         filePath: (m['filePath'] ?? '').toString(),
         sizeBytes: (m['sizeBytes'] is num) ? (m['sizeBytes'] as num).toInt() : 0,
         downloadedAtMs: (m['downloadedAtMs'] is num) ? (m['downloadedAtMs'] as num).toInt() : 0,
+        expiresAtMs: (m['expiresAtMs'] is num) ? (m['expiresAtMs'] as num).toInt() : 0,
       );
+
+  bool get expired => expiresAtMs > 0 && DateTime.now().millisecondsSinceEpoch >= expiresAtMs;
 
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
@@ -61,8 +68,10 @@ class DownloadService {
   static String keyForCourse(String courseId, String lessonId) => 'course:$courseId:$lessonId';
   static String keyForGroup(String groupId, String videoId) => 'group:$groupId:$videoId';
 
+  /// AND-13: التخزين في مساحة التطبيق الداخلية (Application Support) مش
+  /// مجلد المستخدم العام، وبيتمسح مع الخروج وانتهاء الصلاحية.
   Future<Directory> _dir(String uid) async {
-    final root = await getApplicationDocumentsDirectory();
+    final root = await getApplicationSupportDirectory();
     final d = Directory('${root.path}/downloads/$uid');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
@@ -120,6 +129,7 @@ class DownloadService {
     required String refId,
     required String title,
     required String url,
+    int expiresAtMs = 0,
     void Function(double)? onProgress,
   }) async {
     final dir = await _dir(uid);
@@ -154,6 +164,7 @@ class DownloadService {
         filePath: out.path,
         sizeBytes: got,
         downloadedAtMs: DateTime.now().millisecondsSinceEpoch,
+        expiresAtMs: expiresAtMs,
       );
       final idx = await _index(uid);
       idx[key] = item.toMap();
@@ -190,6 +201,34 @@ class DownloadService {
     idx[key] = item.toMap();
     await _saveIndex(uid, idx);
     return item;
+  }
+
+  /// AND-13: مسح الملفات المنتهية الصلاحية (بيتنادى قبل التشغيل وفي شاشة التحميلات).
+  Future<int> purgeExpired(String uid) async {
+    final idx = await _index(uid);
+    var removed = 0;
+    for (final k in idx.keys.toList()) {
+      final v = idx[k];
+      if (v is! Map) continue;
+      final item = DownloadItem.fromMap(v);
+      if (!item.expired) continue;
+      try {
+        final f = File(item.filePath);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+      idx.remove(k);
+      removed++;
+    }
+    if (removed > 0) await _saveIndex(uid, idx);
+    return removed;
+  }
+
+  /// AND-13: مسح كل تنزيلات الحساب (الخروج من الحساب أو انتهاء الصلاحية).
+  Future<void> purgeAll(String uid) async {
+    try {
+      final d = await _dir(uid);
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
   }
 
   Future<void> delete(String uid, String key) async {
