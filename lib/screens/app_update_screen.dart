@@ -375,7 +375,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       const SizedBox(height: 8),
                       // A-12: مستند من غير apkSize → مفيش نسبة، فنعرض الحجم المتحمّل.
                       if (s.total <= 0 && s.status == UpdateDownloadStatus.downloading)
-                        Text(DesktopUpdateTexts.isWindows ? DesktopUpdateTexts.downloading(s.bytes, u.apkSize) : 'بيتنزّل… ${_mb(s.bytes)} ميجا',
+                        Text(DesktopUpdateTexts.downloading(s.bytes, u.apkSize),
                             style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
                       Text(_statusText(u), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
                       if (s.status == UpdateDownloadStatus.downloading || s.status == UpdateDownloadStatus.paused) ...[

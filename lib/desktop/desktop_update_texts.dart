@@ -1,9 +1,9 @@
 import 'dart:io' show Platform;
 
-/// نصوص التحديث على سطح المكتب (ملف ٣ — §7.6).
+/// نصوص التحديث (ملف ٣ — §7.6).
 ///
-/// الملف بيحدد نصوص ويندوز بالحرف، وشاشة التحديث مشتركة مع أندرويد، فالنصوص
-/// دي بتتستخدم على ويندوز بس، وأندرويد بيفضل على نصوصه الحالية.
+/// نصوص الملف بقت هي النصوص الوحيدة على أندرويد وويندوز (قرار محمد)، والشاشة
+/// المشتركة بتستخدمها من هنا عشان يبقى فيه مصدر واحد للنص.
 class DesktopUpdateTexts {
   DesktopUpdateTexts._();
 
@@ -32,13 +32,11 @@ class DesktopUpdateTexts {
   static String forcedUntil(String date) =>
       'لن تعمل النسخة الحالية بعد $date. يجب التحديث الآن.';
 
-  /// السطر اللي تحت عنوان التحديث: نص الملف على ويندوز، والنص القديم لغيره.
-  static String banner(String version) =>
-      isWindows ? available(version) : 'يتوفر الآن تحديث جديد من التطبيق';
+  /// نص واحد للمنصتين (قرار محمد: نفس النصوص على أندرويد وويندوز).
+  static String banner(String version) => available(version);
 
-  /// سطر التحديث الإجباري.
+  /// سطر التحديث الإجباري — بنفس النص على المنصتين.
   static String forcedLine(String? deadline) {
-    if (!isWindows) return 'يجب تحديث التطبيق للمتابعة.';
     final d = (deadline ?? '').trim();
     return d.isEmpty ? 'يجب التحديث الآن.' : forcedUntil(d);
   }
