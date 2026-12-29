@@ -318,7 +318,18 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
   @override
   void initState() {
     super.initState();
-    _f = DownloadService.instance.list(AuthState.uid.value);
+    _f = _loadAndPurge();
+  }
+
+  /// DSK-08: قبل ما نعرض التحميلات بنمسح اللي صلاحيته خلصت أو الكورس بقى مش
+  /// مشترى. النداء بيروح للسيرفر، ولو فشل بنعرض اللي على الجهاز زي ما هو.
+  Future<List<DownloadItem>> _loadAndPurge() async {
+    final uid = AuthState.uid.value;
+    try {
+      final entitled = await DesktopActionsService.instance.purchasedCourseIds();
+      await DownloadService.instance.purgeExpired(uid, entitledCourseIds: entitled);
+    } catch (_) {}
+    return DownloadService.instance.list(uid);
   }
 
   @override
@@ -329,7 +340,7 @@ class _DesktopDownloadsScreenState extends State<DesktopDownloadsScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            onPressed: () => setState(() => _f = DownloadService.instance.list(AuthState.uid.value)),
+            onPressed: () => setState(() => _f = _loadAndPurge()),
             icon: const Icon(Icons.refresh),
           ),
         ],
