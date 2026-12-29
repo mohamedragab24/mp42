@@ -104,7 +104,10 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
     } catch (_) {}
     var progress = const <String, dynamic>{};
     try {
-      progress = await DesktopActionsService.instance.call('getMyCourseProgress', {'courseId': widget.courseId});
+      final raw = await DesktopActionsService.instance.call('getMyCourseProgress', {'courseId': widget.courseId});
+      // عقد السيرفر: {ok, progress:{courseId, percent, completedLessons, totalLessons, startedAtMs, lastActivityMs}}
+      final nested = raw['progress'];
+      progress = (nested is Map) ? Map<String, dynamic>.from(nested) : raw;
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -130,8 +133,17 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
     final fromServer = _intOf(_progress, const ['watchedMinutes', 'minutesWatched']);
     if (fromServer > 0) return fromServer;
     final seconds = _intOf(_progress, const ['watchedSeconds', 'secondsWatched', 'totalWatchedSeconds']);
-    return seconds > 0 ? (seconds / 60).round() : 0;
+    if (seconds > 0) return (seconds / 60).round();
+    var sum = 0;
+    for (var i = 0; i < _lessons.length && i < _completedLessons; i++) {
+      final m = _lessons[i]['durationMinutes'];
+      if (m is num && m > 0) sum += m.toInt();
+    }
+    return sum;
   }
+
+  /// نسبة التقدم من السيرفر (percent) لو موجودة.
+  int get _percent => _intOf(_progress, const ['percent', 'progressPercent']);
 
   int get _totalMinutes {
     final fromServer = _intOf(_progress, const ['totalMinutes', 'courseMinutes']);
@@ -299,7 +311,8 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                       Expanded(
                         child: Text(
                           'شاهدت $_watchedMinutes من $_totalMinutes دقيقة'
-                          ' · أكملت $_completedLessons من ${_lessons.length} درس',
+                          ' · أكملت $_completedLessons من ${_lessons.length} درس'
+                          '${_percent > 0 ? ' · $_percent%' : ''}',
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
