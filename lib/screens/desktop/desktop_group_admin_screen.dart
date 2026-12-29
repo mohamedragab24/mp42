@@ -485,6 +485,20 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
           ),
         ]),
         const SizedBox(height: 10),
+        // إضافة مساحة: بندفع من نفس شاشة الدفع (kind: storage_addon).
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            key: const ValueKey('desktop-group-storage-addon'),
+            onPressed: () => context.push(
+              '/desktop-checkout?kind=storage_addon&id=${widget.groupId}'
+              '&title=${Uri.encodeQueryComponent('إضافة مساحة للمجموعة')}',
+            ),
+            icon: const Icon(Icons.add_circle_outline),
+            label: const Text('إضافة مساحة'),
+          ),
+        ),
+        const SizedBox(height: 8),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton.icon(
