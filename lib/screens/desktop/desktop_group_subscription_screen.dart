@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/desktop_api_service.dart';
@@ -80,57 +81,11 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
   num _numOf(dynamic v) => v is num ? v : num.tryParse('${v ?? 0}') ?? 0;
 
   Future<void> _subscribe() async {
-    if (_planId.isEmpty) {
-      setState(() => _msg = 'اختار شريحة الأول');
-      return;
-    }
-    if (_method == 'external' && (_phone.text.trim().length < 8 || _receipt == null)) {
-      setState(() => _msg = 'اكتب رقم الحساب وارفع صورة الإيصال');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _msg = null;
-    });
-    try {
-      if (_method == 'wallet') {
-        await _api.call('subscribeGroup', {'groupId': widget.groupId, 'planId': _planId});
-        if (!mounted) return;
-        setState(() {
-          _busy = false;
-          _msg = 'تم تفعيل الاشتراك من رصيد المحفظة.';
-        });
-      } else {
-        final r = await _api.call('createGroupSubscriptionOrder', {
-          'groupId': widget.groupId,
-          'planId': _planId,
-          'paymentMethod': 'external',
-          'phone': _phone.text.trim(),
-        });
-        final pid = (r['paymentId'] ?? r['id'] ?? r['orderId'] ?? '').toString();
-        if (pid.isNotEmpty && _receipt != null) {
-          final up = await DesktopReceiptService.instance.upload(pid, _receipt!);
-          if (!mounted) return;
-          setState(() {
-            _busy = false;
-            _msg = up.display.isNotEmpty ? up.display : 'تم رفع الإيصال، الطلب قيد المراجعة.';
-          });
-        } else {
-          if (!mounted) return;
-          setState(() {
-            _busy = false;
-            _msg = r['pending'] == true ? 'اتعمل طلب اشتراك ومستني تأكيد الدفع.' : 'تم إنشاء الطلب.';
-          });
-        }
-      }
-      await _load();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _msg = e is DesktopApiException ? e.message : 'تعذّر تنفيذ الاشتراك: $e';
-      });
-    }
+    // اشتراك المجموعة بقى على شاشة الدفع (باي موب) — مفيش محفظة ولا إيصال.
+    await context.push(
+      '/desktop-checkout?kind=group_plan&id=${widget.groupId}'
+      '&title=${Uri.encodeQueryComponent('اشتراك المجموعة')}',
+    );
   }
 
   @override

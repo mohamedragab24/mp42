@@ -60,66 +60,11 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
   String get _amountText => '${widget.amount.toStringAsFixed(widget.amount % 1 == 0 ? 0 : 2)} ${widget.currency == 'EGP' ? 'ج.م' : widget.currency}';
 
   Future<void> _pay() async {
-    if (_method == 'external') {
-      if (_phone.text.trim().length < 8) {
-        setState(() => _error = 'اكتب رقم الحساب/الهاتف اللي دفعت منه');
-        return;
-      }
-      if (_receipt == null) {
-        setState(() => _error = 'لازم ترفع صورة إيصال الدفع');
-        return;
-      }
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _info = null;
-    });
-    try {
-      final r = await _actions.call('payIstifham', {
-        'offerId': widget.offerId,
-        'requestId': widget.requestId,
-        'paymentMethod': _method,
-        if (_method == 'external') 'phone': _phone.text.trim(),
-      });
-      var pid = (r['paymentId'] ?? r['id'] ?? r['orderId'] ?? '').toString();
-      final needsReceipt = r.containsKey('needsReceipt') ? r['needsReceipt'] == true : _method == 'external';
-      var status = (r['status'] ?? '').toString();
-      if (needsReceipt && _receipt != null) {
-        if (pid.isEmpty) {
-          if (!mounted) return;
-          setState(() {
-            _busy = false;
-            _error = 'اتعمل طلب الدفع بس مفيش رقم دفعة لإرفاق الإيصال. جرّب من الموبايل.';
-          });
-          return;
-        }
-        final up = await DesktopReceiptService.instance.upload(pid, _receipt!);
-        if (!mounted) return;
-        if (!up.uploaded) {
-          setState(() {
-            _busy = false;
-            _error = up.error ?? 'تعذر رفع الإيصال';
-          });
-          return;
-        }
-        status = up.paymentStatus.isNotEmpty ? up.paymentStatus : 'pending_verification';
-        if (up.message.isNotEmpty) _info = up.message;
-      }
-      _paymentId = pid;
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _status = status;
-      });
-      _applyStatus(status);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = e is DesktopApiException ? e.message : 'تعذّر إتمام الدفع: $e';
-      });
-    }
+    // الدفع بقى بوابة باي موب عبر السيرفر: شاشة الدفع، مفيش محفظة ولا إيصال.
+    await context.push(
+      '/desktop-checkout?kind=istifham&id=${widget.requestId}'
+      '&title=${Uri.encodeQueryComponent('دفع الاستفهام')}',
+    );
   }
 
   void _applyStatus(String status) {
