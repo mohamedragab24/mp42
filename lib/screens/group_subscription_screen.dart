@@ -177,6 +177,35 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     }
   }
 
+  /// SHR-42: إلغاء التجديد التلقائي — اسم الدالة في مكان واحد.
+  static const String _cancelRenewCallable = 'cancelGroupSubscription';
+  bool _renewBusy = false;
+
+  Future<void> _cancelAutoRenew() async {
+    setState(() => _renewBusy = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(_cancelRenewCallable)
+          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم إلغاء التجديد التلقائي — الشريحة شغالة لحد نهاية الفترة.')),
+        );
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر إلغاء التجديد (${e.code})' : e.message!.trim())),
+        );
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر إلغاء التجديد')));
+    } finally {
+      if (mounted) setState(() => _renewBusy = false);
+    }
+  }
+
   /// SHR-23: إضافة مساحة شهرية 10 جيجا بـ25 جنيه. النداء على دالة واحدة في مكان واحد.
   static const String _storageAddonCallable = 'addGroupStorageAddon';
   static const int _addonGb = 10;
@@ -274,6 +303,22 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
             child: Text('الفترة الحالية تنتهي: $end', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ));
         }
+        // SHR-42: التجديد التلقائي بحالته، وبيتلغي بزر بيوصل للسيرفر.
+        out.add(Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(children: [
+            const Expanded(
+              child: Text('التجديد التلقائي: مفعّل — بيتجدد في نهاية الفترة بنفس الشريحة.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ),
+            TextButton(
+              onPressed: _renewBusy ? null : _cancelAutoRenew,
+              child: _renewBusy
+                  ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('إلغاء التجديد'),
+            ),
+          ]),
+        ));
         final r = _tierById(_renewPlanId);
         if (r != null && _renewPlanId != _currentPlanId) {
           out.add(Padding(
