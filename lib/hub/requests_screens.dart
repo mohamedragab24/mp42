@@ -298,6 +298,59 @@ class RequestDetailScreen extends StatelessWidget {
                           );
                         },
                       ),
+                    // SHR-38: مسودة → «إرسال للمراجعة»، وpending_approval → «سحب الطلب» (يرجع قابل للتعديل).
+                    if (isOwner && status == 'draft')
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            try {
+                              await FirebaseFunctions.instanceFor(region: 'us-central1')
+                                  .httpsCallable('submitIstifhamDraft')
+                                  .call<Map<String, dynamic>>({'requestId': requestId});
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('تم إرسال الاستفهام للمراجعة')),
+                                );
+                              }
+                            } on FirebaseFunctionsException catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر الإرسال (${e.code})' : e.message!.trim())),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.send_outlined),
+                          label: const Text('إرسال للمراجعة'),
+                        ),
+                      ),
+                    if (isOwner && status == 'pending_approval')
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            try {
+                              await FirebaseFunctions.instanceFor(region: 'us-central1')
+                                  .httpsCallable('withdrawIstifhamDraft')
+                                  .call<Map<String, dynamic>>({'requestId': requestId});
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('تم سحب الطلب — بقى مسودة قابلة للتعديل')),
+                                );
+                              }
+                            } on FirebaseFunctionsException catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر سحب الطلب (${e.code})' : e.message!.trim())),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.undo),
+                          label: const Text('سحب الطلب'),
+                        ),
+                      ),
                     // AND-07: المستفهم بيشوف عدّاد نافذة الشكوى من complaintWindowEndsAt.
                     if (isOwner && _complaintWindowLeft(r).isNotEmpty)
                       Padding(
@@ -501,6 +554,8 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   final _price = TextEditingController();
   DateTime? _readyAt;
   bool _saving = false;
+  /// SHR-38: معرّف المسودة بعد أول حفظ — بيتبعت مع أي حفظ/إرسال بعدها.
+  String _draftId = '';
   String? _existingId;
   bool _loaded = false;
   /// جدول الأسعار من السيرفر: النوع والمدة والأرضية.
@@ -857,7 +912,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     if (current == null || current < floor) _price.text = '$floor';
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool asDraft = false}) async {
     final pricing = _pricing;
     if (pricing == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_pricingError ?? 'جدول الأسعار لم يتحمل بعد')));
@@ -915,6 +970,30 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         'mustafhemName': user.displayName ?? 'مستخدم',
         'createdAt': DateTime.now().toIso8601String(),
     };
+    if (asDraft) {
+      // SHR-38: حفظ مسودة — نفس الحقول جوه fields، والسيرفر بيرجّع draft.
+      try {
+        final draftFields = Map<String, dynamic>.from(payload)..remove('status');
+        final res = await HttpsCallable('saveIstifhamDraft').call<Map<String, dynamic>>({
+          if (_draftId.isNotEmpty) 'requestId': _draftId,
+          'fields': draftFields,
+        });
+        _draftId = (res.data['requestId'] ?? _draftId).toString();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('اتحفظ الاستفهام كمسودة — مش هيتنشر لحد ما ترسله للمراجعة')),
+        );
+      } on FirebaseFunctionsException catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر حفظ المسودة (${e.code})' : e.message!.trim())),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+      return;
+    }
     try {
       final res = await HttpsCallable(kCreateRequestFn).call<Map<String, dynamic>>(payload);
       final data = Map<String, dynamic>.from(res.data);
@@ -998,7 +1077,22 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
           label: Text(_when == null ? 'اختر التاريخ والوقت' : prettyDateTime(_when!.toIso8601String())),
         ),
         const SizedBox(height: 20),
-        ElevatedButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'جارٍ الإرسال...' : 'نشر الاستفهام')),
+        // SHR-38: مسودة أو إرسال للمراجعة (pending_approval).
+        Row(children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _saving ? null : () => _submit(asDraft: true),
+              child: const Text('حفظ كمسودة'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ElevatedButton(
+              onPressed: _saving ? null : () => _submit(),
+              child: Text(_saving ? 'جارٍ الإرسال...' : 'إرسال للمراجعة'),
+            ),
+          ),
+        ]),
       ]),
     );
   }
