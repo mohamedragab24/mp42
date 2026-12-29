@@ -46,6 +46,9 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
   VideoPlayerController? _controller;
   Timer? _progressTimer;
   Timer? _watchTimer;
+  /// AND-08: معرّف جلسة المشاهدة (السيرفر بيربط الثواني بيه ومابيقبلش أكثر من جلسة على نفس الجهاز).
+  late final String _sessionId =
+      '${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}';
   Timer? _urlRefreshTimer;
   bool _loading = true;
   bool _fullscreen = false;
@@ -273,6 +276,25 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
     _controller = null;
   }
 
+  /// AND-08: عدّاد المشاهدة كل ٣٠ ثانية في المسار العادي (ومسار الاسترداد) —
+  /// الموضع والسرعة من الـ controller، والسيرفر بيحسب النسبة من الفرق.
+  void _startWatchTimer(VideoPlayerController c) {
+    _watchTimer?.cancel();
+    _watchTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!c.value.isInitialized) return;
+      CertificateService.instance
+          .reportWatchSession(
+            courseId: widget.courseId,
+            lessonId: widget.lessonId,
+            positionSeconds: c.value.position.inSeconds,
+            playbackRate: c.value.playbackSpeed,
+            sessionId: _sessionId,
+            playing: c.value.isPlaying,
+          )
+          .catchError((_) {});
+    });
+  }
+
   Future<void> _load() async {
     _progressTimer?.cancel();
     _watchTimer?.cancel();
@@ -328,13 +350,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
       await adopted.play();
       if (mounted) setState(() => _loading = false);
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) { _saveProgress().catchError((_) {}); });
-      _watchTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (adopted.value.isPlaying) {
-          CertificateService.instance
-              .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: 60)
-              .catchError((_) {});
-        }
-      });
+      _startWatchTimer(adopted);
       return;
     }
     // فتح درس آخر أثناء وجود مشغل مصغّر لدرس مختلف: نستبدله (سلوك المشغلات المعتاد).
@@ -422,6 +438,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
         );
       }
       _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) { _saveProgress().catchError((_) {}); });
+      _startWatchTimer(controller); // AND-08: المسار العادي بقى بيسجّل مشاهدة كمان
     } catch (e) {
       if (mounted) {
         setState(() {

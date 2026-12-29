@@ -126,6 +126,44 @@ class CertificateService {
     }
   }
 
+  /// AND-08/AND-09/SHR-30: تقرير مشاهدة غني كل ٣٠ ثانية — الموضع والسرعة والحالة
+  /// من المشغّل، والسيرفر بيحسب النسبة (مفيش percent من العميل).
+  Future<void> reportWatchSession({
+    required String courseId,
+    required String lessonId,
+    required int positionSeconds,
+    required double playbackRate,
+    required String sessionId,
+    required bool playing,
+  }) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('reportWatchTime')
+          .call<Map<String, dynamic>>({
+        'courseId': courseId,
+        'lessonId': lessonId,
+        'positionSeconds': positionSeconds,
+        'playbackRate': playbackRate,
+        'sessionId': sessionId,
+        'playing': playing,
+      });
+    } catch (_) {
+      // مش حرج: انقطاع شبكة مايوقفش الفيديو.
+    }
+  }
+
+  /// AND-12: نسبة التقدم من السيرفر (getMyCourseProgress) بدل حساب العميل.
+  Future<Map<String, dynamic>?> myCourseProgress(String courseId) async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('getMyCourseProgress')
+          .call<Map<String, dynamic>>({'courseId': courseId});
+      return res.data;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Certificate>> myCertificates() async {
     final res = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('getMyCertificates').call<Map<String, dynamic>>({});
     final items = res.data['items'];

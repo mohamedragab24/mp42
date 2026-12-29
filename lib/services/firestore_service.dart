@@ -432,6 +432,9 @@ class FirestoreService {
         0;
   }
 
+  /// AND-12: العميل ممنوع يكتب `percent` أو `completed` — النسبة والإتمام بيتحسبوا
+  /// على السيرفر (reportWatchTime / reportLessonProgress) والواجهة بتقرا من
+  /// getMyCourseProgress. اللي بنكتبه هنا موضع الاستكمال بس (positionSeconds).
   Future<void> saveLessonProgress({
     required String uid,
     required String courseId,
@@ -440,32 +443,28 @@ class FirestoreService {
     required int durationSeconds,
     required bool completed,
   }) async {
-    final percent = durationSeconds <= 0
-        ? 0
-        : ((positionSeconds / durationSeconds) * 100)
-            .clamp(0, 100)
-            .round();
-
-    await _db
-        .collection('progress')
-        .doc(
-          _progressId(
-            uid,
-            courseId,
-            lessonId,
-          ),
-        )
-        .set(
-      {
-        'uid': uid,
-        'courseId': courseId,
-        'lessonId': lessonId,
-        'positionSeconds': positionSeconds,
-        'percent': percent,
-        'completed': completed,
-        'lastWatchedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    try {
+      await _db
+          .collection('progress')
+          .doc(
+            _progressId(
+              uid,
+              courseId,
+              lessonId,
+            ),
+          )
+          .set(
+        {
+          'uid': uid,
+          'courseId': courseId,
+          'lessonId': lessonId,
+          'positionSeconds': positionSeconds,
+          'lastWatchedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {
+      // قواعد الأمان بتمنع كتابة العميل على progress — الموضع محفوظ محليًا في المشغل.
+    }
   }
 }
