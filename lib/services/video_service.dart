@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'api_functions.dart';
+import 'device_binding_service.dart';
 
 import 'r2_worker_service.dart';
 
@@ -15,7 +16,12 @@ class VideoService {
 
   Future<SignedVideoResult> getSignedVideoUrl({required String courseId, required String lessonId}) async {
     final callable = _functions.httpsCallable('getSignedVideoUrl');
-    final result = await callable.call<Map<String, dynamic>>({'courseId': courseId, 'lessonId': lessonId});
+    final result = await callable.call<Map<String, dynamic>>({
+      'courseId': courseId,
+      'lessonId': lessonId,
+      // قسم 6: المنصة جزء من قرار مفتاح التشغيل.
+      'platform': await DeviceBindingService.platform(),
+    });
     final resultData = result.data;
     return SignedVideoResult(url: resultData['url'] as String, expiresAt: DateTime.fromMillisecondsSinceEpoch(resultData['expiresAtMs'] as int));
   }
