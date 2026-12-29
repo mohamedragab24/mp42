@@ -88,6 +88,11 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
 
   Future<void> _buy() async {
     final price = widget.course.price;
+    // المحفظة اتشالت خالص: لو مفيش أي وسيلة دفع مفعّلة، الدفع غير متاح (مش بنكسر الشاشة).
+    if (!kShowWalletPayments && _method.isEmpty) {
+      setState(() => _msg = 'الدفع غير متاح حاليًا — مفيش وسيلة دفع مفعّلة. جرّب تاني بعد شوية.');
+      return;
+    }
     if (_method == 'balance' && _balance + 0.0001 < price) {
       setState(() => _msg = 'رصيد المحفظة غير كافٍ (${_balance.toStringAsFixed(2)} جنيه). اشحن المحفظة أو اختر طريقة دفع أخرى.');
       return;
@@ -223,6 +228,12 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
                       onChanged: (v) => setState(() { _method = v!; _paymentId = null; _receipt = null; _msg = null; }),
                       title: const Text('رصيد المحفظة'),
                       subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
+                    ),
+                  if (_methods.isEmpty && !kShowWalletPayments)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('الدفع غير متاح حاليًا — مفيش وسيلة دفع مفعّلة.',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFB91C1C))),
                     ),
                   if (_methods.isNotEmpty)
                     PaymentMethodPicker(

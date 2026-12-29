@@ -356,7 +356,8 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       const Text('أو ادفع عبر بوابة الدفع', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
       const SizedBox(height: 8),
       if (_methods.isEmpty)
-        const Text('لا توجد وسائل دفع مفعّلة حاليًا.', style: TextStyle(fontSize: 13, height: 1.6))
+        const Text('الدفع غير متاح حاليًا — مفيش وسيلة دفع مفعّلة.',
+            style: TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w700))
       else
         AbsorbPointer(
           absorbing: _busy,
