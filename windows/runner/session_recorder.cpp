@@ -15,7 +15,6 @@
 #include "session_recorder.h"
 
 #include <flutter/encodable_value.h>
-#include <flutter/event_channel.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
@@ -27,7 +26,6 @@ bool SessionRecorderPipelineAvailable() { return false; }
 void RegisterSessionRecorderChannel(flutter::FlutterEngine* engine, HWND hwnd) {
   if (engine == nullptr) return;
   static std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel;
-  static std::unique_ptr<flutter::EventChannel<flutter::EncodableValue>> events;
 
   channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       engine->messenger(), "fahemt/session_recorder",
@@ -57,19 +55,7 @@ void RegisterSessionRecorderChannel(flutter::FlutterEngine* engine, HWND hwnd) {
         result->NotImplemented();
       });
 
-  // قناة الأحداث موجودة عشان الـDart يفضل متصل بيها، ومفيش أحداث من غير تسجيل.
-  events = std::make_unique<flutter::EventChannel<flutter::EncodableValue>>(
-      engine->messenger(), "fahemt/session_recorder/events",
-      &flutter::StandardMethodCodec::GetInstance());
-  events->SetStreamHandler(
-      std::make_unique<flutter::StreamHandlerFunctions<flutter::EncodableValue>>(
-          [](const flutter::EncodableValue* arguments,
-             std::unique_ptr<flutter::EventSink<flutter::EncodableValue>>&& sink)
-              -> std::unique_ptr<flutter::StreamHandlerError<flutter::EncodableValue>> {
-            return nullptr;
-          },
-          [](const flutter::EncodableValue* arguments)
-              -> std::unique_ptr<flutter::StreamHandlerError<flutter::EncodableValue>> {
-            return nullptr;
-          }));
+  // قناة الأحداث (fahemt/session_recorder/events) مش متسجّلة في البناء ده:
+  // مفيش تسجيل شغال فمفيش أحداث تتبعت، والـDart بيتعامل مع غياب القناة
+  // (MissingPluginException) على إنه «التسجيل مش متاح».
 }
