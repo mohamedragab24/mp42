@@ -177,6 +177,69 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     }
   }
 
+  /// SHR-23: إضافة مساحة شهرية 10 جيجا بـ25 جنيه. النداء على دالة واحدة في مكان واحد.
+  static const String _storageAddonCallable = 'addGroupStorageAddon';
+  static const int _addonGb = 10;
+  static const int _addonEgp = 25;
+  bool _addonBusy = false;
+
+  Widget _storageAddonCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        const Icon(Icons.storage_outlined, color: AppColors.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('مساحة إضافية $_addonGb جيجا', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            Text('$_addonEgp جنيه شهريًا — بتتضاف لسعة المجموعة وتتجدد مع الاشتراك.',
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.6)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _addonBusy ? null : _addStorageAddon,
+          child: _addonBusy
+              ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('أضف مساحة'),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _addStorageAddon() async {
+    setState(() => _addonBusy = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(_storageAddonCallable)
+          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+      bumpGroupUsage();
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تمت إضافة المساحة — الأرقام اتحدّثت من السيرفر.')),
+        );
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذرت إضافة المساحة (${e.code})' : e.message!.trim())),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذرت إضافة المساحة')));
+      }
+    } finally {
+      if (mounted) setState(() => _addonBusy = false);
+    }
+  }
+
   Widget _notice(String text, Color bg, Color fg) => Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 10),
@@ -245,6 +308,8 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
               ..._statusWidgets(),
               const SizedBox(height: 6),
               GroupPlanUsageBars(groupId: widget.groupId, margin: EdgeInsets.zero),
+              const SizedBox(height: 10),
+              _storageAddonCard(),
               const SizedBox(height: 14),
               const Text('الشرائح المتاحة', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
               if (_discountPct > 0)

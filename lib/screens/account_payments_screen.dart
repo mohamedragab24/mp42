@@ -46,7 +46,7 @@ class _AccountPaymentsScreenState extends State<AccountPaymentsScreen> {
         body: TabBarView(
           children: [
             _LedgerList(future: _payments, empty: 'مفيش عمليات دفع على حسابك'),
-            _LedgerList(future: _earnings, empty: 'مفيش مستحقات على حسابك'),
+            _LedgerList(future: _earnings, empty: 'مفيش مستحقات على حسابك', totals: true),
           ],
         ),
       ),
@@ -57,7 +57,8 @@ class _AccountPaymentsScreenState extends State<AccountPaymentsScreen> {
 class _LedgerList extends StatelessWidget {
   final Future<List<LedgerRow>> future;
   final String empty;
-  const _LedgerList({required this.future, required this.empty});
+  final bool totals;
+  const _LedgerList({required this.future, required this.empty, this.totals = false});
 
   @override
   Widget build(BuildContext context) {
@@ -71,11 +72,33 @@ class _LedgerList extends StatelessWidget {
         if (rows.isEmpty) {
           return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(empty, textAlign: TextAlign.center)));
         }
+        // AND-07: «محجوز» و«متاح» ظاهرين كأرقام من السيرفر (حالات getMyLedger).
+        final held = rows.where((r) => r.status == 'محجوز').fold<num>(0, (a, r) => a + r.amount);
+        final available = rows.where((r) => r.status == 'متاح').fold<num>(0, (a, r) => a + r.amount);
         return ListView.separated(
           padding: const EdgeInsets.all(14),
-          itemCount: rows.length,
+          itemCount: rows.length + (totals ? 1 : 0),
           separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, i) => LedgerCard(row: rows[i]),
+          itemBuilder: (context, i) {
+            if (totals && i == 0) {
+              String money(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.accentLight, borderRadius: BorderRadius.circular(14)),
+                child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('متاح', style: TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${money(available)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  ])),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('محجوز', style: TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${money(held)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  ])),
+                ]),
+              );
+            }
+            return LedgerCard(row: rows[i - (totals ? 1 : 0)]);
+          },
         );
       },
     );

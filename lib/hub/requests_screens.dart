@@ -298,6 +298,13 @@ class RequestDetailScreen extends StatelessWidget {
                           );
                         },
                       ),
+                    // AND-07: المستفهم بيشوف عدّاد نافذة الشكوى من complaintWindowEndsAt.
+                    if (isOwner && _complaintWindowLeft(r).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(_complaintWindowLeft(r),
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.muted)),
+                      ),
                     if ((isOwner || (uid != null && r['mufhemId'] == uid)) && (status == 'paid' || status == 'completed'))
                       Align(
                         alignment: Alignment.centerRight,
@@ -411,6 +418,22 @@ class RequestDetailScreen extends StatelessWidget {
     final rd = int.tryParse('${req['sessionDuration'] ?? ''}');
     final od = int.tryParse('${o['sessionDuration'] ?? ''}');
     return rd != null && od != null && rd != od;
+  }
+
+  /// عدّاد نافذة الشكوى (AND-07): القيمة من السيرفر complaintWindowEndsAt،
+  /// ومفيش حساب نافذة في التطبيق — لو الحقل مش موجود بنعرضش حاجة.
+  String _complaintWindowLeft(Map<String, dynamic> r) {
+    final v = r['complaintWindowEndsAt'];
+    int? ms;
+    if (v is num) ms = v.toInt();
+    if (v is Timestamp) ms = v.millisecondsSinceEpoch;
+    if (v is String) ms = DateTime.tryParse(v)?.millisecondsSinceEpoch;
+    if (ms == null || ms <= 0) return '';
+    final left = DateTime.fromMillisecondsSinceEpoch(ms).difference(DateTime.now());
+    if (left.isNegative) return 'انتهت نافذة تقديم الشكوى';
+    final days = left.inDays;
+    final hours = left.inHours % 24;
+    return days >= 1 ? 'نافذة الشكوى: باقي $days يوم و$hours ساعة' : 'نافذة الشكوى: باقي $hours ساعة';
   }
 
   Widget _offerCard(BuildContext context, String offerId, Map<String, dynamic> o, {required String requestStatus, Map<String, dynamic>? request}) {

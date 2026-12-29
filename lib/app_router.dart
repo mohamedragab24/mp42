@@ -5,6 +5,7 @@ import 'screens/certificates_screen.dart';
 import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
 import 'screens/account_payments_screen.dart';
+import 'screens/my_complaints_screen.dart';
 import 'screens/account_withdrawals_screen.dart';
 import 'screens/device_locked_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -291,6 +292,8 @@ GoRouter buildRouter() {
       // SHR-41: المحفظة والشحن اتشالوا من الموبايل — بدالهم دفتر الحساب.
       GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
       GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
+      // SHR-06: شكاويّا للمستفهم.
+      GoRoute(path: '/account/complaints', builder: (context, state) => const MyComplaintsScreen()),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
       GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),

@@ -105,6 +105,7 @@ class AppDrawer extends StatelessWidget {
               else ...[
                 item(Icons.receipt_long_outlined, 'مدفوعاتي', '/account/payments'),
                 item(Icons.account_balance_outlined, 'عمليات السحب', '/account/withdrawals'),
+                item(Icons.report_gmailerrorred_outlined, 'شكاويّا', '/account/complaints'),
               ],
               item(Icons.groups_outlined, 'المجموعات', '/groups'),
               item(Icons.favorite_border, 'المفضلة', '/favorites'),
