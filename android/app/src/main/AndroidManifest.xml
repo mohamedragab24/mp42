@@ -24,6 +24,9 @@
         android:name=".MasarApplication"
         android:usesCleartextTraffic="false"
         android:allowAudioPlaybackCapture="false"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         tools:replace="android:label">
 
         <activity

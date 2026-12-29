@@ -22,9 +22,8 @@ class DeviceLockResult {
 }
 
 class DeviceLockService {
-  /// بند 5.4: أي طبقة (api_functions) بتلاقي device-mismatch من السيرفر بترفع الإشارة
-  /// دي، وHomeShell بيفتح شاشة الحجب فورًا بدل ما يفضل يكرر طلبات مرفوضة.
-  static final ValueNotifier<bool> lockedSignal = ValueNotifier<bool>(false);
+  /// بند 5.4: إشارة الحجب موجودة في DeviceBindingService (بتترفع من api_functions).
+  static ValueNotifier<bool> get lockedSignal => DeviceBindingService.lockedSignal;
 
   static const _kId = 'fahmt_device_id';
   static const _msg = 'هذا الحساب مسجّل على جهاز آخر. لا يمكن استخدام نفس الحساب على أكثر من جهاز. تواصل مع الدعم لنقل الحساب لجهازك الجديد.';

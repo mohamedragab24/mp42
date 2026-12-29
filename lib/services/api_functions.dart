@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_view_mode.dart';
 import 'device_binding_service.dart';
-import 'device_lock_service.dart';
 import 'rest_auth_service.dart';
 
 /// بديل متوافق مع cloud_functions: بدل استدعاء Firebase Cloud Functions (تحتاج خطة Blaze)
@@ -334,7 +333,7 @@ class HttpsCallable {
       // بند 5.4: جهاز مختلف عن الجهاز المربوط بالحساب → شاشة الحجب/طلب الربط.
       if (code == 'device-mismatch' || code == 'device-mismatch-detected') {
         message = message.isEmpty ? 'الحساب مربوط بجهاز تاني. لازم طلب ربط الجهاز الجديد من الإدارة.' : message;
-        DeviceLockService.lockedSignal.value = true;
+        DeviceBindingService.lockedSignal.value = true;
       }
       final ex = FirebaseFunctionsException(
         code: code,

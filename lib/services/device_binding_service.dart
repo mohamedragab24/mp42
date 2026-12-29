@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint, kIsWeb;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +14,10 @@ import '../core/device/windows_fingerprint.dart';
 /// X-Device-Hash و X-Device-Platform. الحساب الواحد على جهاز واحد بس،
 /// وأي جهاز تاني بياخد device-mismatch من السيرفر.
 class DeviceBindingService {
+  /// بند 5.4: السيرفر رفض الطلب بـdevice-mismatch → الإشارة دي بتترفع،
+  /// وHomeShell بيفتح شاشة حجب الجهاز فورًا.
+  static final ValueNotifier<bool> lockedSignal = ValueNotifier<bool>(false);
+
   static const _kHash = 'fahemt_device_hash_v1';
   static String _cached = '';
 
