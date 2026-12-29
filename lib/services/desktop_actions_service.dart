@@ -111,12 +111,26 @@ class DesktopActionsService {
 
   /// تسجيل ثواني مشاهدة فعلية (دفعة ١..١٨٠ ثانية) — بيها بيتحسب التقدم
   /// بالدقايق (percentByMinutes / watchedSeconds) على السيرفر.
+  /// السيرفر هو اللي بيحسب الوقت من `positionSeconds` + `playbackRate` +
+  /// `playing`، والرد `{ok, watchedSeconds, percent}`. `seconds` فاضل للتوافق.
   Future<Map<String, dynamic>> reportWatchTime({
     required String courseId,
     required String lessonId,
     required int seconds,
+    int positionSeconds = 0,
+    double playbackRate = 1,
+    String sessionId = '',
+    bool playing = true,
   }) =>
-      call('reportWatchTime', {'courseId': courseId, 'lessonId': lessonId, 'seconds': seconds});
+      call('reportWatchTime', {
+        'courseId': courseId,
+        'lessonId': lessonId,
+        'seconds': seconds,
+        'positionSeconds': positionSeconds,
+        'playbackRate': playbackRate,
+        if (sessionId.isNotEmpty) 'sessionId': sessionId,
+        'playing': playing,
+      });
 
   // ------------------------------ الإشعارات ------------------------------
 

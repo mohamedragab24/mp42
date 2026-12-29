@@ -65,7 +65,16 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
 
   Future<void> _loadPricing() async {
     try {
-      final d = await _actions.call('getCoursePricing');
+      // عقد السيرفر: getCoursePricing {totalBytes, totalMinutes} → {minPriceEGP, tiers}.
+      var totalMinutes = 0;
+      for (final l in _lessons) {
+        final m = int.tryParse(l.duration.text.trim());
+        if (m != null && m > 0) totalMinutes += m;
+      }
+      final d = await _actions.call('getCoursePricing', {
+        'totalBytes': 0,
+        'totalMinutes': totalMinutes,
+      });
       final p = CoursePricing.fromMap(d);
       if (p.tiers.isEmpty) return;
       if (!mounted) return;

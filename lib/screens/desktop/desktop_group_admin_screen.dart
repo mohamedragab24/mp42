@@ -105,11 +105,42 @@ class _DesktopGroupAdminScreenState extends State<DesktopGroupAdminScreen> with 
     if (ok != true) return;
     setState(() => _busy = true);
     try {
-      final res = await _actions.call('deleteGroupContent', {'groupId': widget.groupId});
+      // عقد السيرفر: deleteGroupContent {groupId, kind, id} → {ok, storageBytes, contentCount}.
+      // kind بيشمل recordings. بنجيب محتوى المجموعة وبنحذف عنصر عنصر.
+      final data = await _api.groupDetail(widget.groupId);
+      final items = <({String kind, String id})>[];
+      void collect(String key, String kind) {
+        final raw = data[key];
+        if (raw is! List) return;
+        for (final e in raw) {
+          if (e is! Map) continue;
+          final id = (e['id'] ?? '').toString();
+          if (id.isNotEmpty) items.add((kind: kind, id: id));
+        }
+      }
+
+      collect('videos', 'video');
+      collect('files', 'file');
+      collect('recordings', 'recording');
+      var freedBytes = 0;
+      var removed = 0;
+      for (final it in items) {
+        final res = await _actions.call('deleteGroupContent', {
+          'groupId': widget.groupId,
+          'kind': it.kind,
+          'id': it.id,
+        });
+        final bytes = res['storageBytes'];
+        if (bytes is num) freedBytes += bytes.toInt();
+        final c = res['contentCount'];
+        removed += (c is num && c > 0) ? c.toInt() : 1;
+      }
       await _loadUsage();
       if (!mounted) return;
-      final freed = res['freedGb'];
-      _snack(freed is num ? 'اتحذف المحتوى واتحرر ${freed.toStringAsFixed(1)} جيجا.' : 'اتحذف محتوى المجموعة.');
+      final gb = freedBytes / (1024 * 1024 * 1024);
+      _snack(gb > 0
+          ? 'اتحذف محتوى المجموعة ($removed عنصر) واتحرر ${gb.toStringAsFixed(1)} جيجا.'
+          : 'اتحذف محتوى المجموعة ($removed عنصر).');
       await _load();
     } catch (e) {
       if (mounted) _snack('تعذّر حذف المحتوى: $e');

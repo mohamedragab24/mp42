@@ -199,7 +199,15 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     if (delta <= 0) return;
     if (delta > 180) delta = 180; // حد السيرفر لكل نداء
     DesktopActionsService.instance
-        .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: delta)
+        .reportWatchTime(
+          courseId: widget.courseId,
+          lessonId: widget.lessonId,
+          seconds: delta,
+          positionSeconds: now.inSeconds,
+          playbackRate: player.state.rate,
+          sessionId: _sessionId,
+          playing: player.state.playing,
+        )
         .catchError((_) => <String, dynamic>{});
   }
 

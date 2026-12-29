@@ -152,17 +152,30 @@ class PlaybackPolicyGuard {
     return PlaybackGuardResult.allowed;
   }
 
-  /// حالة التشغيل على السيرفر للكورس أو المجموعة (DSK-09).
+  /// حقل السيرفر اسمه `playback_policy` (جوه courses/{id} و istifhams/{id})،
+  /// والتطبيق بيقراه بس — الكتابة على السيرفر.
+  static String policyOf(Map<dynamic, dynamic> doc) {
+    final raw = doc['playback_policy'] ?? doc['playbackPolicy'] ?? doc['playbackPolicyValue'];
+    final v = (raw ?? desktopPolicy).toString().trim();
+    return v.isEmpty ? desktopPolicy : v;
+  }
+
+  /// حالة التشغيل على السيرفر للكورس أو المجموعة أو الاستفهام (DSK-09).
   static Future<String> _policyFor({required String kind, required String id}) async {
     try {
       if (kind == 'group') {
         final data = await _api.groupDetail(id);
         final group = (data['group'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
-        return (group['playbackPolicy'] ?? desktopPolicy).toString();
+        return policyOf(group);
+      }
+      if (kind == 'istifham') {
+        final data = await _api.istifhamDetail(id);
+        final ist = (data['istifham'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+        return policyOf(ist);
       }
       final data = await _api.courseDetail(id);
       final course = (data['course'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
-      return (course['playbackPolicy'] ?? desktopPolicy).toString();
+      return policyOf(course);
     } catch (_) {
       // فشل الشبكة: السيرفر بيفضل هو اللي بيرفض في getDesktopPlayback.
       return desktopPolicy;

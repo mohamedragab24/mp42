@@ -179,6 +179,14 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     // §6.3: إشعار التسجيل قبل الدخول. لو التسجيل مش متاح في الجلسة دي،
     // يظهر تحذير §8.4 صريح والجلسة بتكمل.
     final recordingOn = session['recording'] != false && session['recordingAvailable'] != false;
+    // نص إشعار التسجيل بييجي من getLegal (حقل recordingNoticeText) لو موجود،
+    // وإلا بنستخدم النص المكتوب في التطبيق.
+    var noticeText = '';
+    try {
+      final legal = await DesktopApiService().call('getLegal');
+      final t = (legal['recordingNoticeText'] ?? legal['recording_notice_text'] ?? '').toString();
+      if (t.trim().isNotEmpty) noticeText = t.trim();
+    } catch (_) {}
     final proceed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -187,8 +195,10 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(
             recordingOn
-                ? 'الجلسة وتسجيلاتها بتتسجل على السيرفر، والعلامة المائية باسمك ورقمك ظاهرة على الفيديو. '
-                    'التسجيل بيتم من مسار الوسائط نفسه، ونافذة التطبيق مستثناة من تسجيل الشاشة.'
+                ? (noticeText.isNotEmpty
+                    ? noticeText
+                    : 'الجلسة وتسجيلاتها بتتسجل على السيرفر، والعلامة المائية باسمك ورقمك ظاهرة على الفيديو. '
+                        'التسجيل بيتم من مسار الوسائط نفسه، ونافذة التطبيق مستثناة من تسجيل الشاشة.')
                 : DesktopRecordingUnavailableNote.text,
             style: const TextStyle(height: 1.6),
           ),

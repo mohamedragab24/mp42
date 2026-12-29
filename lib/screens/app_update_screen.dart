@@ -3,6 +3,7 @@ import '../widgets/smart_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../desktop/desktop_update_texts.dart';
 
 import '../services/app_update_service.dart';
 import '../services/update_downloader.dart';
@@ -342,7 +343,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       ),
                     ),
                     const Spacer(),
-                    const Text('يتوفر الآن تحديث جديد من التطبيق', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    Text(DesktopUpdateTexts.banner(u.versionName), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w800, fontSize: 13.5)),
                     const SizedBox(height: 6),
                     Text(u.title,
                         style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white, height: 1.3)),
@@ -351,7 +352,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                         style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
                     if (mandatory) ...[
                       const SizedBox(height: 12),
-                      const Text('يجب تحديث التطبيق للمتابعة.',
+                      Text(DesktopUpdateTexts.forcedLine((u as dynamic).deadline?.toString()),
                           style: TextStyle(color: Color(0xFFFFB199), fontWeight: FontWeight.w800)),
                     ],
                     if (_error != null) ...[
@@ -374,7 +375,7 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       const SizedBox(height: 8),
                       // A-12: مستند من غير apkSize → مفيش نسبة، فنعرض الحجم المتحمّل.
                       if (s.total <= 0 && s.status == UpdateDownloadStatus.downloading)
-                        Text('بيتنزّل… ${_mb(s.bytes)} ميجا',
+                        Text(DesktopUpdateTexts.isWindows ? DesktopUpdateTexts.downloading(s.bytes, u.apkSize) : 'بيتنزّل… ${_mb(s.bytes)} ميجا',
                             style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
                       Text(_statusText(u), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700)),
                       if (s.status == UpdateDownloadStatus.downloading || s.status == UpdateDownloadStatus.paused) ...[

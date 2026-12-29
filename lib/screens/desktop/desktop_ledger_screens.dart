@@ -105,6 +105,25 @@ List<_LedgerRow> _rowsOf(dynamic raw, {String defaultStatus = ''}) {
   return raw.whereType<Map>().map((e) => _LedgerRow.fromMap(e, defaultStatus: defaultStatus)).toList();
 }
 
+/// عقد السيرفر النهائي: `getMyLedger` → `{payments:[...], earnings:[...], withdrawals:[...]}`
+/// والحالات pending / available / paid / rejected / refunded. الشكل القديم
+/// (`{settled, pending}`) لسه مدعوم كاحتياطي.
+List<_LedgerRow> _ledgerList(dynamic raw) {
+  if (raw is List) {
+    return raw.whereType<Map>().map((e) => _LedgerRow.fromMap(e)).toList();
+  }
+  if (raw is Map) {
+    return <_LedgerRow>[
+      ..._rowsOf(raw['pending'], defaultStatus: 'pending'),
+      ..._rowsOf(raw['settled'], defaultStatus: 'settled'),
+      ..._rowsOf(raw['available'], defaultStatus: 'available'),
+    ];
+  }
+  return const <_LedgerRow>[];
+}
+
+bool _isOpen(String status) => status == 'pending' || status == 'pending_verification';
+
 Widget _ledgerTile(_LedgerRow row) {
   return Card(
     margin: const EdgeInsets.only(bottom: 8),
@@ -155,10 +174,10 @@ class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScr
       _error = null;
     });
     try {
-      final d = await DesktopActionsService.instance.call('getMyLedgers');
-      final payments = (d['payments'] as Map?) ?? const {};
-      final settled = _rowsOf(payments['settled'], defaultStatus: 'settled');
-      final pending = _rowsOf(payments['pending'], defaultStatus: 'pending');
+      final d = await DesktopActionsService.instance.call('getMyLedger');
+      final all = _ledgerList(d['payments']);
+      final pending = all.where((r) => _isOpen(r.status)).toList();
+      final settled = all.where((r) => !_isOpen(r.status)).toList();
       if (!mounted) return;
       setState(() {
         _settled = settled;
@@ -252,15 +271,17 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       _error = null;
     });
     try {
-      final d = await DesktopActionsService.instance.call('getMyLedgers');
-      final earnings = (d['earnings'] as Map?) ?? const {};
-      final rows = <_LedgerRow>[
-        ..._rowsOf(earnings['pending'], defaultStatus: 'pending'),
-        ..._rowsOf(earnings['settled'], defaultStatus: 'settled'),
-      ];
+      final d = await DesktopActionsService.instance.call('getMyLedger');
+      final withdrawals = d['withdrawals'];
+      final rows = withdrawals is List ? _ledgerList(withdrawals) : _ledgerList(d['earnings']);
       var available = 0.0;
-      final rawAvailable = d['available'] ?? earnings['available'];
+      final rawAvailable = d['available'] ?? d['availableBalance'];
       if (rawAvailable is num) available = rawAvailable.toDouble();
+      if (available == 0) {
+        for (final r in _ledgerList(d['earnings'])) {
+          if (r.status == 'available') available += r.amount;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _payouts = rows;

@@ -128,7 +128,14 @@ class DeviceLockService {
             await DesktopApiService().call(
               'claimDeviceSession',
               // §9.2: المنصة مع كل طلب ربط جهاز على ويندوز.
-              {'deviceId': id, 'fingerprint': fp.fingerprint, 'deviceName': fp.name, 'platform': 'windows'},
+              {
+                'deviceId': id,
+                // deviceHash = بصمة sha256(MachineGuid + GUID التطبيق).
+                'deviceHash': fp.fingerprint,
+                'fingerprint': fp.fingerprint,
+                'deviceName': fp.name,
+                'platform': 'windows',
+              },
               const Duration(seconds: 45),
             );
             debugPrint('LOGIN_DIAG device-lock step=claim-ok attempt=$attempt');
