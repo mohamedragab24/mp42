@@ -1,6 +1,7 @@
 import 'course_validity.dart';
 import 'payment_method_picker.dart';
 import '../services/payment_flags.dart';
+import '../services/payment_checkout_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -87,6 +88,19 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
   }
 
   Future<void> _buy() async {
+    // الدفع بقى بوابة باي موب: checkout من السيرفر، والحالة من getPaymentStatus.
+    final paid = await PaymentCheckoutService.instance.run(
+      context,
+      kind: PaymentCheckoutService.kindCourse,
+      id: widget.course.id,
+      title: 'شراء الكورس',
+    );
+    if (paid && mounted) Navigator.pop(context, true);
+    return;
+  }
+
+  // ignore: unused_element
+  Future<void> _buyLegacy() async {
     final price = widget.course.price;
     // المحفظة اتشالت خالص: لو مفيش أي وسيلة دفع مفعّلة، الدفع غير متاح (مش بنكسر الشاشة).
     if (!kShowWalletPayments && _method.isEmpty) {

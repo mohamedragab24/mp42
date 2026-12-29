@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import 'identity_gate.dart';
 import 'payment_method_picker.dart';
 import '../services/payment_flags.dart';
+import '../services/payment_checkout_service.dart';
 
 /// ورقة دفع الاستفهام: رصيد المحفظة أو بوابة الدفع بنفس قائمة طرق الدفع
 /// المستخدمة في الكورسات واشتراك المجموعات (paymentMethods النشطة مرتبة بـsortOrder).
@@ -119,6 +120,15 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
 
   static String _money(num v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
+  /// الدفع بقى بوابة باي موب: createPaymentIntent(kind: istifham, id: requestId).
+  Future<bool> _payViaCheckout() => PaymentCheckoutService.instance.run(
+        context,
+        kind: PaymentCheckoutService.kindIstifham,
+        id: widget.requestId,
+        meta: {'offerId': widget.offerId},
+        title: 'دفع الاستفهام',
+      );
+
   Future<Map<String, dynamic>> _pay({required bool approvedSession}) async {
     final res = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('payIstifham').call<Map<String, dynamic>>({
       'requestId': widget.requestId,
@@ -156,6 +166,20 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   }
 
   Future<void> _confirm() async {
+    // بوابة باي موب أولًا: checkout من السيرفر، والحالة من getPaymentStatus.
+    if (mounted) {
+      setState(() => _busy = true);
+      final paid = await _payViaCheckout();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (paid) {
+        Navigator.pop(context, true);
+      }
+    }
+  }
+
+  // ignore: unused_element
+  Future<void> _confirmLegacy() async {
     if (!_isBalance) {
       if (_method.isEmpty) {
         setState(() => _msg = 'اختر طريقة الدفع');

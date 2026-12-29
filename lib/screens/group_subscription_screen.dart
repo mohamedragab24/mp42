@@ -11,6 +11,7 @@ import '../services/payment_receipt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/group_plan_usage.dart';
 import '../services/payment_flags.dart';
+import '../services/payment_checkout_service.dart';
 import '../widgets/identity_gate.dart';
 import '../widgets/payment_method_picker.dart';
 
@@ -163,12 +164,15 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
   }
 
   Future<void> _openGateway(Map<String, dynamic> t) async {
-    final paid = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => _GatewayDialog(groupId: widget.groupId, tier: t),
+    // الدفع بقى بوابة باي موب: checkout من السيرفر ومراقبة الحالة.
+    final paid = await PaymentCheckoutService.instance.run(
+      context,
+      kind: PaymentCheckoutService.kindGroupTier,
+      id: (t['id'] ?? '').toString(),
+      meta: {'groupId': widget.groupId},
+      title: 'اشتراك المجموعة',
     );
-    if (paid == true && mounted) {
+    if (paid && mounted) {
       bumpGroupUsage();
       await _load();
       if (mounted) {
@@ -244,9 +248,16 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
   Future<void> _addStorageAddon() async {
     setState(() => _addonBusy = true);
     try {
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable(_storageAddonCallable)
-          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+      final paid = await PaymentCheckoutService.instance.run(
+        context,
+        kind: PaymentCheckoutService.kindStorageAddon,
+        id: widget.groupId,
+        title: 'مساحة إضافية',
+      );
+      if (!paid) {
+        if (mounted) setState(() => _addonBusy = false);
+        return;
+      }
       bumpGroupUsage();
       await _load();
       if (mounted) {
