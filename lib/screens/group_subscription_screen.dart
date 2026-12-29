@@ -182,32 +182,98 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     }
   }
 
-  /// SHR-42: إلغاء التجديد التلقائي — اسم الدالة في مكان واحد.
-  static const String _cancelRenewCallable = 'setGroupAutoRenew';
   bool _renewBusy = false;
+  bool _deleteBusy = false;
 
-  Future<void> _cancelAutoRenew() async {
+  /// SHR-42: التجديد يدوي — عملية دفع جديدة (group_plan) عبر بوابة الدفع.
+  Future<void> _renewNow() async {
     setState(() => _renewBusy = true);
-    try {
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable(_cancelRenewCallable)
-          .call<Map<String, dynamic>>({'groupId': widget.groupId, 'autoRenew': false});
+    final paid = await PaymentCheckoutService.instance.run(
+      context,
+      kind: PaymentCheckoutService.kindGroupPlan,
+      id: widget.groupId,
+      title: 'تجديد الاشتراك',
+    );
+    if (!mounted) return;
+    setState(() => _renewBusy = false);
+    if (paid) {
+      bumpGroupUsage();
       await _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم إلغاء التجديد التلقائي — الشريحة شغالة لحد نهاية الفترة.')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تجديد الاشتراك.')));
+      }
+    }
+  }
+
+  /// SHR-42: «حذف وإنهاء المجموعة» — تأكيد مزدوج: رسالة تحذير، وبعدها كتابة اسم المجموعة.
+  Future<void> _deleteGroupForever() async {
+    String name = '';
+    try {
+      final doc = await FirebaseFirestore.instance.collection('groups').doc(widget.groupId).get();
+      name = (doc.data()?['name'] ?? doc.data()?['title'] ?? '').toString().trim();
+    } catch (_) {}
+
+    final first = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف المجموعة'),
+        content: const Text('سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلها نهائيًا — هل تريد المتابعة؟',
+            style: TextStyle(height: 1.6)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة')),
+        ],
+      ),
+    );
+    if (first != true || !mounted) return;
+
+    final ctrl = TextEditingController();
+    final second = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد نهائي'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name.isEmpty ? 'اكتب كلمة «حذف» للتأكيد:' : 'اكتب اسم المجموعة «$name» للتأكيد:',
+              style: const TextStyle(height: 1.6)),
+          const SizedBox(height: 8),
+          TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'التأكيد')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(
+            onPressed: () {
+              final typed = ctrl.text.trim();
+              final ok = name.isEmpty ? typed == 'حذف' : typed == name;
+              Navigator.pop(ctx, ok);
+            },
+            child: const Text('احذف نهائيًا'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (second != true || !mounted) return;
+
+    setState(() => _deleteBusy = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('deleteGroup')
+          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+      bumpGroupUsage();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف المجموعة.')));
+        Navigator.of(context).pop();
       }
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر إلغاء التجديد (${e.code})' : e.message!.trim())),
+          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر حذف المجموعة (${e.code})' : e.message!.trim())),
         );
       }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر إلغاء التجديد')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر حذف المجموعة')));
     } finally {
-      if (mounted) setState(() => _renewBusy = false);
+      if (mounted) setState(() => _deleteBusy = false);
     }
   }
 
@@ -314,30 +380,24 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
             child: Text('الفترة الحالية تنتهي: $end', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ));
         }
-        // SHR-42: التجديد التلقائي بحالته، وبيتلغي بزر بيوصل للسيرفر.
+        // SHR-42: التجديد يدوي بالكامل — مفيش خصم تلقائي ومفيش «إلغاء تجديد».
+        // البديل: «جدّد الاشتراك» (دفع جديد) و«حذف وإنهاء المجموعة» (للمالك فقط).
         out.add(Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(children: [
-            const Expanded(
-              child: Text('التجديد التلقائي: مفعّل — بيتجدد في نهاية الفترة بنفس الشريحة.',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          padding: const EdgeInsets.only(top: 10),
+          child: Wrap(spacing: 10, runSpacing: 8, children: [
+            ActionButton(
+              label: 'جدّد الاشتراك',
+              detail: 'دفعة جديدة بنفس الشريحة',
+              onPressed: _renewBusy ? null : _renewNow,
             ),
-            TextButton(
-              onPressed: _renewBusy ? null : _cancelAutoRenew,
-              child: _renewBusy
-                  ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('إلغاء التجديد'),
+            ActionButton(
+              label: 'احذف المجموعة',
+              detail: 'حذف نهائي بكل محتواها',
+              filled: false,
+              onPressed: _deleteBusy ? null : _deleteGroupForever,
             ),
           ]),
         ));
-        final r = _tierById(_renewPlanId);
-        if (r != null && _renewPlanId != _currentPlanId) {
-          out.add(Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text('التجديد التلقائي على: ${_students(r)} طالب • ${_gbLabel(_gb(r))} جيجا',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-          ));
-        }
       } else if (!_isWarningState) {
         out.add(_notice('مفيش شريحة مدفوعة على المجموعة. اختر شريحة وابدأ الاشتراك.', const Color(0xFFEAF3FF), const Color(0xFF1D4E89)));
       }
