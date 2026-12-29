@@ -92,14 +92,17 @@ class LedgerService {
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
   Future<Map<String, dynamic>> _all() async {
-    try {
-      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('getMyLedger')
-          .call<Map<String, dynamic>>({});
-      return Map<String, dynamic>.from(res.data);
-    } catch (_) {
-      return <String, dynamic>{};
+    // getMyLedger، ولو مش موجودة getMyPaymentLedger بنفس البيانات (عقد وكيل الدفع).
+    for (final fn in const ['getMyLedger', 'getMyPaymentLedger']) {
+      try {
+        final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable(fn)
+            .call<Map<String, dynamic>>({});
+        final data = Map<String, dynamic>.from(res.data);
+        if (data.isNotEmpty) return data;
+      } catch (_) {}
     }
+    return <String, dynamic>{};
   }
 
   List<LedgerRow> _rows(Object? raw) {
