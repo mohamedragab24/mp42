@@ -191,7 +191,9 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     return Map<String, dynamic>.from(res.data);
   }
 
-  Future<void> _submit() async {
+  /// SHR-37: الكورس بيتحفظ «مسودة» افتراضيًا، و«إرسال للمراجعة» بينادي
+  /// submitForReview بعد الحفظ. أي تعديل بعد كده بيرجّعه pending على السيرفر.
+  Future<void> _submit({bool sendForReview = false}) async {
     // وضع رؤية الإدارة: مفيش إنشاء محتوى.
     if (!await AdminViewModeService.instance.guard(context)) return;
     if (!mounted) return;
@@ -338,8 +340,21 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
       } catch (e) {
         if (mounted) _toast('اتحفظ الكورس لكن تعذر حفظ الاختبارات: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}');
       }
+      if (sendForReview) {
+        setState(() => _status = 'إرسال للمراجعة...');
+        try {
+          await _fn.httpsCallable('submitForReview').call<Map<String, dynamic>>({'courseId': ref.id});
+        } catch (e) {
+          if (mounted) {
+            _toast('اتحفظت المسودة، لكن الإرسال للمراجعة فشل: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}');
+          }
+          if (!mounted) return;
+          context.pop();
+          return;
+        }
+      }
       if (!mounted) return;
-      _toast('تم رفع الكورس، وسيظهر بعد مراجعة الإدارة');
+      _toast(sendForReview ? 'تم إرسال الكورس للمراجعة، وسيظهر بعد اعتماد الإدارة' : 'اتحفظ الكورس كمسودة — تقدر ترسله للمراجعة من «كورساتي»');
       context.pop();
     } catch (e) {
       if (mounted && await showIdentityRequiredIfNeeded(context, e, deniedCounts: true)) return;
@@ -465,7 +480,22 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   ]),
                 ),
                 const SizedBox(height: 14),
-                ElevatedButton(onPressed: _ipAccepted ? _submit : null, child: const Text('حفظ وإرسال للمراجعة')),
+                // SHR-37: زرين — مسودة، وإرسال للمراجعة.
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _ipAccepted ? () => _submit() : null,
+                      child: const Text('حفظ كمسودة'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _ipAccepted ? () => _submit(sendForReview: true) : null,
+                      child: const Text('إرسال للمراجعة'),
+                    ),
+                  ),
+                ]),
               ]),
       ),
     );
