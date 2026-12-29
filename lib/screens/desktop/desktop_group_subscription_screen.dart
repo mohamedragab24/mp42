@@ -32,6 +32,10 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
   String _planId = '';
   PickedReceipt? _receipt;
 
+  /// بيانات المجموعة وصفة المستخدم (المالك بس يشوف «حذف وإنهاء المجموعة»).
+  Map<String, dynamic>? _group;
+  bool _isOwner = false;
+
   @override
   void initState() {
     super.initState();
@@ -63,9 +67,13 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
         }
       } catch (_) {}
       if (!mounted) return;
+      final group = (sub['group'] as Map?)?.cast<String, dynamic>();
+      final role = (sub['role'] ?? group?['role'] ?? '').toString();
       setState(() {
         _sub = sub;
         _plans = plans;
+        _group = group ?? _sub?['group'] as Map<String, dynamic>?;
+        _isOwner = sub['isOwner'] == true || role == 'owner' || role == 'admin';
         _planId = _planId.isNotEmpty ? _planId : (plans.isNotEmpty ? (plans.first['id'] ?? '').toString() : '');
         _loading = false;
       });
@@ -143,40 +151,6 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
                         );
                       }),
                     const Divider(height: 28),
-                    RadioListTile<String>(
-                      value: 'wallet',
-                      groupValue: _method,
-                      onChanged: (v) => setState(() => _method = v ?? 'wallet'),
-                      title: const Text('رصيد المحفظة'),
-                    ),
-                    RadioListTile<String>(
-                      value: 'external',
-                      groupValue: _method,
-                      onChanged: (v) => setState(() => _method = v ?? 'external'),
-                      title: const Text('دفع خارجي (تحويل + إيصال)'),
-                    ),
-                    if (_method == 'external') ...[
-                      TextField(
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(labelText: 'رقم الحساب/الهاتف اللي دفعت منه'),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        Expanded(child: Text(_receipt == null ? 'مفيش إيصال مرفوع' : _receipt!.name)),
-                        TextButton(
-                          onPressed: () async {
-                            try {
-                              final r = await DesktopReceiptService.instance.pick();
-                              if (r != null && mounted) setState(() => _receipt = r);
-                            } catch (e) {
-                              if (mounted) setState(() => _msg = '$e');
-                            }
-                          },
-                          child: const Text('اختار صورة الإيصال'),
-                        ),
-                      ]),
-                    ],
                     const SizedBox(height: 14),
                     SizedBox(
                       height: 50,
@@ -184,16 +158,94 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
                         onPressed: _busy ? null : _subscribe,
                         child: _busy
                             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('اشترك'),
+                            : const Text('جدّد الاشتراك'),
                       ),
                     ),
                     if (_msg != null) ...[
                       const SizedBox(height: 12),
                       Text(_msg!, style: const TextStyle(fontWeight: FontWeight.w700)),
                     ],
+                    // SHR-42: مفيش إلغاء تجديد ولا خصم تلقائي — البديل حذف وإنهاء
+                    // المجموعة، للمالك بس، بتأكيد مزدوج.
+                    if (_isOwner) ...[
+                      const Divider(height: 28),
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('desktop-group-delete-group'),
+                          onPressed: _busy ? null : _deleteGroup,
+                          icon: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+                          label: const Text('حذف وإنهاء المجموعة',
+                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
     );
+  }
+
+
+  /// SHR-42: حذف المجموعة نهائيًا بتأكيد مزدوج (رسالة + كتابة اسم المجموعة).
+  Future<void> _deleteGroup() async {
+    final name = (_group?['name'] ?? '').toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('desktop-delete-group-first'),
+        title: const Text('حذف وإنهاء المجموعة'),
+        content: const Text('سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلها نهائيًا — هل تريد المتابعة؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('متابعة')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final ctrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('desktop-delete-group-second'),
+        title: const Text('تأكيد أخير'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('اكتب اسم المجموعة «$name» للتأكيد:'),
+          const SizedBox(height: 10),
+          TextField(controller: ctrl),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('حذف نهائي')),
+        ],
+      ),
+    );
+    final typed = ctrl.text.trim();
+    ctrl.dispose();
+    if (confirmed != true) return;
+    if (name.isNotEmpty && typed != name) {
+      if (mounted) setState(() => _msg = 'الاسم مش مطابق — مفيش حذف.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    try {
+      await _api.call('deleteGroup', {'groupId': widget.groupId});
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _msg = 'اتحذفت المجموعة.';
+      });
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _msg = 'تعذّر حذف المجموعة: $e';
+        });
+      }
+    }
   }
 
   Widget _usage(String label, num used, num limit) {
