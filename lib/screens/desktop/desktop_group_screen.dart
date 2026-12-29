@@ -34,6 +34,9 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
   bool _loading = true;
   String? _error;
 
+  /// §8.4: التسجيل مش متاح في الجلسة اللي المستخدم دخلها.
+  bool _recordingUnavailable = false;
+
   @override
   void initState() {
     super.initState();
@@ -173,6 +176,35 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
   Future<void> _joinSession(Map<String, dynamic> session) async {
     final sessionId = (session['id'] ?? '').toString();
     if (sessionId.isEmpty) return;
+    // §6.3: إشعار التسجيل قبل الدخول. لو التسجيل مش متاح في الجلسة دي،
+    // يظهر تحذير §8.4 صريح والجلسة بتكمل.
+    final recordingOn = session['recording'] != false && session['recordingAvailable'] != false;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('desktop-session-recording-notice'),
+        title: Text(recordingOn ? 'الجلسة دي بتتسجل' : 'التسجيل غير متاح في الجلسة دي'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            recordingOn
+                ? 'الجلسة وتسجيلاتها بتتسجل على السيرفر، والعلامة المائية باسمك ورقمك ظاهرة على الفيديو. '
+                    'التسجيل بيتم من مسار الوسائط نفسه، ونافذة التطبيق مستثناة من تسجيل الشاشة.'
+                : DesktopRecordingUnavailableNote.text,
+            style: const TextStyle(height: 1.6),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+          FilledButton(
+            key: const ValueKey('desktop-session-recording-accept'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('دخول الجلسة'),
+          ),
+        ],
+      ),
+    );
+    if (proceed != true) return;
+    if (!recordingOn) _recordingUnavailable = true;
     try {
       final d = await DesktopAgoraService.instance.groupToken(widget.groupId, sessionId);
       final appId = (d['appId'] ?? '').toString().trim();
@@ -195,7 +227,8 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
             moderator: d['moderator'] == true,
             groupId: widget.groupId,
             sessionId: sessionId,
-            record: true,
+            // §6.3: لو التسجيل مش متاح، بنبلّغ الغرفة عشان تعرض التحذير.
+            record: recordingOn,
           ),
         ),
       );
@@ -424,6 +457,12 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                 ),
               ]),
               _section('الجلسات (${_sessions.length})', [
+                // §8.4: تحذير إن التسجيل مش متاح — بيظهر بعد دخول جلسة من غير تسجيل.
+                if (_recordingUnavailable)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: DesktopRecordingUnavailableNote(compact: true),
+                  ),
                 // W-23: المفهم يبدأ جلسة من ويندوز بدل ما يفتح الموبايل.
                 if (_isOwnerOrAdmin)
                   Padding(
