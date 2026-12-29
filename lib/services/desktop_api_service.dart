@@ -26,6 +26,9 @@ class DesktopApiService {
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $idToken',
+            // §9.2: كل طلب من تطبيق سطح المكتب بيعلن المنصة، والسيرفر بيرجّع
+            // device-mismatch لو الحساب مربوط بجهاز تاني.
+            'X-Device-Platform': 'windows',
           },
           body: jsonEncode({'data': data ?? const <String, dynamic>{}}),
         )
