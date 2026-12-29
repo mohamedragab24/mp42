@@ -4,6 +4,8 @@ import 'screens/my_works_screen.dart';
 import 'screens/certificates_screen.dart';
 import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
+import 'screens/account_payments_screen.dart';
+import 'screens/account_withdrawals_screen.dart';
 import 'screens/device_locked_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +31,6 @@ import 'screens/desktop/desktop_group_quiz.dart';
 import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_wallet_screen.dart';
-import 'screens/wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
@@ -286,9 +287,10 @@ GoRouter buildRouter() {
           title: (state.uri.queryParameters['title'] ?? 'ملف الكورس').toString(),
         ),
       ),
+      // SHR-41: المحفظة والشحن اتشالوا من الموبايل — بدالهم دفتر الحساب.
+      GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
+      GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
-      // A-15: شحن المحفظة داخل التطبيق (بدل صفحة الويب).
-      GoRoute(path: '/wallet-topup', builder: (context, state) => const WalletTopUpScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
       GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
