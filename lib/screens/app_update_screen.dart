@@ -273,9 +273,10 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
       case UpdateDownloadStatus.paused:
         return 'متوقف مؤقتًا عند ${_mb(s.bytes)} ميجا • هيستكمل من نفس النقطة';
       case UpdateDownloadStatus.completed:
-        return 'تم تنزيل ${_mb(s.bytes)} ميجا • أكمل التثبيت من نافذة أندرويد';
+        // §7.6: نص واحد للمنصتين.
+        return DesktopUpdateTexts.ready;
       case UpdateDownloadStatus.failed:
-        return 'التنزيل اتوقف. اضغط «استكمال» لمحاولة الإكمال من نفس النقطة.';
+        return DesktopUpdateTexts.failed;
       default:
         return '';
     }
