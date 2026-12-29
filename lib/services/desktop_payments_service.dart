@@ -55,20 +55,24 @@ class DesktopPaymentsService {
 
   /// بينشئ نية دفع. بيرجّع null لو المزود مش متظبّط أو النداء فشل.
   ///
-  /// [kind] = course | istifham | group | storage
+  /// [kind] = course | istifham | group_plan | group_tier | group_students |
+  /// storage_addon (و`group`/`storage` كاختصار).
+  ///
+  /// المبلغ بيتحدد على السيرفر — مفيش `amountEgp` في الطلب.
   Future<PaymentIntent?> create({
     required String kind,
     required String id,
     num? amountEgp,
     String phone = '',
+    String method = '',
   }) async {
     try {
       final d = await _actions.call(createFn, {
         'kind': kind,
         'id': id,
-        if (amountEgp != null && amountEgp > 0) 'amountEgp': amountEgp,
+        if (method.trim().isNotEmpty) 'method': method.trim(),
         if (phone.trim().isNotEmpty) 'phone': phone.trim(),
-        'returnUrl': '$returnBase?kind=$kind&id=$id',
+        'meta': {'returnUrl': '$returnBase?kind=$kind&id=$id'},
       });
       final pid = (d['paymentId'] ?? d['id'] ?? '').toString();
       final url = (d['checkoutUrl'] ?? d['url'] ?? '').toString();
@@ -101,6 +105,7 @@ class DesktopPaymentsService {
         case 'failed':
         case 'rejected':
         case 'cancelled':
+        case 'refunded':
           return PaymentStatus.failed;
         case 'expired':
           return PaymentStatus.expired;
