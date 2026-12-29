@@ -17,6 +17,8 @@ class AccountPaymentsScreen extends StatefulWidget {
 class _AccountPaymentsScreenState extends State<AccountPaymentsScreen> {
   late Future<List<LedgerRow>> _payments = LedgerService.instance.payments();
   late Future<List<LedgerRow>> _earnings = LedgerService.instance.earnings();
+  /// AND-07: مجاميع السيرفر (getMyEarnings) لما تكون متاحة.
+  Future<Map<String, dynamic>> _totals = LedgerService.instance.earningsTotals();
 
   Future<void> _reload() async {
     setState(() {

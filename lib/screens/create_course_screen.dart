@@ -386,7 +386,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
       if (sendForReview) {
         setState(() => _status = 'إرسال للمراجعة...');
         try {
-          await _fn.httpsCallable('submitForReview').call<Map<String, dynamic>>({'courseId': ref.id});
+          await _fn.httpsCallable('submitCourseForReview').call<Map<String, dynamic>>({'courseId': ref.id});
         } catch (e) {
           if (mounted) {
             _toast('اتحفظت المسودة، لكن الإرسال للمراجعة فشل: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}');

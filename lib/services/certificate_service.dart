@@ -155,10 +155,15 @@ class CertificateService {
   /// AND-12: نسبة التقدم من السيرفر (getMyCourseProgress) بدل حساب العميل.
   Future<Map<String, dynamic>?> myCourseProgress(String courseId) async {
     try {
-      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('getMyCourseProgress')
-          .call<Map<String, dynamic>>({'courseId': courseId});
-      return res.data;
+      for (final fn in const ['getWatchProgress', 'getMyCourseProgress']) {
+        try {
+          final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+              .httpsCallable(fn)
+              .call<Map<String, dynamic>>({'courseId': courseId});
+          return res.data;
+        } catch (_) {}
+      }
+      return null;
     } catch (_) {
       return null;
     }

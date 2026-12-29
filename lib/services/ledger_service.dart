@@ -143,6 +143,18 @@ class LedgerService {
     return await _fromCollection('earnings_ledger');
   }
 
+  /// AND-07: مجاميع «محجوز/متاح» من getMyEarnings (الأدق من جمع السطور).
+  Future<Map<String, dynamic>> earningsTotals() async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('getMyEarnings')
+          .call<Map<String, dynamic>>({});
+      return Map<String, dynamic>.from(res.data);
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
   Future<List<LedgerRow>> withdrawals() async {
     final d = await _all();
     final rows = _rows(d['withdrawals'] ?? d['payouts']);

@@ -167,7 +167,7 @@ Future<void> showSessionComplaintDialog(BuildContext context, String requestId) 
         if (v is num) kComplaintWindowsDays[k] = v.toInt();
       }
     }
-    final ref = (r.data['referenceNo'] ?? r.data['reference'] ?? r.data['complaintRef'] ?? r.data['id'] ?? '').toString();
+    final ref = (r.data['referenceNumber'] ?? r.data['referenceNo'] ?? r.data['reference'] ?? r.data['id'] ?? '').toString();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ref.isEmpty ? 'تم إرسال الشكوى للإدارة' : 'تم إرسال الشكوى للإدارة • رقم المرجع $ref'),

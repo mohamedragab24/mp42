@@ -183,7 +183,7 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
   }
 
   /// SHR-42: إلغاء التجديد التلقائي — اسم الدالة في مكان واحد.
-  static const String _cancelRenewCallable = 'cancelGroupSubscription';
+  static const String _cancelRenewCallable = 'setGroupAutoRenew';
   bool _renewBusy = false;
 
   Future<void> _cancelAutoRenew() async {
@@ -191,7 +191,7 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     try {
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable(_cancelRenewCallable)
-          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+          .call<Map<String, dynamic>>({'groupId': widget.groupId, 'autoRenew': false});
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -212,7 +212,6 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
   }
 
   /// SHR-23: إضافة مساحة شهرية 10 جيجا بـ25 جنيه. النداء على دالة واحدة في مكان واحد.
-  static const String _storageAddonCallable = 'addGroupStorageAddon';
   static const int _addonGb = 10;
   static const int _addonEgp = 25;
   bool _addonBusy = false;

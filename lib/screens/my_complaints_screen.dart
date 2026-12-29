@@ -47,7 +47,7 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
       final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('getMyComplaints')
           .call<Map<String, dynamic>>({});
-      final raw = res.data['items'];
+      final raw = res.data['rows'] ?? res.data['items'];
       if (raw is List) {
         items = raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
       }
@@ -121,8 +121,8 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
                     final m = _items[i];
                     final type = (m['type'] ?? '').toString();
                     final status = (m['status'] ?? m['state'] ?? 'open').toString();
-                    final ref = (m['reference'] ?? m['referenceNo'] ?? m['id'] ?? '').toString();
-                    final decision = (m['decision'] ?? m['resolution'] ?? m['adminNote'] ?? m['note'] ?? '').toString();
+                    final ref = (m['referenceNumber'] ?? m['reference'] ?? m['referenceNo'] ?? m['id'] ?? '').toString();
+                    final decision = (m['outcome'] ?? m['decision'] ?? m['resolution'] ?? m['adminNote'] ?? m['note'] ?? '').toString();
                     return Card(
                       elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppColors.accentLight)),
