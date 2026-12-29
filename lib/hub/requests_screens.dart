@@ -554,8 +554,6 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   final _price = TextEditingController();
   DateTime? _readyAt;
   bool _saving = false;
-  /// SHR-38: معرّف المسودة بعد أول حفظ — بيتبعت مع أي حفظ/إرسال بعدها.
-  String _draftId = '';
   String? _existingId;
   bool _loaded = false;
   /// جدول الأسعار من السيرفر: النوع والمدة والأرضية.
@@ -842,6 +840,8 @@ class CreateRequestScreen extends StatefulWidget {
 }
 
 class _CreateRequestScreenState extends State<CreateRequestScreen> {
+  /// SHR-38: معرّف المسودة بعد أول حفظ.
+  String _draftId = '';
   final _title = TextEditingController();
   final _desc = TextEditingController();
   final _goal = TextEditingController();
