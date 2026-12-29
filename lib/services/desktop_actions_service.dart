@@ -17,14 +17,16 @@ class DesktopActionsService {
 
   /// شراء كورس. [paymentMethod] = balance (المحفظة) أو طريقة دفع خارجية بكودها
   /// (vodafone_cash / instapay / ...) وساعتها لازم [phone] يكون رقم الحساب المدفوع منه.
+  /// المحفظة اتشالت بالكامل كوسيلة دفع (قرار محمد)، فمفيش `balance` هنا:
+  /// لازم طريقة دفع خارجية بكودها (vodafone_cash / instapay / ...).
   Future<Map<String, dynamic>> purchaseCourse(
     String courseId, {
-    String paymentMethod = 'balance',
+    String paymentMethod = '',
     String phone = '',
   }) =>
       call('purchaseCourse', {
         'courseId': courseId,
-        'paymentMethod': paymentMethod,
+        if (paymentMethod.trim().isNotEmpty) 'paymentMethod': paymentMethod.trim(),
         if (phone.trim().isNotEmpty) 'phone': phone.trim(),
         'source': 'app',
       });
