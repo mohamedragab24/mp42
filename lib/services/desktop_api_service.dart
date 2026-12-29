@@ -38,8 +38,12 @@ class DesktopApiService {
   /// W-07: أي 401 بيجرّب تجديد الجلسة مرة واحدة ويعيد نفس الطلب، بدل ما كل
   /// الشاشات تقفل برسالة 401 لحد ما المستخدم يعمل خروج ودخول.
   Future<Map<String, dynamic>> _call(String name, String idToken, [Map<String, dynamic>? data, Duration timeout = const Duration(seconds: 25)]) async {
+    // `platform: desktop` في كل نداء: السيرفر بيستخدمه في مفتاح التشغيل
+    // (playback_policy) وفي منع التشغيل للمحتوى الموبايل فقط (§8.1).
+    final payload = <String, dynamic>{'platform': 'desktop'};
+    if (data != null) payload.addAll(data);
     var token = idToken;
-    var res = await _send(name, token, data, timeout);
+    var res = await _send(name, token, payload, timeout);
     if (res.statusCode == 401) {
       String? fresh;
       try {
@@ -50,7 +54,7 @@ class DesktopApiService {
         throw DesktopApiException('انتهت الجلسة، سجّل الدخول تاني', code: 'session-expired');
       }
       token = fresh;
-      res = await _send(name, token, data, timeout);
+      res = await _send(name, token, payload, timeout);
     }
 
     Map<String, dynamic> body;
