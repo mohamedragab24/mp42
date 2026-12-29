@@ -35,6 +35,16 @@ const Map<String, String> _kindLabels = <String, String>{
   'compensation': 'تعويض',
 };
 
+
+/// الدفتر: `getMyLedgers` (مجموعات) والاحتياطي `getMyLedger` (مسطّح + totals).
+Future<Map<String, dynamic>> _fetchLedger() async {
+  try {
+    return await DesktopActionsService.instance.call('getMyLedgers');
+  } catch (_) {
+    return await DesktopActionsService.instance.call('getMyLedger');
+  }
+}
+
 class _LedgerRow {
   final String kind;
   final double amount;
@@ -174,7 +184,7 @@ class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScr
       _error = null;
     });
     try {
-      final d = await DesktopActionsService.instance.call('getMyLedger');
+      final d = await _fetchLedger();
       final all = _ledgerList(d['payments']);
       final pending = all.where((r) => _isOpen(r.status)).toList();
       final settled = all.where((r) => !_isOpen(r.status)).toList();
@@ -271,7 +281,7 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       _error = null;
     });
     try {
-      final d = await DesktopActionsService.instance.call('getMyLedger');
+      final d = await _fetchLedger();
       final withdrawals = d['withdrawals'];
       final rows = withdrawals is List ? _ledgerList(withdrawals) : _ledgerList(d['earnings']);
       var available = 0.0;
@@ -305,6 +315,7 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
 
   Future<void> _requestPayout() async {
     final amountCtrl = TextEditingController(text: _available > 0 ? _available.toStringAsFixed(2) : '');
+    final bankCtrl = TextEditingController();
     final accountCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -323,9 +334,15 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
           ),
           const SizedBox(height: 10),
           TextField(
+            key: const ValueKey('desktop-payout-bank'),
+            controller: bankCtrl,
+            decoration: const InputDecoration(labelText: 'اسم البنك'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
             key: const ValueKey('desktop-payout-account'),
             controller: accountCtrl,
-            decoration: const InputDecoration(labelText: 'رقم الحساب البنكي أو المحفظة'),
+            decoration: const InputDecoration(labelText: 'رقم الحساب أو IBAN'),
           ),
         ]),
         actions: [
@@ -335,16 +352,18 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       ),
     );
     final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
+    final bank = bankCtrl.text.trim();
     final account = accountCtrl.text.trim();
     amountCtrl.dispose();
+    bankCtrl.dispose();
     accountCtrl.dispose();
     if (ok != true) return;
     if (amount <= 0) {
       setState(() => _notice = 'اكتب مبلغ صحيح للسحب.');
       return;
     }
-    if (account.isEmpty) {
-      setState(() => _notice = 'رقم الحساب البنكي مطلوب.');
+    if (bank.isEmpty || account.isEmpty) {
+      setState(() => _notice = 'اسم البنك ورقم الحساب/IBAN مطلوبين.');
       return;
     }
     setState(() {
@@ -352,8 +371,10 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       _notice = null;
     });
     try {
+      // السحب من المستحقات (مش من رصيد): المبلغ + اسم البنك + الحساب/IBAN.
       await DesktopActionsService.instance.call('requestPayout', {
         'amount': amount,
+        'bankName': bank,
         'account': account,
       });
       if (!mounted) return;
