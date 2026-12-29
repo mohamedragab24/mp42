@@ -581,6 +581,22 @@ class _DesktopIstifhamScreenState extends State<DesktopIstifhamScreen> {
 
   /// دخول اجتماع الاستفهام (Agora) بتوكن من الـWorker.
   Future<void> _joinIstifhamMeeting() async {
+    // §8.2: حارس التشغيل للاستفهام — لو الحالة «موبايل فقط» بنعرض شاشة الرفض
+    // قبل أي طلب لبيانات الاجتماع.
+    final guard = await PlaybackPolicyGuard.check(kind: 'istifham', id: widget.istifhamId);
+    if (!mounted) return;
+    if (!guard.isAllowed) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: DesktopRejectionScreen.androidOnlyIstifham(),
+          ),
+        ),
+      );
+      return;
+    }
     try {
       final d = await DesktopAgoraService.instance.meetingToken(widget.istifhamId);
       final appId = (d['appId'] ?? '').toString().trim();

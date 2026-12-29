@@ -288,7 +288,6 @@ GoRouter buildRouter() {
           title: (state.uri.queryParameters['title'] ?? 'ملف الكورس').toString(),
         ),
       ),
-      GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       // DSK-13: قوايم عمليات الدفع والسحب على سطح المكتب.
       // الدفع (باي موب): شاشة واحدة لكل الخدمات.
       GoRoute(

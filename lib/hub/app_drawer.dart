@@ -101,7 +101,6 @@ class AppDrawer extends StatelessWidget {
               // المحفظة: على ويندوز شاشة داخل التطبيق (getMyWallet)، وعلى الموبايل
               // زي ما كانت — صفحة الويب.
               if (Platform.isWindows)
-                item(Icons.account_balance_wallet_outlined, 'المحفظة', '/desktop-wallet')
               else ...[
                 web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet',
                     subtitle: 'الشحن والسحب على صفحة الويب'),
