@@ -61,6 +61,7 @@ import 'screens/group_pdf_screen.dart';
 import 'screens/group_video_screen.dart';
 import 'screens/group_quiz_screen.dart';
 import 'screens/group_manage.dart';
+import 'screens/group_space_screen.dart';
 import 'screens/course_quiz_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/offline_screen.dart';
@@ -315,6 +316,8 @@ GoRouter buildRouter() {
       GoRoute(path: '/identity-verification', builder: (context, state) => const IdentityVerificationScreen()),
       GoRoute(path: '/group/:id/live-credit', builder: (context, state) => LiveSessionCreditScreen(groupId: state.pathParameters['id'] ?? '')),
       GoRoute(path: '/group/:id/subscription', builder: (context, state) => GroupSubscriptionScreen(groupId: state.pathParameters['id'] ?? '')),
+      // AND-18: تفريغ مساحة المجموعة (المالك).
+      GoRoute(path: '/group/:gid/space', builder: (context, state) => GroupSpaceScreen(groupId: state.pathParameters['gid'] ?? '')),
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.

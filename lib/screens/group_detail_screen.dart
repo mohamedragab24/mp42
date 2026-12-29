@@ -81,6 +81,18 @@ class GroupDetailScreen extends StatelessWidget {
                         ),
                       ),
                     if (role.isOwner) GroupPlanUsageBars(groupId: groupId),
+                    if (role.isOwner)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () => context.push('/group/$groupId/space'),
+                            icon: const Icon(Icons.cleaning_services_outlined),
+                            label: const Text('تفريغ مساحة'),
+                          ),
+                        ),
+                      ),
                     _LiveBanner(groupId: groupId, service: service),
                     Expanded(
                       child: TabBarView(
