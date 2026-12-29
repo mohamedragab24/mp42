@@ -91,6 +91,27 @@ class LedgerService {
 
   String? get _uid => FirebaseAuth.instance.currentUser?.uid;
 
+  /// getMyLedgers: {payments:{settled,pending,refunded}, earnings:{settled,pending}, withdrawals}
+  Future<Map<String, dynamic>> _ledgers() async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('getMyLedgers')
+          .call<Map<String, dynamic>>({});
+      return Map<String, dynamic>.from(res.data);
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  List<LedgerRow> _section(Object? raw, String statusAr) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => LedgerRow.fromMap({...m, if (!m.containsKey('status')) 'status': statusAr}))
+        .where((r) => r.id.isNotEmpty || r.amount != 0)
+        .toList();
+  }
+
   Future<Map<String, dynamic>> _all() async {
     // getMyLedger، ولو مش موجودة getMyPaymentLedger بنفس البيانات (عقد وكيل الدفع).
     for (final fn in const ['getMyLedger', 'getMyPaymentLedger']) {
@@ -130,6 +151,16 @@ class LedgerService {
   }
 
   Future<List<LedgerRow>> payments() async {
+    final l = await _ledgers();
+    final p = l['payments'];
+    if (p is Map) {
+      final rows = <LedgerRow>[
+        ..._section(p['settled'], 'paid'),
+        ..._section(p['pending'], 'pending'),
+        ..._section(p['refunded'], 'refunded'),
+      ];
+      if (rows.isNotEmpty) return rows;
+    }
     final d = await _all();
     final rows = _rows(d['payments'] ?? d['paymentsLedger']);
     if (rows.isNotEmpty) return rows;
@@ -137,10 +168,35 @@ class LedgerService {
   }
 
   Future<List<LedgerRow>> earnings() async {
+    final l = await _ledgers();
+    final e = l['earnings'];
+    if (e is Map) {
+      final rows = <LedgerRow>[
+        ..._section(e['settled'], 'available'),
+        ..._section(e['pending'], 'pending'),
+      ];
+      if (rows.isNotEmpty) return rows;
+    }
     final d = await _all();
     final rows = _rows(d['earnings'] ?? d['earningsLedger']);
     if (rows.isNotEmpty) return rows;
     return await _fromCollection('earnings_ledger');
+  }
+
+  /// طلب صرف من المستحقات (مش من أي رصيد محفظة).
+  Future<Map<String, dynamic>> requestPayout({
+    required num amount,
+    required String bankName,
+    required String accountNumber,
+  }) async {
+    final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('requestPayout')
+        .call<Map<String, dynamic>>({
+      'amount': amount,
+      'bankName': bankName,
+      'accountNumber': accountNumber,
+    });
+    return Map<String, dynamic>.from(res.data);
   }
 
   /// AND-07: مجاميع «محجوز/متاح» من getMyEarnings (الأدق من جمع السطور).
@@ -156,6 +212,9 @@ class LedgerService {
   }
 
   Future<List<LedgerRow>> withdrawals() async {
+    final l = await _ledgers();
+    final w = _section(l['withdrawals'], '');
+    if (w.isNotEmpty) return w;
     final d = await _all();
     final rows = _rows(d['withdrawals'] ?? d['payouts']);
     if (rows.isNotEmpty) return rows;
