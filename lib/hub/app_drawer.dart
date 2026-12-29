@@ -98,15 +98,7 @@ class AppDrawer extends StatelessWidget {
               // توثيق الحساب: شاشة ويندوز (OTP واتساب + رفع المستندات).
               if (Platform.isWindows)
                 item(Icons.verified_user_outlined, 'توثيق الحساب', '/desktop-identity'),
-              // المحفظة: على ويندوز شاشة داخل التطبيق (getMyWallet)، وعلى الموبايل
-              // زي ما كانت — صفحة الويب.
-              if (Platform.isWindows)
-              else ...[
-                web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet',
-                    subtitle: 'الشحن والسحب على صفحة الويب'),
-                // A-15: شحن الرصيد بقي جوه التطبيق (نفس دالة السيرفر).
-                item(Icons.add_card_outlined, 'شحن الرصيد', '/wallet-topup'),
-              ],
+              // المحفظة اتشالت بالكامل (قرار محمد): مفيش شحن ولا رصيد على أي منصة.
               item(Icons.groups_outlined, 'المجموعات', '/groups'),
               item(Icons.favorite_border, 'المفضلة', '/favorites'),
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),

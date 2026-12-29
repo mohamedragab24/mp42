@@ -178,7 +178,9 @@ class _DesktopCheckoutScreenState extends State<DesktopCheckoutScreen> {
               onPressed: () async {
                 final i = _intent;
                 if (i == null) return;
-                setState(() => _status = await DesktopPaymentsService.instance.status(i.paymentId));
+                final s = await DesktopPaymentsService.instance.status(i.paymentId);
+                if (!mounted) return;
+                setState(() => _status = s);
               },
               child: const Text('تحقق الآن'),
             ),
