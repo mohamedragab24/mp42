@@ -28,7 +28,6 @@ import 'screens/desktop/desktop_group_invites.dart';
 import 'screens/desktop/desktop_group_quiz.dart';
 import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
-import 'screens/desktop/desktop_wallet_screen.dart';
 import 'screens/desktop/desktop_ledger_screens.dart';
 import 'screens/desktop/desktop_checkout_screen.dart';
 import 'screens/wallet_topup_screen.dart';
