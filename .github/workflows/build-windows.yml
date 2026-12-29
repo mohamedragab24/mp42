@@ -116,8 +116,10 @@ jobs:
             Write-Host "session recorder channel already registered"
             exit 0
           }
-          $c = $c -replace '#include "flutter_window.h"', '#include "flutter_window.h"' + [Environment]::NewLine + '#include "session_recorder.h"'
-          $c = $c -replace '(RegisterScreenProtectionChannel\(flutter_controller_->engine\(\), GetHandle\(\)\);)', '$1' + [Environment]::NewLine + '  RegisterSessionRecorderChannel(flutter_controller_->engine(), GetHandle());'
+          $inc = '#include "flutter_window.h"' + [Environment]::NewLine + '#include "session_recorder.h"'
+          $c = $c -replace '#include "flutter_window.h"', $inc
+          $reg = '$1' + [Environment]::NewLine + '  RegisterSessionRecorderChannel(flutter_controller_->engine(), GetHandle());'
+          $c = $c -replace '(RegisterScreenProtectionChannel\(flutter_controller_->engine\(\), GetHandle\(\)\);)', $reg
           Set-Content -Path $f -Value $c -NoNewline
           Select-String -Path $f -Pattern 'session_recorder|RegisterSessionRecorderChannel'
 
