@@ -48,7 +48,7 @@ class DeviceBindingService {
       if (Platform.isAndroid) {
         final info = await DeviceInfoPlugin().androidInfo;
         final pkg = (await PackageInfo.fromPlatform()).packageName;
-        raw = '${info.id}|${info.androidId ?? ''}|$pkg';
+        raw = '${info.id}|$pkg';
       } else if (Platform.isWindows) {
         raw = windowsDevice().fingerprint;
       } else if (Platform.isIOS) {

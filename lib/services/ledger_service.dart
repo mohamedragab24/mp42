@@ -129,13 +129,15 @@ class LedgerService {
   Future<List<LedgerRow>> payments() async {
     final d = await _all();
     final rows = _rows(d['payments'] ?? d['paymentsLedger']);
-    return rows.isNotEmpty ? rows : _fromCollection('payments_ledger');
+    if (rows.isNotEmpty) return rows;
+    return await _fromCollection('payments_ledger');
   }
 
   Future<List<LedgerRow>> earnings() async {
     final d = await _all();
     final rows = _rows(d['earnings'] ?? d['earningsLedger']);
-    return rows.isNotEmpty ? rows : _fromCollection('earnings_ledger');
+    if (rows.isNotEmpty) return rows;
+    return await _fromCollection('earnings_ledger');
   }
 
   Future<List<LedgerRow>> withdrawals() async {

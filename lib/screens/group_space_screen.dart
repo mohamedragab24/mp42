@@ -16,7 +16,7 @@ class GroupSpaceScreen extends StatefulWidget {
   State<GroupSpaceScreen> createState() => _GroupSpaceScreenState();
 }
 
-class _GroupSpaceItem {
+class GroupSpaceItem {
   final String kind;
   final String id;
   final String title;
