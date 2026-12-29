@@ -275,7 +275,13 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       final withdrawals = d['withdrawals'];
       final rows = withdrawals is List ? _ledgerList(withdrawals) : _ledgerList(d['earnings']);
       var available = 0.0;
-      final rawAvailable = d['available'] ?? d['availableBalance'];
+      // getMyEarnings أدق لحالة المتاح/المحتجز (SHR).
+      try {
+        final e = await DesktopActionsService.instance.call('getMyEarnings');
+        final a = e['available'];
+        if (a is num) available = a.toDouble();
+      } catch (_) {}
+      final rawAvailable = available > 0 ? available : (d['available'] ?? d['availableBalance']);
       if (rawAvailable is num) available = rawAvailable.toDouble();
       if (available == 0) {
         for (final r in _ledgerList(d['earnings'])) {

@@ -183,10 +183,20 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     // وإلا بنستخدم النص المكتوب في التطبيق.
     var noticeText = '';
     try {
-      final legal = await DesktopApiService().call('getLegal');
-      final t = (legal['recordingNoticeText'] ?? legal['recording_notice_text'] ?? '').toString();
+      final n = await DesktopApiService().call('getRecordingNotice', {
+        'groupId': widget.groupId,
+        'sessionId': sessionId,
+      });
+      final t = (n['noticeText'] ?? '').toString();
       if (t.trim().isNotEmpty) noticeText = t.trim();
     } catch (_) {}
+    if (noticeText.isEmpty) {
+      try {
+        final legal = await DesktopApiService().call('getLegal');
+        final t = (legal['recordingNoticeText'] ?? legal['recording_notice_text'] ?? '').toString();
+        if (t.trim().isNotEmpty) noticeText = t.trim();
+      } catch (_) {}
+    }
     final proceed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

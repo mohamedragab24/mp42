@@ -209,6 +209,17 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
           playing: player.state.playing,
         )
         .catchError((_) => <String, dynamic>{});
+    // SHR-22/23: تسجيل الاستخدام (بث/تنزيل) بالسيرفر لنفس الدرس.
+    if (widget.kind == 'course') {
+      DesktopActionsService.instance
+          .call('reportLessonUsage', {
+            'courseId': widget.courseId,
+            'lessonId': widget.lessonId,
+            'mode': _offline ? 'download' : 'stream',
+            'watchedSeconds': delta,
+          })
+          .catchError((_) => <String, dynamic>{});
+    }
   }
 
   void _reportCompleted() {
