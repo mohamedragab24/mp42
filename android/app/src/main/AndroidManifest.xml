@@ -94,12 +94,6 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
-
-        <!-- تسجيل شاشة الجلسة (MediaProjection) -->
-        <service
-            android:name=".ScreenRecordService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
     </application>
 
 </manifest>

@@ -1,5 +1,4 @@
 import 'dart:io' show Platform;
-import '../services/session_recorder.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -39,7 +38,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _syncRole();
     _checkAccountLock();
     _checkDeviceLock();
-    SessionRecorder.uploadPending(); // استكمال رفع تسجيلات لم تكتمل (انقطاع نت/إغلاق التطبيق)
     // A-01: فحص دوري لقفل الجهاز كل ١٠ دقايق.
     _deviceTimer = Timer.periodic(const Duration(minutes: 10), (_) => _checkDeviceLock());
   }
