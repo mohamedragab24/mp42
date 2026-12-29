@@ -3,12 +3,13 @@ import 'dart:math';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/device/windows_fingerprint.dart';
 import 'api_functions.dart';
 import 'desktop_api_service.dart';
+import 'device_binding_service.dart';
 
 /// الحساب يعمل على جهاز واحد فقط داخل التطبيق.
 /// الخادم (claimDeviceSession) يحجز الحساب لأول جهاز، ويرفض أي جهاز آخر برمز device-locked.
@@ -21,6 +22,10 @@ class DeviceLockResult {
 }
 
 class DeviceLockService {
+  /// بند 5.4: أي طبقة (api_functions) بتلاقي device-mismatch من السيرفر بترفع الإشارة
+  /// دي، وHomeShell بيفتح شاشة الحجب فورًا بدل ما يفضل يكرر طلبات مرفوضة.
+  static final ValueNotifier<bool> lockedSignal = ValueNotifier<bool>(false);
+
   static const _kId = 'fahmt_device_id';
   static const _msg = 'هذا الحساب مسجّل على جهاز آخر. لا يمكن استخدام نفس الحساب على أكثر من جهاز. تواصل مع الدعم لنقل الحساب لجهازك الجديد.';
 
@@ -172,6 +177,9 @@ class DeviceLockService {
         'deviceId': id,
         'fingerprint': fp.fingerprint,
         'deviceName': fp.name,
+        // بند 5.3: السجل بقى مربوط بالبصمة (sha256(ANDROID_ID + الحزمة)).
+        'deviceHash': await DeviceBindingService.hash(),
+        'platform': await DeviceBindingService.platform(),
       });
       return const DeviceLockResult();
     } on FirebaseFunctionsException catch (e) {

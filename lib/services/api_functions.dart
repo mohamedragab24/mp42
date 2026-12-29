@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_view_mode.dart';
+import 'device_binding_service.dart';
+import 'device_lock_service.dart';
 import 'rest_auth_service.dart';
 
 /// بديل متوافق مع cloud_functions: بدل استدعاء Firebase Cloud Functions (تحتاج خطة Blaze)
@@ -144,13 +146,16 @@ class HttpsCallable {
     } catch (_) {}
   }
 
-  Future<http.Response> _post(String base, String? token, dynamic parameters) {
+  Future<http.Response> _post(String base, String? token, dynamic parameters) async {
+    // بند 5.2/5.3: بصمة الجهاز مع كل طلب (X-Device-Hash / X-Device-Platform).
+    final device = await DeviceBindingService.headers();
     return http
         .post(
           Uri.parse('$base/api/fn/${Uri.encodeComponent(name)}'),
           headers: {
             'Content-Type': 'application/json',
             if (token != null) 'Authorization': 'Bearer $token',
+            ...device,
           },
           body: jsonEncode({'data': parameters ?? <String, dynamic>{}}),
         )
@@ -232,6 +237,7 @@ class HttpsCallable {
               response = await http.post(redirected, headers: {
                 'Content-Type': 'application/json',
                 if (token != null) 'Authorization': 'Bearer $token',
+                ...await DeviceBindingService.headers(),
               }, body: jsonEncode({'data': parameters ?? <String, dynamic>{}})).timeout(const Duration(seconds: 60));
             }
           }
@@ -324,6 +330,11 @@ class HttpsCallable {
           cause = 'الدالة انهارت قبل أن ترد، أو آخر نشر فشل.';
           fix = 'Vercel ← Deployments (تأكد أن آخر نسخة Ready) ثم Logs لمسار /api/fn/$name.';
         }
+      }
+      // بند 5.4: جهاز مختلف عن الجهاز المربوط بالحساب → شاشة الحجب/طلب الربط.
+      if (code == 'device-mismatch' || code == 'device-mismatch-detected') {
+        message = message.isEmpty ? 'الحساب مربوط بجهاز تاني. لازم طلب ربط الجهاز الجديد من الإدارة.' : message;
+        DeviceLockService.lockedSignal.value = true;
       }
       final ex = FirebaseFunctionsException(
         code: code,

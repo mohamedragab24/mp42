@@ -38,14 +38,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _syncRole();
     _checkAccountLock();
     _checkDeviceLock();
+    DeviceLockService.lockedSignal.addListener(_onDeviceMismatch);
     // A-01: فحص دوري لقفل الجهاز كل ١٠ دقايق.
     _deviceTimer = Timer.periodic(const Duration(minutes: 10), (_) => _checkDeviceLock());
   }
 
   Timer? _deviceTimer;
 
+  /// بند 5.4: السيرفر رفض الطلب بـdevice-mismatch → شاشة حجب الجهاز فورًا.
+  void _onDeviceMismatch() {
+    if (!mounted) return;
+    DeviceLockService.lockedSignal.value = false;
+    context.go('/device-locked');
+  }
+
   @override
   void dispose() {
+    DeviceLockService.lockedSignal.removeListener(_onDeviceMismatch);
     _deviceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
