@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../desktop/desktop_video_controls.dart';
+import '../../desktop/playback_policy_guard.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../services/auth_state.dart';
@@ -39,6 +40,8 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   Timer? _progressTimer;
   StreamSubscription<bool>? _doneSub;
   bool _reportedDone = false;
+  Player? _watchPlayer;
+  Duration _lastWatchPosition = Duration.zero;
   String _sessionId = '';
   String _deviceId = '';
   String _title = '';
@@ -50,6 +53,9 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   bool _downloading = false;
   double _downloadProgress = 0;
   String _remoteUrl = '';
+
+  /// DSK-09/DSK-03: سبب رفض التشغيل لو الحارس رفض قبل أي طلب لملف الفيديو.
+  PlaybackBlock? _blocked;
 
   /// W-46: ملاحظات الدرس (بتتحفظ على السيرفر) + ملف الترجمة المؤقت.
   List<Map<String, dynamic>> _notes = const [];
@@ -76,6 +82,30 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     });
     try {
       _deviceId = await DeviceLockService.deviceId();
+      DownloadItem? saved;
+      try {
+        saved = await DownloadService.instance.find(AuthState.uid.value, _downloadKey);
+      } catch (_) {}
+      // DSK-09/DSK-03: الحارس بيتنفّذ مرة واحدة عند فتح الشاشة وقبل طلب ملف
+      // الفيديو — سياسة التشغيل من السيرفر + الصلاحية (ولو التحميل منتهي محليًا).
+      final guard = await PlaybackPolicyGuard.check(
+        kind: widget.kind,
+        id: widget.courseId,
+        localExpiresAtMs: saved?.expiresAtMs ?? 0,
+      );
+      if (!guard.isAllowed) {
+        if (guard.block == PlaybackBlock.expired && saved != null) {
+          try {
+            await DownloadService.instance.delete(AuthState.uid.value, _downloadKey);
+          } catch (_) {}
+        }
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _blocked = guard.block;
+        });
+        return;
+      }
       final res = await _api.playback(courseId: widget.courseId, lessonId: widget.lessonId, deviceId: _deviceId, kind: widget.kind);
       if (res['allowed'] != true) {
         if (!mounted) return;
@@ -101,12 +131,16 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       String playUrl = url;
       var offline = false;
       try {
-        final saved = await DownloadService.instance.find(AuthState.uid.value, _downloadKey);
         if (saved != null) {
-          playUrl = saved.filePath;
+          // DSK-02: الملف مخزّن مشفّر — بنفكّه لنسخة مؤقتة وقت التشغيل بس.
+          final playable = await DownloadService.instance.openForPlayback(AuthState.uid.value, _downloadKey);
+          playUrl = playable.path;
           offline = true;
         }
-      } catch (_) {}
+      } catch (_) {
+        // التحميل تالف أو مش بيتفك على الجهاز ده: بنكمل من رابط السيرفر.
+        offline = false;
+      }
       final player = Player();
       final video = VideoController(player);
       await player.open(Media(playUrl), play: true);
@@ -141,25 +175,32 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
   /// التقدم بالدقايق تتحدث، وبنسجّل الإتمام لما الفيديو يخلص (reportLessonProgress).
   void _watchProgress(Player player) {
     if (widget.kind != 'course') return;
-    // W-35: بنبعت الثواني اللي اتشافت فعلاً (فرق الموضع عن آخر إرسال)، مش ٦٠ ثابتة.
-    var lastSent = player.state.position;
-    _progressTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (!player.state.playing) {
-        lastSent = player.state.position;
-        return;
-      }
-      final now = player.state.position;
-      var delta = (now - lastSent).inSeconds;
-      if (delta <= 0) return;
-      if (delta > 180) delta = 180; // حد السيرفر لكل نداء
-      lastSent = now;
-      DesktopActionsService.instance
-          .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: delta)
-          .catchError((_) => <String, dynamic>{});
-    });
+    _watchPlayer = player;
+    _lastWatchPosition = player.state.position;
+    // DSK-07: دفعة كل ١٨٠ ثانية (٣ دقايق) — والباقي بيتبعت عند الخروج.
+    _progressTimer = Timer.periodic(const Duration(seconds: 180), (_) => _flushWatchTime());
     _doneSub = player.stream.completed.listen((done) {
       if (done && !_reportedDone) _reportCompleted();
     });
+  }
+
+  /// DSK-07: بتبعت الثواني اللي اتشافت فعلاً من آخر إرسال (١..١٨٠ لكل نداء)،
+  /// وبتتنادى كل ١٨٠ ثانية وعند الخروج عشان مفيش ثواني تضيع.
+  void _flushWatchTime() {
+    final player = _watchPlayer;
+    if (player == null) return;
+    if (!player.state.playing) {
+      _lastWatchPosition = player.state.position;
+      return;
+    }
+    final now = player.state.position;
+    var delta = (now - _lastWatchPosition).inSeconds;
+    _lastWatchPosition = now;
+    if (delta <= 0) return;
+    if (delta > 180) delta = 180; // حد السيرفر لكل نداء
+    DesktopActionsService.instance
+        .reportWatchTime(courseId: widget.courseId, lessonId: widget.lessonId, seconds: delta)
+        .catchError((_) => <String, dynamic>{});
   }
 
   void _reportCompleted() {
@@ -204,6 +245,13 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       _downloadProgress = 0;
     });
     try {
+      // DSK-08: بنحفظ تاريخ انتهاء الصلاحية مع التحميل عشان يتمسح لوحده بعدها.
+      var expiresAtMs = 0;
+      if (widget.kind == 'course') {
+        try {
+          expiresAtMs = (await PlaybackPolicyGuard.courseAccess(widget.courseId)).expiresAtMs;
+        } catch (_) {}
+      }
       await DownloadService.instance.download(
         uid: uid,
         key: _downloadKey,
@@ -211,6 +259,7 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         refId: widget.courseId,
         title: _title.isEmpty ? 'درس' : _title,
         url: url,
+        expiresAtMs: expiresAtMs,
         onProgress: (p) {
           if (mounted) setState(() => _downloadProgress = p);
         },
@@ -479,6 +528,8 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     try {
       _captionFile?.deleteSync();
     } catch (_) {}
+    // DSK-07: بنبعت آخر دفعة مشاهدة قبل ما الشاشة تقفل.
+    _flushWatchTime();
     _renewTimer?.cancel();
     _progressTimer?.cancel();
     _doneSub?.cancel();
@@ -489,6 +540,28 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
       _api.endPlayback(courseId: widget.courseId, lessonId: widget.lessonId, deviceId: _deviceId);
     }
     super.dispose();
+  }
+
+  /// شاشات الرفض المنصوص عليها في ملف ٣ (§8 وDSK-03/DSK-04).
+  Widget _rejection(PlaybackBlock block) {
+    switch (block) {
+      case PlaybackBlock.androidOnly:
+        return DesktopRejectionScreen.androidOnlyCourse();
+      case PlaybackBlock.notEntitled:
+        return DesktopRejectionScreen.notEntitled(
+          onBuy: () => context.pop(),
+          onBack: () => context.pop(),
+        );
+      case PlaybackBlock.expired:
+        return DesktopRejectionScreen.expired(
+          onBuy: () => context.pop(),
+          onBack: () => context.pop(),
+        );
+      case PlaybackBlock.deviceMismatch:
+        return DesktopRejectionScreen.deviceMismatch(onSignOut: () => context.pop());
+      case PlaybackBlock.none:
+        return const SizedBox.shrink();
+    }
   }
 
   @override
@@ -539,6 +612,9 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
         builder: (context) {
           if (_loading) {
             return const Center(child: CircularProgressIndicator(color: Colors.white));
+          }
+          if (_blocked != null) {
+            return _rejection(_blocked!);
           }
           if (_error != null) {
             return Center(

@@ -21,7 +21,12 @@ String courseValidityLabel(Map<String, dynamic> raw) {
 /// بعد الشراء: عدّ تنازلي بالمدة المتبقية من صلاحية الكورس (أو «مدى الحياة»).
 class CourseValidityCountdown extends StatefulWidget {
   final String courseId;
-  const CourseValidityCountdown({super.key, required this.courseId});
+
+  /// DSK-05: على سطح المكتب الصلاحية بتيجي من السيرفر كباراميتر
+  /// (`expiresAtMs`) بدل ما الويدجت تقرا Firestore (مفيش Firestore على ويندوز).
+  final int? expiresAtMs;
+
+  const CourseValidityCountdown({super.key, required this.courseId, this.expiresAtMs});
 
   @override
   State<CourseValidityCountdown> createState() => _CourseValidityCountdownState();
@@ -43,6 +48,13 @@ class _CourseValidityCountdownState extends State<CourseValidityCountdown> {
   }
 
   Future<void> _load() async {
+    // الصلاحية جاية من برّه: بنستخدمها زي ما هي من غير Firestore.
+    final provided = widget.expiresAtMs;
+    if (provided != null) {
+      if (provided > 0) _expiresMs = provided;
+      if (mounted) setState(() => _loaded = true);
+      return;
+    }
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     try {

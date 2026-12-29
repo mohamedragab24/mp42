@@ -1,10 +1,15 @@
 // شاشة الكورس على سطح المكتب: بتقرا من دالة السيرفر desktopCourse (مفيش Firestore
 // على ويندوز) وبتعرض الدروس، والضغط على درس بيفتح المشغل.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../desktop/desktop_layout.dart';
+import '../../desktop/playback_policy_guard.dart';
+import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
+import '../../widgets/course_validity.dart';
 import '../../theme/app_theme.dart';
 import 'desktop_course_actions.dart';
 
@@ -23,6 +28,15 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
   List<Map<String, dynamic>> _lessons = const [];
   bool _loading = true;
   String? _error;
+
+  /// DSK-04: صلاحية الكورس من السيرفر (expiresAt / lifetime)، مش من Firestore.
+  CourseAccess? _access;
+
+  /// DSK-06: تقدم الطالب من getMyCourseProgress.
+  Map<String, dynamic> _progress = const <String, dynamic>{};
+
+  /// DSK-09: رفض التشغيل قبل أي طلب لملف الفيديو.
+  PlaybackBlock? _blocked;
 
   @override
   void initState() {
@@ -48,6 +62,7 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
         _lessons = lessons;
         _loading = false;
       });
+      unawaited(_loadAccessAndProgress());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -56,6 +71,81 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
       });
     }
   }
+
+  /// DSK-09: الحارس بيتنفّذ مرة واحدة عند فتح الدرس، وقبل أي طلب لملف الفيديو.
+  Future<void> _openLesson(String lessonId) async {
+    final guard = await PlaybackPolicyGuard.check(kind: 'course', id: widget.courseId);
+    if (!mounted) return;
+    if (guard.isAllowed) {
+      setState(() => _blocked = null);
+      await context.push('/desktop-lesson/${widget.courseId}/$lessonId');
+      return;
+    }
+    setState(() => _blocked = guard.block);
+    if (guard.block == PlaybackBlock.androidOnly) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: DesktopRejectionScreen.androidOnlyCourse(),
+          ),
+        ),
+      );
+      if (mounted) setState(() => _blocked = null);
+    }
+  }
+
+  /// DSK-04/DSK-06: الصلاحية والتقدم من السيرفر (مش Firestore).
+  Future<void> _loadAccessAndProgress() async {
+    CourseAccess? access;
+    try {
+      access = await PlaybackPolicyGuard.courseAccess(widget.courseId);
+    } catch (_) {}
+    var progress = const <String, dynamic>{};
+    try {
+      progress = await DesktopActionsService.instance.call('getMyCourseProgress', {'courseId': widget.courseId});
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _access = access;
+      _progress = progress;
+    });
+  }
+
+  static int _intOf(Map<dynamic, dynamic> m, List<String> keys) {
+    for (final k in keys) {
+      final v = m[k];
+      if (v is num && v > 0) return v.toInt();
+      if (v is String) {
+        final n = int.tryParse(v);
+        if (n != null && n > 0) return n;
+      }
+    }
+    return 0;
+  }
+
+  /// دقايق المشاهدة الفعلية: من السيرفر، ولو مش موجودة بنحسبها من الدروس.
+  int get _watchedMinutes {
+    final fromServer = _intOf(_progress, const ['watchedMinutes', 'minutesWatched']);
+    if (fromServer > 0) return fromServer;
+    final seconds = _intOf(_progress, const ['watchedSeconds', 'secondsWatched', 'totalWatchedSeconds']);
+    return seconds > 0 ? (seconds / 60).round() : 0;
+  }
+
+  int get _totalMinutes {
+    final fromServer = _intOf(_progress, const ['totalMinutes', 'courseMinutes']);
+    if (fromServer > 0) return fromServer;
+    var sum = 0;
+    for (final l in _lessons) {
+      final m = l['durationMinutes'];
+      if (m is num && m > 0) sum += m.toInt();
+    }
+    return sum;
+  }
+
+  int get _completedLessons =>
+      _intOf(_progress, const ['completedLessons', 'lessonsCompleted', 'completedCount']);
 
   @override
   Widget build(BuildContext context) {
@@ -89,8 +179,11 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
           final cover = (_course?['coverUrl'] ?? '').toString().trim();
           final instructor = (_course?['instructorName'] ?? '').toString().trim();
           final price = _course?['price'];
-          final expiresAt = _course?['expiresAt'];
-          final owned = expiresAt == null;
+          // DSK-04: الصلاحية من السيرفر — والحقل الغائب معناه «مدى الحياة».
+          final access = _access;
+          final owned = access?.owned ?? true;
+          final expired = access?.expired ?? false;
+          final expiresAtMs = access?.expiresAtMs ?? 0;
           final priceText = (price is num && price > 0) ? '${price.toStringAsFixed(0)} ج.م' : '';
           return ListView(
             padding: const EdgeInsets.all(22),
@@ -144,9 +237,15 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                                   backgroundColor: AppColors.emeraldLight,
                                 ),
                               Chip(
-                                label: Text(owned ? 'وصول كامل' : 'مشترك',
+                                key: const ValueKey('desktop-course-access'),
+                                label: Text(
+                                    expired
+                                        ? 'انتهت الصلاحية'
+                                        : (expiresAtMs > 0 ? 'صلاحية مؤقتة' : (owned ? 'وصول كامل' : 'مشترك')),
                                     style: const TextStyle(fontWeight: FontWeight.w800)),
-                                backgroundColor: owned ? AppColors.emeraldLight : Colors.orange.shade100,
+                                backgroundColor: expired
+                                    ? Colors.red.shade100
+                                    : (owned ? AppColors.emeraldLight : Colors.orange.shade100),
                               ),
                               Chip(
                                 label: Text('${_lessons.length} درس', style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -156,6 +255,55 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              if (expiresAtMs > 0)
+                CourseValidityCountdown(
+                  key: const ValueKey('desktop-course-countdown'),
+                  courseId: widget.courseId,
+                  expiresAtMs: expiresAtMs,
+                ),
+              if (expired)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Container(
+                    key: const ValueKey('desktop-course-expired'),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Row(children: [
+                      Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text('انتهت صلاحية الكورس على حسابك. اشترى الكورس تاني عشان تشغّله.',
+                            style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF991B1B))),
+                      ),
+                    ]),
+                  ),
+                ),
+              // DSK-06: التقدم بالدقايق والدروس — نفس أرقام الموبايل.
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Card(
+                  key: const ValueKey('desktop-course-progress'),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(children: [
+                      const Icon(Icons.insights, color: AppColors.primaryDark, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'شاهدت $_watchedMinutes من $_totalMinutes دقيقة'
+                          ' · أكملت $_completedLessons من ${_lessons.length} درس',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ]),
                   ),
                 ),
               ),
@@ -189,9 +337,7 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                       if (free) 'معاينة مجانية',
                     ].join(' · ')),
                     trailing: const Icon(Icons.chevron_left),
-                    onTap: id.isEmpty
-                        ? null
-                        : () => context.push('/desktop-lesson/${widget.courseId}/$id'),
+                    onTap: id.isEmpty ? null : () => _openLesson(id),
                   ),
                 );
               }),

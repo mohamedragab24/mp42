@@ -5,9 +5,20 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'media_vault.dart';
+
 /// تنزيل الفيديوهات للتشغيل أوفلاين (بند 7):
 /// تُحفظ في مجلد التطبيق الخاص لكل حساب، وتظهر في شاشة «التحميلات».
 /// تسجيلات الجلسات الإدارية لا تُنزَّل (لا يوجد لها زر تنزيل أصلًا).
+///
+/// ملف ٣:
+///  - DSK-01: مكان التخزين على ويندوز بقى مجلد دعم التطبيق (Application Support)
+///    مش `Documents`، والتحميلات القديمة بتتنقل من `Documents/downloads/<uid>`
+///    مرة واحدة عند أول فتح وبعدها المجلد القديم بيتمسح.
+///  - DSK-02: الملف بيتخزّن مشفّر (`MediaVault`، امتداد `.fmv`)، والتشغيل بيفكّه
+///    لمجلد مؤقت وقت المشاهدة بس.
+///  - DSK-08: عنصر التحميل بقى شايل تاريخ انتهاء الصلاحية، و`purgeExpired` بيمسح
+///    المنتهي وغير المشترى.
 class DownloadItem {
   final String key; // course:<courseId>:<lessonId> أو group:<groupId>:<videoId>
   final String kind; // course | group
@@ -17,6 +28,9 @@ class DownloadItem {
   final int sizeBytes;
   final int downloadedAtMs;
 
+  /// DSK-08: آخر لحظة الصلاحية كانت سارية فيها (٠ = مفيش انتهاء).
+  final int expiresAtMs;
+
   const DownloadItem({
     required this.key,
     required this.kind,
@@ -25,7 +39,15 @@ class DownloadItem {
     required this.filePath,
     required this.sizeBytes,
     required this.downloadedAtMs,
+    this.expiresAtMs = 0,
   });
+
+  bool get encrypted => MediaVault.isVaultPath(filePath);
+
+  bool get expired {
+    if (expiresAtMs <= 0) return false;
+    return DateTime.now().millisecondsSinceEpoch >= expiresAtMs;
+  }
 
   Map<String, dynamic> toMap() => {
         'key': key,
@@ -35,6 +57,7 @@ class DownloadItem {
         'filePath': filePath,
         'sizeBytes': sizeBytes,
         'downloadedAtMs': downloadedAtMs,
+        'expiresAtMs': expiresAtMs,
       };
 
   factory DownloadItem.fromMap(Map m) => DownloadItem(
@@ -45,6 +68,7 @@ class DownloadItem {
         filePath: (m['filePath'] ?? '').toString(),
         sizeBytes: (m['sizeBytes'] is num) ? (m['sizeBytes'] as num).toInt() : 0,
         downloadedAtMs: (m['downloadedAtMs'] is num) ? (m['downloadedAtMs'] as num).toInt() : 0,
+        expiresAtMs: (m['expiresAtMs'] is num) ? (m['expiresAtMs'] as num).toInt() : 0,
       );
 
   String get sizeLabel {
@@ -61,11 +85,45 @@ class DownloadService {
   static String keyForCourse(String courseId, String lessonId) => 'course:$courseId:$lessonId';
   static String keyForGroup(String groupId, String videoId) => 'group:$groupId:$videoId';
 
+  /// DSK-01: جذر التخزين. على ويندوز مجلد دعم التطبيق (مش Documents)، وعلى
+  /// المنصات التانية زي ما كان (Documents) عشان سلوك الموبايل ما يتغيّرش.
+  Future<Directory> _root() async {
+    if (Platform.isWindows) return getApplicationSupportDirectory();
+    return getApplicationDocumentsDirectory();
+  }
+
   Future<Directory> _dir(String uid) async {
-    final root = await getApplicationDocumentsDirectory();
+    final root = await _root();
     final d = Directory('${root.path}/downloads/$uid');
     if (!await d.exists()) await d.create(recursive: true);
+    await _migrateLegacy(uid, d);
     return d;
+  }
+
+  /// DSK-01: نقل تحميلات النسخ القديمة من `Documents/downloads/<uid>` لمكان
+  /// التخزين الجديد مرة واحدة، ومسح المجلد القديم بالكامل.
+  Future<void> _migrateLegacy(String uid, Directory target) async {
+    if (!Platform.isWindows) return;
+    Directory? legacy;
+    try {
+      legacy = Directory('${(await getApplicationDocumentsDirectory()).path}/downloads/$uid');
+      if (!await legacy.exists()) return;
+      await for (final e in legacy.list()) {
+        if (e is! File) continue;
+        final name = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
+        if (name.isEmpty) continue;
+        final dest = File('${target.path}/$name');
+        if (await dest.exists()) {
+          // الملف الجديد أحدث: بنسيب نسخة المكان الجديد ونمسح القديمة.
+          await e.delete();
+          continue;
+        }
+        await e.rename(dest.path);
+      }
+      await legacy.delete(recursive: true);
+    } catch (_) {
+      // فشل النقل مش بيمنع التنزيل — بنكمل بالمكان الجديد.
+    }
   }
 
   Future<Map<String, dynamic>> _index(String uid) async {
@@ -113,6 +171,9 @@ class DownloadService {
   }
 
   /// ينزّل الفيديو مع نسبة تقدم (0..1). يرمي Exception عند الفشل.
+  ///
+  /// [expiresAtMs] هو تاريخ انتهاء صلاحية الكورس وقت التنزيل (DSK-08) عشان
+  /// التحميل يتمسح لوحده لما الصلاحية تخلص.
   Future<DownloadItem> download({
     required String uid,
     required String key,
@@ -120,6 +181,7 @@ class DownloadService {
     required String refId,
     required String title,
     required String url,
+    int expiresAtMs = 0,
     void Function(double)? onProgress,
   }) async {
     final dir = await _dir(uid);
@@ -143,17 +205,33 @@ class DownloadService {
       } finally {
         await sink.close();
       }
-      final out = File('${dir.path}/$safe${_extOf(url)}');
-      if (await out.exists()) await out.delete();
-      await tmp.rename(out.path);
+
+      // DSK-02: على ويندوز الملف بيتخزّن مشفّر بامتداد .fmv، والمصدر الخام بيتمسح.
+      String storedPath;
+      if (MediaVault.supported) {
+        final sealed = File('${dir.path}/$safe${MediaVault.extension}');
+        if (await sealed.exists()) await sealed.delete();
+        await MediaVault.seal(source: tmp, target: sealed);
+        await tmp.delete();
+        final legacyPlain = File('${dir.path}/$safe${_extOf(url)}');
+        if (await legacyPlain.exists()) await legacyPlain.delete();
+        storedPath = sealed.path;
+      } else {
+        final out = File('${dir.path}/$safe${_extOf(url)}');
+        if (await out.exists()) await out.delete();
+        await tmp.rename(out.path);
+        storedPath = out.path;
+      }
+
       final item = DownloadItem(
         key: key,
         kind: kind,
         refId: refId,
         title: title,
-        filePath: out.path,
+        filePath: storedPath,
         sizeBytes: got,
         downloadedAtMs: DateTime.now().millisecondsSinceEpoch,
+        expiresAtMs: expiresAtMs,
       );
       final idx = await _index(uid);
       idx[key] = item.toMap();
@@ -190,6 +268,51 @@ class DownloadService {
     idx[key] = item.toMap();
     await _saveIndex(uid, idx);
     return item;
+  }
+
+  /// DSK-02: بيفتح ملف التحميل للتشغيل. لو مشفّر بيفكّه لنسخة مؤقتة وبيرجّعها،
+  /// والمشغل بيمسحها بعد ما يقفل (`clearPlaybackCache`).
+  Future<File> openForPlayback(String uid, String key) async {
+    final item = await find(uid, key);
+    if (item == null) {
+      throw const MediaVaultException('التحميل مش موجود على الجهاز.');
+    }
+    final f = File(item.filePath);
+    if (!MediaVault.isVaultPath(item.filePath)) return f;
+    final dir = await MediaVault.playbackDir();
+    final out = File('${dir.path}/${key.replaceAll(':', '_')}.mp4');
+    if (await out.exists()) await out.delete();
+    return MediaVault.open(vault: f, target: out);
+  }
+
+  /// DSK-08: بيمسح التحميلات اللي صلاحيتها خلصت أو الكورس بقى مش مشترى.
+  ///
+  /// [entitledCourseIds] لازم تكون جاية من السيرفر بنجاح (مش من كاش فاشل)،
+  /// عشان ما نمسحش تحميلات مشروعها شغّال.
+  Future<int> purgeExpired(String uid, {required Set<String> entitledCourseIds}) async {
+    final idx = await _index(uid);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final remove = <String>[];
+    for (final entry in idx.entries) {
+      final v = entry.value;
+      if (v is! Map) continue;
+      final item = DownloadItem.fromMap(v);
+      final expired = item.expiresAtMs > 0 && now >= item.expiresAtMs;
+      final notEntitled = item.kind == 'course' && !entitledCourseIds.contains(item.refId);
+      if (expired || notEntitled) remove.add(entry.key);
+    }
+    for (final k in remove) {
+      final v = idx[k];
+      if (v is Map) {
+        try {
+          final f = File((v['filePath'] ?? '').toString());
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      idx.remove(k);
+    }
+    if (remove.isNotEmpty) await _saveIndex(uid, idx);
+    return remove.length;
   }
 
   Future<void> delete(String uid, String key) async {

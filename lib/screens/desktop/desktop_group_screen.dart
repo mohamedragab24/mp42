@@ -13,6 +13,7 @@ import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'desktop_istifham_pay_screen.dart';
 import 'desktop_session_feedback.dart';
+import '../../desktop/playback_policy_guard.dart';
 
 class DesktopGroupScreen extends StatefulWidget {
   const DesktopGroupScreen({super.key, required this.groupId});
@@ -285,6 +286,29 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
     }
   }
 
+  /// DSK-09: حالة تشغيل المجموعة من السيرفر بتتقرا مرة واحدة قبل طلب الفيديو.
+  Future<void> _openGroupVideo(dynamic videoId) async {
+    final id = (videoId ?? '').toString();
+    if (id.isEmpty) return;
+    final guard = await PlaybackPolicyGuard.check(kind: 'group', id: widget.groupId);
+    if (!mounted) return;
+    if (guard.isAllowed) {
+      await context.push('/desktop-group-video/${widget.groupId}/$id');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: guard.block == PlaybackBlock.androidOnly
+              ? DesktopRejectionScreen.androidOnlyCourse()
+              : DesktopRejectionScreen.notEntitled(onBack: () => Navigator.of(ctx).pop()),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = (_group?['name'] ?? '').toString();
@@ -374,9 +398,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
                       leading: const Icon(Icons.play_circle_fill, color: AppColors.primaryDark),
                       title: Text((v['title'] ?? '').toString()),
                       trailing: (v['hasFile'] == true) ? const Icon(Icons.chevron_left) : const Text('لسه'),
-                      onTap: (v['hasFile'] == true)
-                          ? () => context.push('/desktop-group-video/${widget.groupId}/${v['id']}')
-                          : null,
+                      onTap: (v['hasFile'] == true) ? () => _openGroupVideo(v['id']) : null,
                     )),
                 if (_videos.isEmpty) const _Empty('مفيش فيديوهات لسه'),
               ]),
