@@ -304,7 +304,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.fiber_manual_record, color: Color(0xFFDC2626)),
         title: const Text('الجلسة يتم تسجيلها الآن', textAlign: TextAlign.center),
-        content: const Text('الجلسة بتتسجل، والإدارة بتراجعها لو حد قدّم شكوى.', textAlign: TextAlign.center, style: TextStyle(height: 1.6, fontWeight: FontWeight.w700)),
+        content: const Text('الجلسة يتم تسجيلها الان لارسالها للادارة لمراجعتها في حال تقديم شكوى', textAlign: TextAlign.center, style: TextStyle(height: 1.6, fontWeight: FontWeight.w700)),
         actions: [
           FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('موافق')),
         ],
