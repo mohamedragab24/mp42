@@ -5,8 +5,6 @@ import 'screens/certificates_screen.dart';
 import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
 import 'screens/account_payments_screen.dart';
-import 'screens/wallet_screen.dart';
-import 'screens/wallet_topup_screen.dart';
 import 'screens/my_complaints_screen.dart';
 import 'screens/account_withdrawals_screen.dart';
 import 'screens/device_locked_screen.dart';
@@ -35,8 +33,8 @@ import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_ledger_screens.dart';
 import 'screens/desktop/desktop_checkout_screen.dart';
-
-import 'screens/wallet_topup_screen.dart';
+import 'screens/desktop/desktop_wallet_screen.dart';
+import 'screens/desktop/desktop_wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
@@ -311,9 +309,10 @@ GoRouter buildRouter() {
       GoRoute(path: '/desktop-account-payments', builder: (context, state) => const DesktopAccountPaymentsScreen()),
       GoRoute(path: '/desktop-account-withdrawals', builder: (context, state) => const DesktopAccountWithdrawalsScreen()),
       // أندرويد: المحفظة والشحن (باي موب) + الدفتر والشكاوى.
-      GoRoute(path: '/wallet', builder: (context, state) => const WalletScreen()),
-      GoRoute(path: '/wallet/topup', builder: (context, state) => const WalletTopUpScreen()),
-      GoRoute(path: '/wallet-topup', builder: (context, state) => const WalletTopUpScreen()),
+      // المحفظة اتشالت: أي لينك قديم على /wallet بيروح «مدفوعاتي».
+      GoRoute(path: '/wallet', redirect: (context, state) => '/account/payments'),
+      GoRoute(path: '/wallet/topup', redirect: (context, state) => '/account/payments'),
+      GoRoute(path: '/wallet-topup', redirect: (context, state) => '/account/payments'),
       GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
       GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
       GoRoute(path: '/account/complaints', builder: (context, state) => const MyComplaintsScreen()),
