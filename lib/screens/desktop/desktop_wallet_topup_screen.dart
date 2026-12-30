@@ -148,7 +148,7 @@ class _DesktopWalletTopUpScreenState extends State<DesktopWalletTopUpScreen> {
         return;
       }
       // بعد الدفع: نعيد قراءة الرصيد من السيرفر.
-      if (mounted) _load();
+      if (mounted) _loadBalance();
       if (_state == 'sent') _startPolling();
     } catch (e) {
       if (!mounted) return;
