@@ -421,16 +421,25 @@ jobs:
           }
           $json | ConvertTo-Json | Out-File -FilePath desktop-latest.json -Encoding utf8
           Get-Content desktop-latest.json
+          # الفشل هنا لازم يفشّل البناء: نسخة مبنية ومرفوعة كـrelease بس المانيفست
+          # مش منشور = ولا عميل هيشوف التحديث، والبناء بيبان أخضر وهو مش ناشر حاجة.
           if ([string]::IsNullOrWhiteSpace($env:MANIFESTS_KEY)) {
-            Write-Warning 'MANIFESTS_KEY مش موجود: المانيفست اتولّد بس ماترفعش.'
-            exit 0
+            Write-Error 'MANIFESTS_KEY مش موجود: المانيفست اتولّد بس ماترفعش.'
+            exit 1
           }
           try {
-            $res = Invoke-RestMethod -Method Post -Uri 'https://www.fahemt.online/api/admin/manifests?platform=windows' -Headers @{ 'x-manifests-key' = $env:MANIFESTS_KEY } -ContentType 'application/json' -Body (Get-Content desktop-latest.json -Raw)
+            $res = Invoke-RestMethod -Method Post -Uri 'https://www.fahemt.online/api/releases/manifest?platform=windows' -Headers @{ 'x-manifests-key' = $env:MANIFESTS_KEY } -ContentType 'application/json' -Body (Get-Content desktop-latest.json -Raw)
             Write-Host "manifest: $($res | ConvertTo-Json -Compress)"
           } catch {
-            Write-Warning "رفع المانيفست فشل: $($_.Exception.Message)"
+            Write-Error "رفع المانيفست فشل: $($_.Exception.Message)"
+            exit 1
           }
+          # تأكيد إن السيرفر خزّن نفس الرقم اللي بنيناه، مش رقم قديم.
+          if ($null -ne $res.versionCode -and [int]$res.versionCode -ne [int]$build) {
+            Write-Error "السيرفر رجّع versionCode=$($res.versionCode) بدل $build"
+            exit 1
+          }
+          Write-Host "manifest published: versionCode=$build sha256=$hash"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
