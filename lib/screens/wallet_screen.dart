@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../services/api_functions.dart';
 import '../services/ledger_service.dart';
+import '../services/payment_checkout_service.dart';
 import '../theme/app_theme.dart';
 
 /// المحفظة على الموبايل: الرصيد وآخر الحركات، والشحن عبر بوابة الدفع (باي موب).
@@ -32,13 +32,9 @@ class _WalletScreenState extends State<WalletScreen> {
       _error = null;
     });
     num balance = 0;
-    try {
-      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('getMyWallet')
-          .call<Map<String, dynamic>>({});
-      final v = res.data['balance'] ?? res.data['walletBalance'] ?? (res.data['wallet'] is Map ? (res.data['wallet'] as Map)['balance'] : null);
-      if (v is num) balance = v;
-    } catch (_) {}
+    final b = await PaymentCheckoutService.instance.walletBalance() ??
+        await LedgerService.instance.walletBalance();
+    if (b != null) balance = b;
     List<LedgerRow> rows = const [];
     try {
       rows = await LedgerService.instance.payments();

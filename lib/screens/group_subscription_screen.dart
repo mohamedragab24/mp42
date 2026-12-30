@@ -139,12 +139,22 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     setState(() => _walletBusyPlanId = planId);
     try {
       final sameOrNew = _currentPlanId.isEmpty || _isCurrentTier(t);
-      final r = sameOrNew
-          ? await GroupPlanService.instance.subscribe(groupId: widget.groupId, planId: planId)
-          : await GroupPlanService.instance.upgrade(groupId: widget.groupId, planId: planId);
+      // الدفع من الرصيد بقى عبر payFromWallet (السعر على السيرفر).
+      final bal = await PaymentCheckoutService.instance.payFromWallet(
+        service: sameOrNew ? 'group_plan' : 'group_tier',
+        refId: widget.groupId,
+        meta: {'planId': planId},
+      );
       if (!mounted) return;
-      final price = r.price == null ? '' : ' بمبلغ ${_money(r.price!)} ج.م';
-      final end = r.periodEnd.trim();
+      if (bal == null) {
+        setState(() => _walletBusyPlanId = '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الدفع من الرصيد ما تمّش. جرّب تاني.')),
+        );
+        return;
+      }
+      final price = ' بمبلغ ${_money(_price(t))} ج.م';
+      final end = '';
       setState(() => _walletBusyPlanId = '');
       bumpGroupUsage();
       await _load();

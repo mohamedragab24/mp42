@@ -90,7 +90,7 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
   Future<void> _buy() async {
     // الدفع من الرصيد بيمشي على المسار القديم (payIstifham/purchaseCourse بالرصيد)،
     // وغير كده بوابة باي موب.
-    if (_method == 'balance') return _buyLegacy();
+    if (_method == 'balance') return _payWithBalance();
     final paid = await PaymentCheckoutService.instance.run(
       context,
       kind: PaymentCheckoutService.kindCourse,
@@ -101,116 +101,43 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
     return;
   }
 
-  Future<void> _buyLegacy() async {
-    final price = widget.course.price;
-    // المحفظة اتشالت خالص: لو مفيش أي وسيلة دفع مفعّلة، الدفع غير متاح (مش بنكسر الشاشة).
-    if (!kShowWalletPayments && _method.isEmpty) {
-      setState(() => _msg = 'الدفع غير متاح حاليًا — مفيش وسيلة دفع مفعّلة. جرّب تاني بعد شوية.');
-      return;
-    }
-    if (_method == 'balance' && _balance + 0.0001 < price) {
-      setState(() => _msg = 'رصيد المحفظة غير كافٍ (${_balance.toStringAsFixed(2)} جنيه). اشحن المحفظة أو اختر طريقة دفع أخرى.');
-      return;
-    }
-    if (_method != 'balance' && _phone.text.replaceAll(RegExp(r'[^\d+]'), '').length < 8) {
-      setState(() => _msg = 'اكتب رقم الحساب/الهاتف الذي دفعت منه');
-      return;
-    }
-    if (_method != 'balance' && _receipt == null) {
-      setState(() => _msg = 'لازم ترفع صورة إيصال الدفع قبل إتمام الشراء');
-      return;
-    }
-    setState(() { _busy = true; _msg = null; _info = null; });
+  /// الدفع من رصيد المحفظة: `payFromWallet {service:'course', refId: courseId}`.
+  /// السعر بيتحسب على السيرفر، وأخطاء failed-precondition بترجع رسالة عربية جاهزة.
+  Future<void> _payWithBalance() async {
+    setState(() {
+      _busy = true;
+      _msg = null;
+      _info = null;
+    });
     try {
-      // إعادة المحاولة: نفس الدفعة ببيانات إيصال جديد (مفيش دفعة جديدة)
-      var pid = _paymentId ?? '';
-      // لو فيه دفعة اتعملت قبل كده، فهي مستنية إيصال صالح مهما كانت الطريقة
-      var needsReceipt = pid.isNotEmpty || _method != 'balance';
-      var pending = false;
-      if (pid.isEmpty) {
-        final res = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('purchaseCourse').call<Map<String, dynamic>>({
-          'courseId': widget.course.id,
-          'paymentMethod': _method,
-          if (_method != 'balance') 'phone': _phone.text.trim(),
-          'source': 'app',
-        });
-        pending = res.data['pending'] == true;
-        pid = (res.data['paymentId'] ?? res.data['id'] ?? res.data['orderId'] ?? '').toString();
-        // needsReceipt من السيرفر هو المرجع؛ لو مش موجود نعتبر أي دفع خارجي محتاج إيصال
-        needsReceipt = res.data.containsKey('needsReceipt') ? res.data['needsReceipt'] == true : _method != 'balance';
-        if (needsReceipt) _paymentId = pid;
-      }
-      if (needsReceipt) {
-        final rc = _receipt;
-        if (pid.isEmpty || rc == null) {
-          if (mounted) setState(() => _msg = 'تم إنشاء طلب الدفع لكن لم يتم إرفاق الإيصال بعد. ارفع صورة الإيصال وأعد المحاولة (الكورس لن يُفعَّل قبل التحقق من الدفع).');
-          return;
-        }
-        final r = await PaymentReceiptService.instance.upload(pid, rc);
-        if (!mounted) return;
-        if (r.needsNewOrder) {
-          // الطلب اتقفل على السيرفر (mismatch): إعادة المحاولة لازم تبقى طلب جديد
-          setState(() {
-            _msg = r.display;
-            _paymentId = null;
-            _receipt = null;
-            _info = null;
-          });
-          return;
-        }
-        if (r.needsRetry) {
-          // نفس الطلب: المستخدم يرفع إيصال تاني
-          setState(() {
-            _msg = r.display;
-            _receipt = null;
-          });
-          return;
-        }
-        if (r.paymentConfirmed) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.display)));
-          Navigator.pop(context, true);
-          return;
-        }
-        // الإيصال مقبول والدفع لسه pending_verification → متابعة الحالة من السيرفر
-        setState(() {
-          _msg = null;
-          _info = 'تم رفع الإيصال، بانتظار تأكيد الدفع...';
-        });
-        final st = await PaymentReceiptService.instance.awaitPaymentStatus(
-          pid,
-          onAttempt: (n) {
-            if (mounted) setState(() => _info = 'تم رفع الإيصال، بانتظار تأكيد الدفع... ($n)');
-          },
-        );
-        if (!mounted) return;
-        if (st.completed) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تأكيد الدفع')));
-          Navigator.pop(context, true);
-          return;
-        }
-        if (st.mismatch) {
-          setState(() {
-            _msg = st.display.isNotEmpty ? st.display : ReceiptResult.mismatchFallback;
-            _paymentId = null;
-            _receipt = null;
-            _info = null;
-          });
-          return;
-        }
-        setState(() => _info = null);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الإيصال اتسجل، والدفع قيد المراجعة. الكورس هيتفعّل بعد التأكيد.')));
-        Navigator.pop(context, false);
+      final bal = await PaymentCheckoutService.instance.payFromWallet(
+        service: 'course',
+        refId: widget.course.id,
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (bal == null) {
+        setState(() => _msg = 'الدفع من الرصيد ما تمّش. جرّب تاني.');
         return;
       }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pending ? 'تم استلام طلبك، سيُفعَّل الكورس بعد التحقق من الدفع' : 'تم شراء الكورس بنجاح')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم شراء الكورس من رصيد المحفظة.')),
+      );
       Navigator.pop(context, true);
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => _msg = e.message ?? 'تعذر إتمام الشراء');
+      if (!mounted) return;
+      final m = (e.message ?? '').trim();
+      setState(() {
+        _busy = false;
+        _msg = m.isEmpty ? 'تعذر الدفع (${e.code})' : m;
+      });
     } catch (e) {
-      if (mounted) setState(() => _msg = 'تعذر إتمام الشراء: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _msg = 'تعذر الدفع: $e';
+        });
+      }
     }
   }
 

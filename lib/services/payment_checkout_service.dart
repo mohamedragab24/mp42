@@ -43,6 +43,23 @@ class PaymentStatus {
   bool get success => state == PaymentState.paid;
 }
 
+/// شحن المحفظة: createWalletTopup {amount} -> checkoutUrl، والرصيد بيتأكد من getMyWallet.
+class WalletTopup {
+  final String paymentId;
+  final String checkoutUrl;
+  final String orderNumber;
+  final num? amount;
+  final String currency;
+  const WalletTopup({
+    required this.paymentId,
+    required this.checkoutUrl,
+    this.orderNumber = '',
+    this.amount,
+    this.currency = 'EGP',
+  });
+  bool get ready => paymentId.isNotEmpty && checkoutUrl.isNotEmpty;
+}
+
 class PaymentUnavailableException implements Exception {
   final String message;
   const PaymentUnavailableException(this.message);
@@ -56,6 +73,10 @@ class PaymentCheckoutService {
 
   static const String createCallable = 'createPaymentIntent';
   static const String statusCallable = 'getPaymentStatus';
+  // عقد المحفظة (من السيرفر): getMyWallet / createWalletTopup / payFromWallet.
+  static const String walletCallable = 'getMyWallet';
+  static const String topupCallable = 'createWalletTopup';
+  static const String payFromWalletCallable = 'payFromWallet';
 
   // أنواع الدفع المعتمدة.
   static const String kindCourse = 'course';
@@ -124,6 +145,66 @@ class PaymentCheckoutService {
       debugPrint('payment status failed: $e');
       return const PaymentStatus(state: PaymentState.unknown);
     }
+  }
+
+  /// رصيد المحفظة من `getMyWallet` (بيرجع null لو الخدمة مش متاحة).
+  Future<num?> walletBalance() async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(walletCallable)
+          .call<Map<String, dynamic>>({});
+      final d = res.data;
+      final b = d['balance'] ?? (d['wallet'] is Map ? (d['wallet'] as Map)['balance'] : null);
+      return b is num ? b : (b == null ? null : num.tryParse(b.toString()));
+    } catch (e) {
+      debugPrint('wallet balance failed: $e');
+      return null;
+    }
+  }
+
+  /// شحن المحفظة عبر باي موب: `createWalletTopup {amount}` -> checkoutUrl.
+  Future<WalletTopup> createWalletTopup(num amount) async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(topupCallable)
+          .call<Map<String, dynamic>>({'amount': amount});
+      final d = res.data;
+      return WalletTopup(
+        paymentId: (d['paymentId'] ?? '').toString(),
+        checkoutUrl: (d['checkoutUrl'] ?? '').toString(),
+        orderNumber: (d['orderNumber'] ?? '').toString(),
+        amount: d['amount'] is num ? d['amount'] as num : null,
+        currency: (d['currency'] ?? 'EGP').toString(),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      final details = e.details;
+      final code = details is Map ? (details['code'] ?? '').toString() : '';
+      if (e.code == 'provider-unavailable' || code == 'provider-unavailable') {
+        throw const PaymentUnavailableException(unavailableText);
+      }
+      rethrow;
+    }
+  }
+
+  /// الدفع من رصيد المحفظة: `payFromWallet {service, refId, meta?}`.
+  /// بيرجع الرصيد الجديد، أو null لو العملية ما تمّتش. أخطاء `failed-precondition`
+  /// بترجع رسالة عربية جاهزة من السيرفر.
+  Future<num?> payFromWallet({
+    required String service,
+    required String refId,
+    Map<String, dynamic>? meta,
+  }) async {
+    final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable(payFromWalletCallable)
+        .call<Map<String, dynamic>>({
+      'service': service,
+      'refId': refId,
+      if (meta != null && meta.isNotEmpty) 'meta': meta,
+    });
+    final d = res.data;
+    if (d['ok'] == false) return null;
+    final b = d['balance'];
+    return b is num ? b : num.tryParse('${b ?? ''}');
   }
 
   /// يفتح checkout المزوّد في المتصفح، وبعد الرجوع بيعرض شاشة الحالة

@@ -167,7 +167,7 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
 
   Future<void> _confirm() async {
     // المحفظة رجعت: الدفع من الرصيد بيمشي على المسار القديم، وغير كده بوابة الدفع.
-    if (_isBalance) return _confirmLegacy();
+    if (_isBalance) return _payWithBalance();
     if (mounted) {
       setState(() => _busy = true);
       final paid = await _payViaCheckout();
@@ -175,6 +175,48 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       setState(() => _busy = false);
       if (paid) {
         Navigator.pop(context, true);
+      }
+    }
+  }
+
+  // ignore: unused_element
+  /// الدفع من رصيد المحفظة: `payFromWallet {service:'istifham', refId: requestId, meta:{offerId}}`.
+  Future<void> _payWithBalance() async {
+    setState(() {
+      _busy = true;
+      _msg = null;
+      _info = null;
+    });
+    try {
+      final bal = await PaymentCheckoutService.instance.payFromWallet(
+        service: 'istifham',
+        refId: widget.requestId,
+        meta: {'offerId': widget.offerId},
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (bal == null) {
+        setState(() => _msg = 'الدفع من الرصيد ما تمّش. جرّب تاني.');
+        return;
+      }
+      setState(() => _info = 'تم الدفع من رصيد المحفظة وتأكيد الجلسة.');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم الدفع من رصيد المحفظة.')),
+      );
+      Navigator.pop(context, true);
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      final m = (e.message ?? '').trim();
+      setState(() {
+        _busy = false;
+        _msg = m.isEmpty ? 'تعذر الدفع (${e.code})' : m;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _msg = '$e';
+        });
       }
     }
   }

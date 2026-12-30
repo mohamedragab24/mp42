@@ -150,6 +150,23 @@ class LedgerService {
     }
   }
 
+  /// رصيد المحفظة من `getMyLedgers.wallet.balance` (احتياطي لو getMyWallet مش متاحة).
+  Future<num?> walletBalance() async {
+    try {
+      final l = await _ledgers();
+      final w = l['wallet'];
+      if (w is Map) {
+        final b = w['balance'];
+        if (b is num) return b;
+        return num.tryParse('${b ?? ''}');
+      }
+      final b = l['balance'];
+      return b is num ? b : num.tryParse('${b ?? ''}');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<LedgerRow>> payments() async {
     final l = await _ledgers();
     final p = l['payments'];
