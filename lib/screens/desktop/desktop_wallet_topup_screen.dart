@@ -1,3 +1,5 @@
+import '../../services/desktop_payments_service.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:async';
 
@@ -133,12 +135,19 @@ class _DesktopWalletTopUpScreenState extends State<DesktopWalletTopUpScreen> {
       // شحن الرصيد بقى عبر بوابة الدفع (باي موب): نية دفع kind=wallet_topup
       // والسيرفر بيزوّد الرصيد بعد التأكيد.
       if (!mounted) return;
+      final url = await DesktopPaymentsService.instance.createTopup(amount);
       setState(() => _busy = false);
-      await context.push(
-        '/desktop-checkout?kind=wallet_topup&id=wallet'
-        '&amount=${amount.toStringAsFixed(2)}'
-        '&title=${Uri.encodeQueryComponent('شحن الرصيد')}',
-      );
+      if (url.isEmpty) {
+        setState(() => _msg = 'الدفع غير متاح حاليًا.');
+        return;
+      }
+      try {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      } catch (_) {
+        if (mounted) setState(() => _msg = 'تعذّر فتح صفحة الدفع.');
+        return;
+      }
+      // بعد الدفع: نعيد قراءة الرصيد من السيرفر.
       if (mounted) _load();
       if (_state == 'sent') _startPolling();
     } catch (e) {

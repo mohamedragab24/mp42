@@ -1,3 +1,4 @@
+import '../../services/desktop_payments_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -82,11 +83,11 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
       return;
     }
     try {
-      await _actions.call('payIstifham', {
-        'offerId': widget.offerId,
-        'requestId': widget.requestId,
-        'paymentMethod': 'balance',
-      });
+      await DesktopPaymentsService.instance.payFromWallet(
+        service: 'istifham',
+        refId: widget.requestId,
+        meta: {'offerId': widget.offerId},
+      );
       if (mounted) setState(() => _info = 'تم الدفع من رصيد المحفظة.');
     } catch (e) {
       if (mounted) setState(() => _error = e is DesktopApiException ? e.message : 'تعذّر الدفع من الرصيد');

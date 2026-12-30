@@ -375,7 +375,7 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
       await DesktopActionsService.instance.call('requestPayout', {
         'amount': amount,
         'bankName': bank,
-        'account': account,
+        'accountNumber': account,
       });
       if (!mounted) return;
       setState(() => _notice = 'تم إرسال طلب السحب، وهيظهر هنا بحالة «معلقة» لحد ما الإدارة تراجعه.');

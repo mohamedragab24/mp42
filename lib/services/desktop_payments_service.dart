@@ -117,6 +117,30 @@ class DesktopPaymentsService {
     }
   }
 
+
+  /// شحن المحفظة: `createWalletTopup({amount})` → `checkoutUrl`.
+  Future<String> createTopup(num amount) async {
+    try {
+      final d = await _actions.call('createWalletTopup', {'amount': amount});
+      return (d['checkoutUrl'] ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// الدفع من الرصيد: `payFromWallet({service, refId, meta?})`.
+  /// بيرمي رسالة السيرفر العربية لو رجع failed-precondition.
+  Future<Map<String, dynamic>> payFromWallet({
+    required String service,
+    required String refId,
+    Map<String, dynamic>? meta,
+  }) =>
+      _actions.call('payFromWallet', {
+        'service': service,
+        'refId': refId,
+        if (meta != null && meta.isNotEmpty) 'meta': meta,
+      });
+
   /// بتفضل تستعلم لحد ما العملية تحسم أو الوقت يخلص.
   Future<PaymentStatus> waitFor(
     String paymentId, {

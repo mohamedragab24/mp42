@@ -1,3 +1,4 @@
+import '../../services/desktop_payments_service.dart';
 // أقسام أفعال شاشة الكورس على سطح المكتب: الشراء، الاختبارات، ملفات الكورس،
 // التقييم، والشهادة. كلها بتستدعي نفس دوال السيرفر اللي الموبايل بيستدعيها.
 import 'package:flutter/material.dart';
@@ -147,7 +148,7 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
       return;
     }
     try {
-      await _actions.call('purchaseCourse', {'courseId': widget.courseId, 'paymentMethod': 'balance'});
+      await DesktopPaymentsService.instance.payFromWallet(service: 'course', refId: widget.courseId);
       if (!mounted) return;
       _snack('تم الشراء من رصيد المحفظة.');
     } catch (e) {

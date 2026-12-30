@@ -1,3 +1,4 @@
+import '../../services/desktop_payments_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
@@ -115,7 +116,11 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
       _msg = null;
     });
     try {
-      await _api.call('subscribeGroup', {'groupId': widget.groupId, 'planId': _planId});
+      await DesktopPaymentsService.instance.payFromWallet(
+        service: 'group_plan',
+        refId: widget.groupId,
+        meta: {'planId': _planId},
+      );
       if (!mounted) return;
       setState(() {
         _busy = false;
