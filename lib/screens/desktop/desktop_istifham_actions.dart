@@ -564,11 +564,7 @@ class _DesktopMakeOfferScreenState extends State<DesktopMakeOfferScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_restriction.isActive)
-              IstifhamRestrictionBanner(
-                restriction: _restriction,
-                extra: 'مش هينفع تقدّم عرض جديد لحد ما التقييد يخلص.',
-              ),
+            if (_restriction.isActive) IstifhamRestrictionBanner(restriction: _restriction),
             Row(children: [
               FilledButton.icon(
                 key: const ValueKey('desktop-offer-submit'),

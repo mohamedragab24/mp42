@@ -165,7 +165,7 @@ class _DesktopCheckoutScreenState extends State<DesktopCheckoutScreen> {
           const SizedBox(height: 14),
           const Text('جاري تأكيد الدفع', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
           const SizedBox(height: 8),
-          const Text('كمّل الدفع في صفحة المتصفح اللي اتفتحت. الشاشة دي بتتأكد من السيرفر لوحدها.',
+          const Text('كمّل الدفع في صفحة المتصفح اللي اتفتحت.',
               textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, height: 1.6)),
           if (_error != null) ...[
             const SizedBox(height: 8),

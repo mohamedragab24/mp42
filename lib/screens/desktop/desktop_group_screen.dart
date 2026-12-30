@@ -207,8 +207,7 @@ class _DesktopGroupScreenState extends State<DesktopGroupScreen> {
             recordingOn
                 ? (noticeText.isNotEmpty
                     ? noticeText
-                    : 'الجلسة وتسجيلاتها بتتسجل على السيرفر، والعلامة المائية باسمك ورقمك ظاهرة على الفيديو. '
-                        'التسجيل بيتم من مسار الوسائط نفسه، ونافذة التطبيق مستثناة من تسجيل الشاشة.')
+                    : 'الجلسة وتسجيلاتها بتتسجل، والعلامة المائية باسمك ورقمك ظاهرة على الفيديو.')
                 : DesktopRecordingUnavailableNote.text,
             style: const TextStyle(height: 1.6),
           ),

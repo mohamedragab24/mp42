@@ -171,8 +171,7 @@ Future<({String code, String note})?> askIstifhamCancelReason(BuildContext conte
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('اختار سبب الإلغاء. كل إلغاء بيتحسب في العدّاد.',
-                style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.6)),
+            const Text('كل إلغاء بيتحسب.', style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
             const SizedBox(height: 10),
             for (final r in IstifhamCancelReason.all)
               RadioListTile<String>(
@@ -214,10 +213,9 @@ Future<({String code, String note})?> askIstifhamCancelReason(BuildContext conte
 
 /// بانر التقييد — بيظهر في «عروضي» و«تصفح الطلبات» وشاشة تقديم العرض.
 class IstifhamRestrictionBanner extends StatelessWidget {
-  const IstifhamRestrictionBanner({super.key, required this.restriction, this.extra = ''});
+  const IstifhamRestrictionBanner({super.key, required this.restriction});
 
   final IstifhamRestriction restriction;
-  final String extra;
 
   @override
   Widget build(BuildContext context) {
@@ -241,12 +239,6 @@ class IstifhamRestrictionBanner extends StatelessWidget {
               children: [
                 Text(restriction.message,
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF7C2D12))),
-                if (extra.trim().isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(extra.trim(),
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF92400E), height: 1.6)),
-                  ),
               ],
             ),
           ),

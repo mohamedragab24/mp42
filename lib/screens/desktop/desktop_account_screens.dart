@@ -268,8 +268,7 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'هيتحذف نهائيًا في ${DateTime.fromMillisecondsSinceEpoch(_scheduledForMs).toString().split(' ').first}'
-                      '${_canCancel ? ' — وتقدر تلغي الطلب لحد الميعاد.' : ''}',
+                      'هيتحذف نهائيًا في ${DateTime.fromMillisecondsSinceEpoch(_scheduledForMs).toString().split(' ').first}',
                       style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -305,8 +304,6 @@ class DesktopSupportScreen extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.support_agent, size: 56, color: AppColors.primaryDark),
-            const SizedBox(height: 12),
-            const Text('تذاكر الدعم ومحادثاتك مع الفريق بتفتح هنا جوّه التطبيق.', textAlign: TextAlign.center),
             const SizedBox(height: 16),
             // W-42: التذاكر جوّه التطبيق (نفس شاشة الرسائل) بدل المتصفح.
             FilledButton(

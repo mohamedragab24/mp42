@@ -340,12 +340,7 @@ class _DesktopOffersScreenState extends State<DesktopOffersScreen> {
         keyPrefix: 'desktop-offers',
         title: 'عروضي',
         emptyText: 'مفيش عروض قدمتها لسه.',
-        header: _restriction.isActive
-            ? IstifhamRestrictionBanner(
-                restriction: _restriction,
-                extra: 'تقديم عروض جديدة مقفول لحد ما التقييد يخلص.',
-              )
-            : null,
+        header: _restriction.isActive ? IstifhamRestrictionBanner(restriction: _restriction) : null,
         trailing: (item) {
           final status = (item.raw['status'] ?? '').toString();
           if (status != 'accepted') return null;
@@ -394,12 +389,7 @@ class _DesktopBrowseRequestsScreenState extends State<DesktopBrowseRequestsScree
         keyPrefix: 'desktop-browse-requests',
         title: 'طلبات الاستفهام',
         emptyText: 'مفيش طلبات مفتوحة دلوقتي.',
-        header: _restriction.isActive
-            ? IstifhamRestrictionBanner(
-                restriction: _restriction,
-                extra: 'زر «تقديم عرض» مقفول لحد ما التقييد يخلص.',
-              )
-            : null,
+        header: _restriction.isActive ? IstifhamRestrictionBanner(restriction: _restriction) : null,
         onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
         load: () async => _items((await DesktopApiService().feed(section: 'openRequests'))['openRequests']),
       );
