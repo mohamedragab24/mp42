@@ -314,6 +314,9 @@ GoRouter buildRouter() {
       GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
       GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
       GoRoute(path: '/account/complaints', builder: (context, state) => const MyComplaintsScreen()),
+      // A-09: نفس الشاشتين بأسماء المسارات اللي في المرجع (روابط قديمة/خارجية).
+      GoRoute(path: '/my-payments', builder: (context, state) => const AccountPaymentsScreen()),
+      GoRoute(path: '/my-withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
       GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
