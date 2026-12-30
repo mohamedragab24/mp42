@@ -89,7 +89,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final st = (r.data['status'] ?? 'none').toString();
       try {
         final sp = await SharedPreferences.getInstance();
-        await sp.setString('deletion_status', st);
+        // ب-٤١: بعد الإلغاء أو التنفيذ بنمسح الحالة عشان مايفضلش يحوّل على شاشة القفل
+        if (st == 'pending' || st == 'blocked') {
+          await sp.setString('deletion_status', st);
+        } else {
+          await sp.remove('deletion_status');
+        }
       } catch (_) {}
       if ((st == 'pending' || st == 'blocked') && mounted) context.go('/account-locked');
     } catch (_) {

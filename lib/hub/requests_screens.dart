@@ -25,6 +25,8 @@ CollectionReference<Map<String, dynamic>> get _istifhams => FirebaseFirestore.in
 const Map<String, String> _offerStatusLabels = {
   'pending': 'بانتظار القبول',
   'accepted': 'مقبول',
+  'cancelled_by_mufhem': 'ملغي بواسطتك',
+  'cancelled': 'ملغي',
   'rejected': 'مرفوض',
   'declined': 'مرفوض',
   'expired': 'منتهي',
@@ -38,6 +40,9 @@ Widget _offerBadge(String s) {
   if (s == 'accepted') {
     bg = const Color(0xFFDCFCE7);
     fg = const Color(0xFF15803D);
+  } else if (s == 'cancelled' || s == 'cancelled_by_mufhem') {
+    bg = const Color(0xFFF1F5F9);
+    fg = const Color(0xFF475569);
   } else if (s == 'rejected' || s == 'declined' || s == 'expired') {
     bg = const Color(0xFFFEE2E2);
     fg = const Color(0xFFB91C1C);
@@ -48,6 +53,62 @@ Widget _offerBadge(String s) {
     child: Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 11.5)),
   );
 }
+
+/// ج-٨: تقييد الإلغاء المتكرر — حالة التقييد بتتقري من مستند المستخدم
+/// (`istifhamCancelRestriction`) زي أي حقل في البروفايل، من غير أي دالة جديدة.
+class IstifhamRestriction {
+  final bool active;
+  final int untilMs;
+  const IstifhamRestriction({this.active = false, this.untilMs = 0});
+
+  bool get isActive => active && untilMs > DateTime.now().millisecondsSinceEpoch;
+
+  static Future<IstifhamRestriction> load() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return const IstifhamRestriction();
+      final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final m = doc.data()?['istifhamCancelRestriction'];
+      if (m is Map) {
+        final a = m['active'] == true;
+        final u = m['untilMs'];
+        final until = u is num ? u.toInt() : (int.tryParse('${u ?? ''}') ?? 0);
+        return IstifhamRestriction(active: a, untilMs: until);
+      }
+    } catch (_) {}
+    return const IstifhamRestriction();
+  }
+}
+
+String _restrictionDate(int untilMs) =>
+    prettyDateTime(DateTime.fromMillisecondsSinceEpoch(untilMs).toIso8601String());
+
+/// بانر التقييد فوق قايمة «عروضي» وشاشة تقديم العرض.
+Widget istifhamRestrictionBanner(IstifhamRestriction r) {
+  if (!r.isActive) return const SizedBox.shrink();
+  return Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
+    child: Row(children: [
+      const Icon(Icons.lock_clock, size: 18, color: Color(0xFFB45309)),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text('تقديم عروض جديدة مقفول لحد ${_restrictionDate(r.untilMs)}',
+            style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w800, fontSize: 12.5)),
+      ),
+    ]),
+  );
+}
+
+/// أسباب إلغاء الاستفهام — نفس قايمة السيرفر (CANCEL_REASONS).
+const Map<String, String> kIstifhamCancelReasons = {
+  'schedule_conflict': 'تعارض في المواعيد',
+  'student_no_show': 'المستفهم ماجاش',
+  'out_of_scope': 'خارج نطاق الاستفهام',
+  'emergency': 'ظرف طارئ',
+  'other': 'سبب آخر',
+};
 
 // ======================= تصفح الاستفهامات =======================
 class BrowseRequestsScreen extends StatefulWidget {
@@ -561,12 +622,16 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   bool _pricingLoading = true;
   String _type = '';
   int? _duration;
+  /// ج-٨: تقييد تقديم العروض الجديدة (من مستند المستخدم).
+  IstifhamRestriction _restriction = const IstifhamRestriction();
+  String _cancelling = '';
 
   static String _money(num v) => moneyText(v);
 
   @override
   void initState() {
     super.initState();
+    _loadRestriction();
     _loadExisting();
     final preview = widget.previewPricing;
     if (preview != null) {
@@ -575,6 +640,11 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
     } else {
       _loadPricing();
     }
+  }
+
+  Future<void> _loadRestriction() async {
+    final r = await IstifhamRestriction.load();
+    if (mounted) setState(() => _restriction = r);
   }
 
   Future<void> _loadPricing() async {
@@ -754,6 +824,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                 final reqDuration = _effectiveDuration(r);
                 final minOffer = _serverMinOffer(r);
                 return ListView(padding: const EdgeInsets.all(16), children: [
+                  istifhamRestrictionBanner(_restriction),
                   Card(
                     color: AppColors.primaryDark,
                     child: Padding(
@@ -821,7 +892,14 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                   const SizedBox(height: 6),
                   TextField(controller: _details, maxLines: 6, maxLength: 1000, decoration: const InputDecoration(hintText: 'اشرح كيف ستساعد المستفهم...')),
                   const SizedBox(height: 20),
-                  ElevatedButton(onPressed: _saving ? null : _submit, child: Text(_saving ? 'جارٍ الإرسال...' : (_existingId == null ? 'إرسال العرض' : 'حفظ التعديل'))),
+                  ElevatedButton(
+                    onPressed: (_saving || _restriction.isActive) ? null : _submit,
+                    child: Text(_saving
+                        ? 'جارٍ الإرسال...'
+                        : _restriction.isActive
+                            ? 'تقديم العروض مقفول مؤقتًا'
+                            : (_existingId == null ? 'إرسال العرض' : 'حفظ التعديل')),
+                  ),
                 ]);
   }
 }
@@ -1110,6 +1188,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   List<MyOffer> _offers = const [];
   bool _loading = true;
   String? _error;
+  IstifhamRestriction _restriction = const IstifhamRestriction();
 
   @override
   void initState() {
@@ -1124,9 +1203,11 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     });
     try {
       final list = await OffersService.instance.listMine();
+      final restriction = await IstifhamRestriction.load();
       if (!mounted) return;
       setState(() {
         _offers = list;
+        _restriction = restriction;
         _loading = false;
       });
     } on FirebaseFunctionsException catch (e) {
@@ -1142,6 +1223,89 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
         _error = 'تعذر تحميل عروضك';
       });
     }
+  }
+
+  /// ج-٨: إلغاء الاستفهام من التطبيق — سبب إجباري، والنداء المباشر `cancelIstifham`.
+  Future<void> _cancelOffer(MyOffer o) async {
+    final picked = await _pickCancelReason();
+    if (picked == null || !mounted) return;
+    setState(() => _cancelling = o.offerId);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('cancelIstifham')
+          .call<Map<String, dynamic>>({
+        'requestId': o.requestId,
+        'reasonCode': picked.code,
+        'reasonNote': picked.note,
+      });
+      if (!mounted) return;
+      setState(() => _cancelling = '');
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم إلغاء الاستفهام.')));
+      await _load();
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      setState(() => _cancelling = '');
+      final m = (e.message ?? '').trim();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(m.isEmpty ? 'تعذر الإلغاء (${e.code})' : m)),
+      );
+      await _load();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cancelling = '');
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر الإلغاء. جرّب تاني.')));
+    }
+  }
+
+  /// حوار سبب الإلغاء: سبب من القايمة، و«سبب آخر» لازم معاه ١٠ حروف على الأقل.
+  Future<({String code, String note})?> _pickCancelReason() async {
+    String code = kIstifhamCancelReasons.keys.first;
+    final note = TextEditingController();
+    String? err;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('إلغاء الاستفهام'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final e in kIstifhamCancelReasons.entries)
+                RadioListTile<String>(
+                  dense: true,
+                  value: e.key,
+                  groupValue: code,
+                  onChanged: (v) => setLocal(() => code = v ?? code),
+                  title: Text(e.value, style: const TextStyle(fontSize: 13.5)),
+                ),
+              if (code == 'other')
+                TextField(
+                  controller: note,
+                  maxLines: 3,
+                  maxLength: 400,
+                  decoration: InputDecoration(hintText: 'اكتب سبب الإلغاء (١٠ حروف على الأقل)', errorText: err),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+            FilledButton(
+              onPressed: () {
+                final n = note.text.trim();
+                if (code == 'other' && n.length < 10) {
+                  setLocal(() => err = 'اكتب سبب الإلغاء (١٠ حروف على الأقل)');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('تأكيد الإلغاء'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final out = ok == true ? (code: code, note: note.text.trim()) : null;
+    note.dispose();
+    return out;
   }
 
   @override
@@ -1164,9 +1328,13 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                       onRefresh: _load,
                       child: ListView.separated(
                         padding: const EdgeInsets.all(14),
-                        itemCount: _offers.length,
+                        itemCount: _offers.length + (_restriction.isActive ? 1 : 0),
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (_, i) {
+                          if (_restriction.isActive) {
+                            if (i == 0) return istifhamRestrictionBanner(_restriction);
+                            i -= 1;
+                          }
                           final o = _offers[i];
                           return Card(
                             child: InkWell(
@@ -1191,6 +1359,14 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                                     const Text('حالة الاستفهام: ', style: TextStyle(fontSize: 12, color: AppColors.muted)),
                                     StatusChip(o.requestStatus),
                                   ]),
+                                  // ج-٨: إلغاء العرض المقبول (سبب إجباري) — السيرفر هو اللي بيقرر.
+                                  if (o.status == 'accepted') ...[
+                                    const SizedBox(height: 8),
+                                    OutlinedButton(
+                                      onPressed: _cancelling == o.offerId ? null : () => _cancelOffer(o),
+                                      child: Text(_cancelling == o.offerId ? 'جارٍ الإلغاء...' : 'إلغاء الاستفهام'),
+                                    ),
+                                  ],
                                 ]),
                               ),
                             ),
