@@ -3,6 +3,7 @@ import '../services/api_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../models/course.dart';
 import '../models/user_profile.dart';
 import '../services/firestore_service.dart';
 import '../widgets/identity_gate.dart';
@@ -31,9 +32,24 @@ IconData _courseIcon(String s) => switch (s) {
       _ => Icons.hourglass_top,
     };
 
-class InstructorDashboardScreen extends StatelessWidget {
+class InstructorDashboardScreen extends StatefulWidget {
   final UserProfile profile;
   const InstructorDashboardScreen({super.key, required this.profile});
+
+  @override
+  State<InstructorDashboardScreen> createState() => _InstructorDashboardScreenState();
+}
+
+class _InstructorDashboardScreenState extends State<InstructorDashboardScreen> {
+  /// «كورسات أنشأتها» من السيرفر (listInstructorCourses) — مش كل الكورسات.
+  late Future<List<Course>> _myCourses;
+
+  @override
+  void initState() {
+    super.initState();
+    _myCourses = FirestoreService()
+        .getMyInstructorCourses(FirebaseAuth.instance.currentUser?.uid ?? '');
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -54,23 +70,24 @@ class InstructorDashboardScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        RatingsSection(mufhemId: profile.uid, title: 'تقييمات المستفهمين'),
+        RatingsSection(mufhemId: widget.profile.uid, title: 'تقييمات المستفهمين'),
         const SizedBox(height: 16),
         const Text('كورساتي', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
-        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirestoreService().watchMyCourses(FirebaseAuth.instance.currentUser?.uid ?? ''),
+        FutureBuilder<List<Course>>(
+          future: _myCourses,
           builder: (context, snap) {
-            if (!snap.hasData) return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
-            final docs = snap.data!.docs;
-            if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(20), child: Text('لم تنشر أي كورسات بعد.', textAlign: TextAlign.center));
+            if (!snap.hasData) {
+              return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
+            }
+            final courses = snap.data!;
+            if (courses.isEmpty) {
+              return const Padding(padding: EdgeInsets.all(20), child: Text('لم تنشر أي كورسات بعد.', textAlign: TextAlign.center));
+            }
             return Column(
-              children: docs.map((d) {
-                final data = d.data();
-                return Card(
-                  child: _CourseRow(courseId: d.id, data: data, state: _courseState(data)),
-                );
-              }).toList(),
+              children: courses
+                  .map((c) => Card(child: _CourseRow(courseId: c.id, data: c.raw, state: _courseState(c.raw))))
+                  .toList(),
             );
           },
         ),

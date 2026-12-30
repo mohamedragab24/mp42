@@ -232,7 +232,44 @@ class FirestoreService {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> watchMyCourses(String uid) {
-    return _db.collection('courses').where('ownerUid', isEqualTo: uid).snapshots();
+    // ملكية الكورس على الحقلين (instructorId هو الأساس، وownerUid في الكورسات القديمة).
+    // التصفية الحقيقية على السيرفر في listInstructorCourses — دي احتياطي للعرض الحيّ.
+    return _db
+        .collection('courses')
+        .where('instructorId', isEqualTo: uid)
+        .snapshots();
+  }
+
+  /// «كورسات أنشأتها» من السيرفر: `listInstructorCourses` بترجّع كورسات صاحب الحساب بس.
+  /// لو الدالة مش متاحة بنرجع لاستعلام Firestore على الحقلين (instructorId/ownerUid).
+  Future<List<Course>> getMyInstructorCourses(String uid) async {
+    try {
+      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('listInstructorCourses')
+          .call<Map<String, dynamic>>({});
+      final raw = res.data['courses'] ?? res.data['items'];
+      if (raw is List) {
+        final out = <Course>[];
+        for (final m in raw) {
+          if (m is! Map) continue;
+          final map = Map<String, dynamic>.from(m);
+          final id = (map['id'] ?? map['courseId'] ?? '').toString();
+          if (id.isEmpty) continue;
+          out.add(Course.fromMap(id, map));
+        }
+        return out;
+      }
+    } catch (_) {}
+    final merged = <String, Course>{};
+    for (final field in const ['instructorId', 'ownerUid']) {
+      try {
+        final snap = await _db.collection('courses').where(field, isEqualTo: uid).get();
+        for (final d in snap.docs) {
+          merged[d.id] = Course.fromMap(d.id, d.data());
+        }
+      } catch (_) {}
+    }
+    return merged.values.toList();
   }
 
   // ==================== PURCHASES ====================
