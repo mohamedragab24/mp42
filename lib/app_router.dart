@@ -6,6 +6,8 @@ import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
 import 'screens/account_payments_screen.dart';
 import 'screens/payment_status_screen.dart';
+import 'screens/wallet_screen.dart';
+import 'screens/wallet_topup_screen.dart';
 import 'screens/my_complaints_screen.dart';
 import 'screens/account_withdrawals_screen.dart';
 import 'screens/device_locked_screen.dart';
@@ -291,6 +293,8 @@ GoRouter buildRouter() {
         ),
       ),
       // SHR-41: المحفظة والشحن اتشالوا من الموبايل — بدالهم دفتر الحساب.
+      GoRoute(path: '/wallet', builder: (context, state) => const WalletScreen()),
+      GoRoute(path: '/wallet/topup', builder: (context, state) => const WalletTopUpScreen()),
       GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
       GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
       // SHR-06: شكاويّا للمستفهم.

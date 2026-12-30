@@ -166,7 +166,8 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   }
 
   Future<void> _confirm() async {
-    // بوابة باي موب أولًا: checkout من السيرفر، والحالة من getPaymentStatus.
+    // المحفظة رجعت: الدفع من الرصيد بيمشي على المسار القديم، وغير كده بوابة الدفع.
+    if (_isBalance) return _confirmLegacy();
     if (mounted) {
       setState(() => _busy = true);
       final paid = await _payViaCheckout();
@@ -178,7 +179,6 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
     }
   }
 
-  // ignore: unused_element
   Future<void> _confirmLegacy() async {
     if (!_isBalance) {
       if (_method.isEmpty) {

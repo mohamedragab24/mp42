@@ -103,6 +103,8 @@ class AppDrawer extends StatelessWidget {
               if (Platform.isWindows)
                 item(Icons.account_balance_wallet_outlined, 'المحفظة', '/desktop-wallet')
               else ...[
+                item(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet'),
+                item(Icons.add_card_outlined, 'شحن الرصيد', '/wallet/topup'),
                 item(Icons.receipt_long_outlined, 'مدفوعاتي', '/account/payments'),
                 item(Icons.account_balance_outlined, 'عمليات السحب', '/account/withdrawals'),
                 item(Icons.report_gmailerrorred_outlined, 'شكاويّا', '/account/complaints'),

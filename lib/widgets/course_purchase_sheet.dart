@@ -88,7 +88,9 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
   }
 
   Future<void> _buy() async {
-    // الدفع بقى بوابة باي موب: checkout من السيرفر، والحالة من getPaymentStatus.
+    // الدفع من الرصيد بيمشي على المسار القديم (payIstifham/purchaseCourse بالرصيد)،
+    // وغير كده بوابة باي موب.
+    if (_method == 'balance') return _buyLegacy();
     final paid = await PaymentCheckoutService.instance.run(
       context,
       kind: PaymentCheckoutService.kindCourse,
@@ -99,7 +101,6 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
     return;
   }
 
-  // ignore: unused_element
   Future<void> _buyLegacy() async {
     final price = widget.course.price;
     // المحفظة اتشالت خالص: لو مفيش أي وسيلة دفع مفعّلة، الدفع غير متاح (مش بنكسر الشاشة).
