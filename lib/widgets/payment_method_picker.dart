@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'smart_image.dart';
 
-/// مجموعات طرق الدفع بنفس ترتيب المنصة: محفظة إلكترونية، إنستا باي، تيلدا،
-/// بطاقة بنكية، تحويل بنكي، ووسائل أخرى لما تكون مجموعة غير معروفة.
+/// مجموعات طرق الدفع الباقية: إنستا باي، تيلدا، بطاقة بنكية، تحويل بنكي،
+/// ووسائل أخرى لما تكون مجموعة غير معروفة.
+/// المحافظ الإلكترونية (فودافون كاش وأي محفظة) اتشالت خالص بقرار محمد:
+/// الدفع بقى بوابة الدفع (باي موب) + رصيد المحفظة بس.
 const List<({String key, String title})> kPaymentGroups = [
-  (key: 'wallet', title: 'محفظة إلكترونية'),
   (key: 'instapay', title: 'إنستا باي'),
   (key: 'telda', title: 'تيلدا'),
   (key: 'card', title: 'بطاقة بنكية'),
@@ -14,8 +15,22 @@ const List<({String key, String title})> kPaymentGroups = [
   (key: 'other', title: 'وسائل أخرى'),
 ];
 
+/// مجموعات ملغية: مش بتتعرض ولا بتتحسب ضمن «وسائل أخرى».
+const Set<String> kRemovedPaymentGroups = {'wallet', 'wallet_cash', 'ewallet', 'e_wallet', 'vodafone_cash'};
+
+/// أسماء محافظ إلكترونية قديمة (فودافون كاش) — بتتشال حتى لو المجموعة «other».
+const List<String> kRemovedPaymentNames = ['فودافون كاش', 'vodafone cash', 'vodafone'];
+
+bool _isRemovedPayment(Map<String, dynamic> m) {
+  final g = (m['group'] ?? '').toString().trim().toLowerCase();
+  if (kRemovedPaymentGroups.contains(g)) return true;
+  final n = (m['name'] ?? '').toString().trim().toLowerCase();
+  return kRemovedPaymentNames.any(n.contains);
+}
+
 String paymentGroupOf(Map<String, dynamic> m) {
-  final g = (m['group'] ?? '').toString();
+  if (_isRemovedPayment(m)) return '';
+  final g = (m['group'] ?? '').toString().trim().toLowerCase();
   return kPaymentGroups.any((e) => e.key == g) ? g : 'other';
 }
 
