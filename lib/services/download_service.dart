@@ -30,9 +30,6 @@ class DownloadItem {
   /// AND-10/AND-13: آخر لحظة مسموح فيها بالملف (من صلاحية الكورس). 0 = مفتوح.
   final int expiresAtMs;
 
-  /// DSK-08: آخر لحظة الصلاحية كانت سارية فيها (٠ = مفيش انتهاء).
-  final int expiresAtMs;
-
   const DownloadItem({
     required this.key,
     required this.kind,
@@ -72,8 +69,6 @@ class DownloadItem {
         downloadedAtMs: (m['downloadedAtMs'] is num) ? (m['downloadedAtMs'] as num).toInt() : 0,
         expiresAtMs: (m['expiresAtMs'] is num) ? (m['expiresAtMs'] as num).toInt() : 0,
       );
-
-  bool get expired => expiresAtMs > 0 && DateTime.now().millisecondsSinceEpoch >= expiresAtMs;
 
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
@@ -315,6 +310,7 @@ class DownloadService {
     }
     if (remove.isNotEmpty) await _saveIndex(uid, idx);
     return remove.length;
+  }
 
   /// AND-13: مسح كل تنزيلات الحساب (الخروج من الحساب أو انتهاء الصلاحية).
   Future<void> purgeAll(String uid) async {
@@ -322,7 +318,6 @@ class DownloadService {
       final d = await _dir(uid);
       if (await d.exists()) await d.delete(recursive: true);
     } catch (_) {}
-  }
   }
 
   Future<void> delete(String uid, String key) async {

@@ -316,6 +316,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     }
     if (!mounted) return;
     // SHR-11: النص واحد من إعدادات قانونية، مرة واحدة لكل جلسة — مفيش اختيار مدة حفظ من التطبيق.
+    var days = 0; // 0 = لا أريد الحفظ (الافتراضي)
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
