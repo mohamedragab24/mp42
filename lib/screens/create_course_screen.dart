@@ -12,6 +12,7 @@ import '../services/admin_view_mode.dart';
 import '../services/pricing_service.dart';
 import '../services/r2_upload.dart';
 import '../theme/app_theme.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/quiz_editor.dart';
 import '../widgets/identity_gate.dart';
@@ -49,6 +50,9 @@ class CreateCourseScreen extends StatefulWidget {
 }
 
 class _CreateCourseScreenState extends State<CreateCourseScreen> {
+  /// A-07: سطح التشغيل (mobile_tablet / mobile_tablet_desktop) — صاحب الكورس بيحدده،
+  /// والقيمة بتتحفظ على مستند الكورس (`desktop_playback`) مع باقي الحقول.
+  PlaybackPolicy _playback = PlaybackPolicy.mobileTablet;
   final _title = TextEditingController();
   final _desc = TextEditingController();
   final _price = TextEditingController(text: '0');
@@ -104,6 +108,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
   int _totalBytes = 0;
   bool _totalsBusy = false;
 
+  /// A-10: الأرقام النهائية (الحجم والمدة والعدّادات وشريحة السعة وأقل سعر)
+  /// بتيجي من السيرفر بعد ما المسودة تتحفظ. الحساب المحلي معاينة حية بس.
+  String? _courseId;
+  Map<String, dynamic>? _serverStats;
+  bool _statsBusy = false;
+
   Future<void> _recalcTotals() async {
     var bytes = 0;
     for (final l in _lessons) {
@@ -135,11 +145,62 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     });
   }
 
+  /// A-10: قراءة الأرقام من السيرفر بعد حفظ المسودة.
+  /// getCoursePricing بيرجع نفس عدّادات getCourseContentStats + شريحة السعة + أقل سعر.
+  Future<bool> _fetchServerStats(String courseId) async {
+    setState(() => _statsBusy = true);
+    try {
+      final res = await _fn
+          .httpsCallable('getCoursePricing')
+          .call<Map<String, dynamic>>({'courseId': courseId});
+      final data = Map<String, dynamic>.from(res.data);
+      if (!mounted) return false;
+      setState(() {
+        _courseId = courseId;
+        _serverStats = data;
+        final tier = data['capacityTier'];
+        if (tier is Map && (tier['id'] ?? '').toString().isNotEmpty) {
+          _tierId = tier['id'].toString();
+        }
+      });
+      if (data['overCapacity'] == true) {
+        _toast('حجم المحتوى أكبر من أقصى شريحة سعة. اتحفظت المسودة — قلّل المحتوى قبل الإرسال.');
+        return false;
+      }
+      final minPrice = (data['minPrice'] as num?)?.toDouble();
+      final price = double.tryParse(_price.text.trim()) ?? 0;
+      if (minPrice != null && minPrice > 0 && price < minPrice) {
+        _toast('سعر الكورس أقل من الحد الأدنى لشريحة السعة (${minPrice.toStringAsFixed(0)} جنيه). اتحفظت المسودة — عدّل السعر قبل الإرسال.');
+        return false;
+      }
+      return true;
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) _toast('اتحفظت المسودة، لكن قراءة الأرقام من السيرفر فشلت: ${e.message ?? e.code}');
+      return false;
+    } catch (e) {
+      if (mounted) _toast('اتحفظت المسودة، لكن قراءة الأرقام من السيرفر فشلت: $e');
+      return false;
+    } finally {
+      if (mounted) setState(() => _statsBusy = false);
+    }
+  }
+
   String get _totalLabel {
-    if (_totalBytes <= 0) return 'الحجم الكلي: —';
+    final s = _serverStats;
+    if (s != null) {
+      final bytes = (s['bytes'] as num?)?.toDouble() ?? 0;
+      final mins = (s['minutes'] as num?)?.toDouble() ?? 0;
+      final gb = bytes / (1024 * 1024 * 1024);
+      final mb = bytes / (1024 * 1024);
+      final size = bytes <= 0
+          ? '—'
+          : (gb >= 1 ? '${gb.toStringAsFixed(2)} جيجا' : '${mb.toStringAsFixed(0)} ميجا');
+      return 'من السيرفر: $size · ${mins.toStringAsFixed(0)} دقيقة · ${(s['videoCount'] ?? 0)} فيديو';
+    }
+    if (_totalBytes <= 0) return 'الحجم الكلي (تقديري): —';
     final gb = _totalBytes / (1024 * 1024 * 1024);
     final mb = _totalBytes / (1024 * 1024);
-    return 'الحجم الكلي: ${gb >= 1 ? '${gb.toStringAsFixed(2)} جيجا' : '${mb.toStringAsFixed(0)} ميجا'}';
+    return 'الحجم الكلي (تقديري): ${gb >= 1 ? '${gb.toStringAsFixed(2)} جيجا' : '${mb.toStringAsFixed(0)} ميجا'}';
   }
 
   FirebaseFunctions get _fn => FirebaseFunctions.instanceFor(region: 'us-central1');
@@ -312,6 +373,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         ..._choice.toFields(),
         'thumbnailUrl': cover['token'] ?? cover['key'],
         'coverKey': cover['key'],
+        'desktop_playback': playbackPolicyValue(_playback),
         'instructorId': user.uid,
         'ownerUid': user.uid,
         'instructorName': user.displayName ?? '',
@@ -328,6 +390,16 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         batch.set(ref.collection('lessons').doc('lesson_${(i + 1).toString().padLeft(2, '0')}'), lessonDocs[i]);
       }
       await batch.commit();
+
+      // A-10: المسودة اتحفظت — الأرقام النهائية بتتقري من السيرفر، والحساب المحلي
+      // معاينة بس. لو السيرفر رفض السعر/السعة بنوقف هنا والمسودة محفوظة.
+      setState(() => _status = 'قراءة الأرقام من السيرفر...');
+      final statsOk = await _fetchServerStats(ref.id);
+      if (!statsOk) {
+        if (!mounted) return;
+        context.pop();
+        return;
+      }
 
       String lessonDocId(int i) => 'lesson_${(i + 1).toString().padLeft(2, '0')}';
 
@@ -537,8 +609,21 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                             },
                       child: const Text('احسب الحجم'),
                     ),
+                    // A-10: بعد ما المسودة تتحفظ، الأرقام بتتقرا من السيرفر تاني.
+                    if (_courseId != null)
+                      TextButton(
+                        onPressed: _statsBusy ? null : () => _fetchServerStats(_courseId!),
+                        child: Text(_statsBusy ? 'بيقرأ…' : 'الأرقام من السيرفر'),
+                      ),
                   ]),
                 ),
+                // A-07: مفتاح تشغيل الفيديو — نفس البلوك والنص، والقيمة بتتحفظ مع الكورس.
+                DesktopPlaybackKey(
+                  scope: DesktopKeyScope.course,
+                  value: _playback,
+                  onChanged: (v) => setState(() => _playback = v),
+                ),
+                const SizedBox(height: 14),
                 // SHR-37: زرين — مسودة، وإرسال للمراجعة.
                 Row(children: [
                   Expanded(
