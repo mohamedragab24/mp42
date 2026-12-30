@@ -59,12 +59,38 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
 
   String get _amountText => '${widget.amount.toStringAsFixed(widget.amount % 1 == 0 ? 0 : 2)} ${widget.currency == 'EGP' ? 'ج.م' : widget.currency}';
 
-  Future<void> _pay() async {
-    // الدفع بقى بوابة باي موب عبر السيرفر: شاشة الدفع، مفيش محفظة ولا إيصال.
-    await context.push(
-      '/desktop-checkout?kind=istifham&id=${widget.requestId}'
-      '&title=${Uri.encodeQueryComponent('دفع الاستفهام')}',
+    Future<void> _pay() async {
+    // خيارين: بطاقة (باي موب) أو رصيد المحفظة.
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('دفع الاستفهام'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'card'), child: const Text('الدفع بالبطاقة (باي موب)')),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'balance'), child: const Text('الدفع من رصيد المحفظة')),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
+      ),
     );
+    if (choice == null) return;
+    if (choice == 'card') {
+      await context.push(
+        '/desktop-checkout?kind=istifham&id=${widget.requestId}'
+        '&title=${Uri.encodeQueryComponent('دفع الاستفهام')}',
+      );
+      return;
+    }
+    try {
+      await _actions.call('payIstifham', {
+        'offerId': widget.offerId,
+        'requestId': widget.requestId,
+        'paymentMethod': 'balance',
+      });
+      if (mounted) setState(() => _info = 'تم الدفع من رصيد المحفظة.');
+    } catch (e) {
+      if (mounted) setState(() => _error = e is DesktopApiException ? e.message : 'تعذّر الدفع من الرصيد');
+    }
   }
 
   void _applyStatus(String status) {

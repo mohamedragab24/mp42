@@ -118,11 +118,41 @@ class _DesktopCourseExtrasState extends State<DesktopCourseExtras> {
 
   /// الدفع بقى بوابة باي موب عبر السيرفر: بنفتح شاشة الدفع، ومفيش محفظة
   /// ولا تحويل يدوي بإيصال جوه التطبيق.
-  Future<void> _buy() async {
-    await context.push(
-      '/desktop-checkout?kind=course&id=${widget.courseId}'
-      '&title=${Uri.encodeQueryComponent('شراء الكورس')}',
+    Future<void> _buy() async {
+    // خيارين: الرصيد (محفظة) أو بوابة الدفع. التحويل اليدوي بالإيصال اتشال.
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('شراء الكورس'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'card'),
+            child: const Text('الدفع بالبطاقة (باي موب)'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'balance'),
+            child: const Text('الدفع من رصيد المحفظة'),
+          ),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
+      ),
     );
+    if (choice == null) return;
+    if (choice == 'card') {
+      await context.push(
+        '/desktop-checkout?kind=course&id=${widget.courseId}'
+        '&title=${Uri.encodeQueryComponent('شراء الكورس')}',
+      );
+      return;
+    }
+    try {
+      await _actions.call('purchaseCourse', {'courseId': widget.courseId, 'paymentMethod': 'balance'});
+      if (!mounted) return;
+      _snack('تم الشراء من رصيد المحفظة.');
+    } catch (e) {
+      if (mounted) _snack(e is DesktopApiException ? e.message : 'تعذّر الشراء من الرصيد');
+    }
   }
 
   Future<void> _buyWithMethod(String method, String phone, PickedReceipt? receipt) async {

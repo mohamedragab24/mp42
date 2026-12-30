@@ -88,12 +88,47 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
 
   num _numOf(dynamic v) => v is num ? v : num.tryParse('${v ?? 0}') ?? 0;
 
-  Future<void> _subscribe() async {
-    // اشتراك المجموعة بقى على شاشة الدفع (باي موب) — مفيش محفظة ولا إيصال.
-    await context.push(
-      '/desktop-checkout?kind=group_plan&id=${widget.groupId}'
-      '&title=${Uri.encodeQueryComponent('اشتراك المجموعة')}',
+    Future<void> _subscribe() async {
+    // خيارين: بطاقة (باي موب) أو رصيد المحفظة.
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('اشتراك المجموعة'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'card'), child: const Text('الدفع بالبطاقة (باي موب)')),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'balance'), child: const Text('الدفع من رصيد المحفظة')),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
+      ),
     );
+    if (choice == null) return;
+    if (choice == 'card') {
+      await context.push(
+        '/desktop-checkout?kind=group_plan&id=${widget.groupId}'
+        '&title=${Uri.encodeQueryComponent('اشتراك المجموعة')}',
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    try {
+      await _api.call('subscribeGroup', {'groupId': widget.groupId, 'planId': _planId});
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _msg = 'تم تفعيل الاشتراك من رصيد المحفظة.';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _msg = 'تعذّر الاشتراك من الرصيد: $e';
+        });
+      }
+    }
   }
 
   @override
