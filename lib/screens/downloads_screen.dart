@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/auth_state.dart';
 import '../services/download_service.dart';
+import '../services/api_functions.dart';
 import '../theme/app_theme.dart';
 
 /// شاشة «التحميلات»: الفيديوهات المحفوظة على الجهاز للتشغيل أوفلاين (بند 7).
@@ -21,7 +22,29 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   // على ويندوز مفيش FirebaseAuth، فبناخد المعرّف من جلسة REST.
   String get _uid => FirebaseAuth.instance.currentUser?.uid ?? AuthState.uid.value;
 
-  Future<List<DownloadItem>> _load() => DownloadService.instance.list(_uid);
+  /// D-03: قبل العرض بنمسح المنتهي وغير المشترى (المصدر السيرفر).
+  /// لو معرفناش نجيب قايمة المشترى مش بنمسح حاجة — عشان ما نمسحش تحميلات شغالة.
+  Future<List<DownloadItem>> _load() async {
+    final uid = _uid;
+    if (uid.isNotEmpty) {
+      Set<String>? entitled;
+      try {
+        final r = await FirebaseFunctions.instanceFor(region: 'us-central1')
+            .httpsCallable('getMyPurchasedCourseIds')
+            .call<Map<String, dynamic>>();
+        entitled = ((r.data['courseIds'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      } catch (_) {
+        entitled = null;
+      }
+      if (entitled != null) {
+        await DownloadService.instance.purgeExpired(uid, entitledCourseIds: entitled);
+      }
+    }
+    return DownloadService.instance.list(uid);
+  }
 
   Future<void> _refresh() async {
     setState(() => _f = _load());

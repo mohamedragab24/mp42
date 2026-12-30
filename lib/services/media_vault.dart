@@ -42,13 +42,19 @@ class MediaVault {
   static const int macLength = 16;
 
   /// امتداد الملف المشفّر.
-  static const String extension = '.fmv';
+  static const String extension = '.fhm';
+
+  /// امتداد النسخة القديمة (1.1.142) — بنقبلها عشان التحميلات القديمة تفتح.
+  static const String legacyExtension = '.fmv';
 
   static final AesGcm _aead = AesGcm.with256bits();
 
   static bool get supported => Platform.isWindows && Dpapi.isAvailable;
 
-  static bool isVaultPath(String path) => path.toLowerCase().endsWith(extension);
+  static bool isVaultPath(String path) {
+    final p = path.toLowerCase();
+    return p.endsWith(extension) || p.endsWith(legacyExtension);
+  }
 
   /// مفتاح جديد عشوائي ٣٢ بايت لكل ملف.
   static Future<Uint8List> _newKeyBytes() async {
