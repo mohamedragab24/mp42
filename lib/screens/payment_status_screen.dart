@@ -73,7 +73,7 @@ class _PaymentStatusScreenState extends State<PaymentStatusScreen> {
               const SizedBox(height: 16),
               const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
               const SizedBox(height: 10),
-              const Text('بنستعلم من السيرفر لحد ما العملية تتأكد.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+              const Text('لو الدفع تم، الشاشة هتتحدث لوحدها.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
             ],
             const SizedBox(height: 22),
             if (s == PaymentState.paid)

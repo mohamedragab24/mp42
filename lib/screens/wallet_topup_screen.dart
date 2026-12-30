@@ -104,7 +104,7 @@ class _WalletTopUpScreenState extends State<WalletTopUpScreen> {
               ),
           ]),
           const SizedBox(height: 16),
-          const Text('الشحن بيتم عبر بوابة الدفع (باي موب). الرصيد بيزيد بعد تأكيد السيرفر للعملية.',
+          const Text('الدفع عبر بوابة الدفع، والرصيد بيظهر بعد التأكيد.',
               style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.6)),
           if (_msg != null) ...[
             const SizedBox(height: 10),
@@ -187,7 +187,7 @@ class _WalletTopUpWaitScreenState extends State<_WalletTopUpWaitScreen> {
             if (_balance != null)
               Text('الرصيد الحالي: ${_money(_balance!)} جنيه', style: const TextStyle(color: AppColors.muted)),
             const SizedBox(height: 8),
-            const Text('الرصيد بيزيد بعد تأكيد بوابة الدفع. لو الدفع تم ومظهرش، اضغط تحديث.',
+            const Text('لو الدفع تم والرصيد مظهرش، اضغط تحديث.',
                 textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.6)),
             const SizedBox(height: 18),
             if (_done)

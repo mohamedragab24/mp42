@@ -90,7 +90,7 @@ class _GroupSpaceScreenState extends State<GroupSpaceScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد الحذف'),
-        content: Text('هيتحذف $what نهائيًا من المجموعة، والمساحة المستخدمة هتتحدّث فورًا.'),
+        content: Text('هيتحذف $what نهائيًا من المجموعة.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('احذف')),
