@@ -270,6 +270,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
 
 
   /// تسجيل ويندوز (خط الإنتاج الأصلي — §6.1/6.2).
+  winrec.SessionRecorder? _winRecorder;
   String _winRecordingPath = '';
 
   /// تسجيل الجلسة من جهاز صاحبها: على ويندوز بس (خط إنتاج سطح المكتب).
