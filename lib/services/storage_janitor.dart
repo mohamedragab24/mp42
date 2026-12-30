@@ -5,22 +5,16 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_update_service.dart';
-import 'session_recorder.dart';
 import 'update_downloader.dart';
 
 /// صيانة تخزين الجهاز: تعمل مرة عند فتح التطبيق (في الخلفية، لا تؤخر الإقلاع).
 /// - تحذف نسخ APK التحديثات القديمة من مساحة التطبيق (كانت تُنزَّل داخليًا وتبقى بعد التثبيت).
 /// - تحدّ حجم ملفات الكاش المؤقتة بسقف ثابت (الأقدم أولًا).
-/// - تحذف تسجيلات الجلسات التي تجاوزت أسبوعًا دون اكتمال رفعها (السيرفر يحتفظ بما وصله).
 class StorageJanitor {
   StorageJanitor._();
 
   /// سقف مساحة الملفات المؤقتة (الكاش).
   static const int _maxTempBytes = 120 * 1024 * 1024; // 120MB
-
-  /// أقصى عمر لتسجيل لم يكتمل رفعه قبل التخلي عنه محليًا.
-  // A-08: ٣٠ يوم بدل ٧ — الرفع ممكن يفشل أسبوع بحاله والنت يرجع بعدها.
-  static const Duration _recordingMaxAge = Duration(days: 30);
 
   static Future<void> run() async {
     try {
@@ -32,11 +26,6 @@ class StorageJanitor {
       await _pruneTemp();
     } catch (e) {
       debugPrint('StorageJanitor temp: $e');
-    }
-    try {
-      await SessionRecorder.pruneStale(_recordingMaxAge);
-    } catch (e) {
-      debugPrint('StorageJanitor recordings: $e');
     }
   }
 

@@ -5,7 +5,10 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/connectivity_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../services/download_service.dart';
+import '../services/entitlement_cache.dart';
 import '../theme/app_theme.dart';
 
 /// وضع الأوفلاين: لا إنترنت إطلاقًا — التطبيق يفتح هنا بدل تسجيل الدخول،
@@ -55,6 +58,40 @@ class _OfflineScreenState extends State<OfflineScreen> {
       ConnectivityService.instance.offline.removeListener(_connListener!);
     }
     super.dispose();
+  }
+
+  /// AND-10: الصلاحية من كاش محلي (7 أيام كحد أقصى). منتهية → الملف بيتمسح،
+  /// وكاش قديم/غير معروف → لازم اتصال مرة واحدة قبل التشغيل.
+  Future<void> _open(BuildContext context, DownloadItem item) async {
+    final courseId = item.kind == 'course' ? item.refId : '';
+    if (courseId.isNotEmpty) {
+      var verdict = await EntitlementCache.instance.verdict(courseId);
+      if (verdict == 'unknown') {
+        await EntitlementCache.instance.refresh();
+        verdict = await EntitlementCache.instance.verdict(courseId);
+      }
+      if (verdict == 'expired') {
+        final uid = (await SharedPreferences.getInstance()).getString('last_uid') ?? '';
+        if (uid.isNotEmpty) await DownloadService.instance.delete(uid, item.key);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('انتهت صلاحية الكورس — الملف اتمسح. جدّد الشراء عشان تشغّله تاني.')),
+          );
+          await _load();
+        }
+        return;
+      }
+      if (verdict == 'unknown') {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('محتاج اتصال بالإنترنت مرة واحدة لتأكيد صلاحية الكورس قبل التشغيل')),
+          );
+        }
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    context.push('/downloads/play?title=${Uri.encodeQueryComponent(item.title)}&path=${Uri.encodeQueryComponent(item.filePath)}');
   }
 
   @override
@@ -124,7 +161,8 @@ class _OfflineScreenState extends State<OfflineScreen> {
                                 title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w800)),
                                 subtitle: Text(item.sizeLabel.isEmpty ? 'مُنزَّل على الجهاز' : 'مُنزَّل • ${item.sizeLabel}'),
                                 trailing: const Icon(Icons.play_circle_fill, color: AppColors.primaryDark, size: 30),
-                                onTap: () => context.push('/downloads/play?title=${Uri.encodeQueryComponent(item.title)}&path=${Uri.encodeQueryComponent(item.filePath)}'),
+                                // AND-10: التحقق من الصلاحية قبل التشغيل من الكاش المحلي.
+                                onTap: () => _open(context, item),
                               ),
                             );
                           },

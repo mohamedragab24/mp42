@@ -107,7 +107,8 @@ class _CourseValidityCountdownState extends State<CourseValidityCountdown> {
 }
 
 
-/// طلب إلغاء الاشتراك واسترداد المبلغ خلال 24 ساعة من الشراء (المهلة تُحسب بوقت الخادم ويتحقق منها السيرفر).
+/// AND-05/SHR-15: طلب إلغاء الاشتراك واسترداد المبلغ خلال 14 يوم من الشراء
+/// (المهلة تُحسب بوقت الخادم ويتحقق منها السيرفر).
 class CourseRefundSection extends StatefulWidget {
   final String courseId;
   const CourseRefundSection({super.key, required this.courseId});
@@ -204,17 +205,17 @@ class _CourseRefundSectionState extends State<CourseRefundSection> {
     }
     if (_boughtAt <= 0) return const SizedBox.shrink(); // مشتريات قديمة بلا وقت شراء مسجّل
     final nowMs = DateTime.now().millisecondsSinceEpoch + _offsetMs;
-    final leftMs = _boughtAt + 24 * 3600 * 1000 - nowMs;
+    final leftMs = _boughtAt + 14 * 24 * 3600 * 1000 - nowMs;
     if (leftMs <= 0) {
-      return const Padding(padding: EdgeInsets.only(top: 10), child: Text('انتهت مهلة طلب الاسترداد (24 ساعة من الشراء)', style: TextStyle(color: AppColors.muted)));
+      return const Padding(padding: EdgeInsets.only(top: 10), child: Text('انتهت مهلة طلب الاسترداد (14 يوم من الشراء)', style: TextStyle(color: AppColors.muted)));
     }
-    final h = (leftMs / 3600000).ceil();
+    final d = (leftMs / 86400000).ceil();
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: OutlinedButton.icon(
         onPressed: _busy ? null : _request,
         icon: const Icon(Icons.undo),
-        label: Text('طلب إلغاء الاشتراك واسترداد المبلغ (متبقي $h ساعة)'),
+        label: Text('طلب استرداد المبلغ (متبقي $d يوم)'),
       ),
     );
   }

@@ -1,5 +1,4 @@
 import '../widgets/copy_error.dart';
-import '../services/session_recorder.dart';
 import '../services/session_telemetry.dart';
 import '../services/desktop_screen_share.dart';
 import '../services/auth_state.dart';
@@ -38,7 +37,6 @@ import 'package:permission_handler/permission_handler.dart';
 /// - المدرّس (moderator) يقدر: يشارك الشاشة، يفتح السبورة التفاعلية، ويشارك ملف (PDF/صورة) للطلبة.
 /// - السبورة والملفات بتتبعت للطلبة عن طريق Agora data stream (بدون أي خادم إضافي).
 /// التسجيل صار عبر «بوت فهمت» على السيرفر (ينضم كمشاهد خفي ويسجّل الجلسة كاملة)، فلا حاجة لتسجيل الشاشة من الجهاز.
-const bool kDeviceRecordingEnabled = false;
 
 class AgoraMeetingRoom extends StatefulWidget {
   final String appId;
@@ -128,9 +126,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   final Map<int, bool> _remoteMic = <int, bool>{}; // عند المدير: حالة مايك كل طالب
   final Map<int, bool> _remoteCam = <int, bool>{}; // عند المدير: حالة كاميرا كل طالب
   bool _camForceOff = false; // عند الطالب: المدير أغلق كاميرته
-  bool _recStopped = false; // التسجيل لا يُعاد بدؤه في نفس الجلسة بعد إيقافه
-  bool _resuming = false;
-  Timer? _recWatch;
   bool _speakerOn = true;
   bool _sharingScreen = false;
   bool _busy = true;
@@ -273,71 +268,16 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     return '$m:$sec';
   }
 
-  bool _recStarted = false;
 
   /// تسجيل ويندوز (خط الإنتاج الأصلي — §6.1/6.2).
-  winrec.SessionRecorder? _winRecorder;
   String _winRecordingPath = '';
 
-  /// تسجيل الجلسة من جهاز صاحبها (المدير/المُفهم): شاشة + صوت ثم رفع إلى R2 (بدل Agora السحابي).
-  /// يبدأ تلقائيًا في جلسات الاستفهام والجلسات المنشأة بخيار التسجيل، وإلا بطلب المدير من زر «تسجيل».
+  /// تسجيل الجلسة من جهاز صاحبها: على ويندوز بس (خط إنتاج سطح المكتب).
+  /// تسجيل شاشة الجهاز على أندرويد اتشال — الجلسات بتتسجل من البوت على السحابة.
+  // ignore: unused_element
   Future<void> _startDeviceRecording({bool manual = false}) async {
-    if (!kDeviceRecordingEnabled) return;
-    if (Platform.isWindows) {
-      await _ensureWindowsRecording();
-      return;
-    }
-    if (_recStarted || !widget.moderator) return;
-    final isIstifham = widget.requestId != null;
-    final isGroup = widget.groupId != null && widget.sessionId != null;
-    if (!isIstifham && !isGroup) return;
-    _recStarted = true;
-    SessionRecorder.onPaused = () {
-      if (!mounted) return;
-      setState(() {});
-      _toast('توقف تسجيل الفيديو مؤقتًا بسبب مشاركة الشاشة، وسيُستكمل بعد إيقافها');
-    };
-    // يستكمل تلقائيًا الجزء المتوقف متى لم تعد الشاشة مُشارَكة
-    _recWatch ??= Timer.periodic(const Duration(seconds: 2), (_) {
-      if (SessionRecorder.paused && !_sharingScreen && !_resuming && !_closing && mounted) _ensureRecording();
-    });
-    final err = await SessionRecorder.start(_engine, {
-      'kind': isIstifham ? 'istifham' : 'group',
-      if (isIstifham) 'requestId': widget.requestId!,
-      if (!isIstifham) 'groupId': widget.groupId!,
-      if (!isIstifham) 'sessionId': widget.sessionId!,
-    });
-    if (err != null) _recStarted = false;
-    if (mounted) setState(() {});
-    // التسجيل إجباري: لا تستمر الجلسة بدونه
-    if (err != null && mounted) await _mandatoryRecordingDialog(err);
-  }
-
-  /// التسجيل إجباري: إما أن يسمح المدير بتسجيل الشاشة أو يخرج من الجلسة.
-  Future<void> _mandatoryRecordingDialog(String err) async {
-    final retry = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          icon: const Icon(Icons.fiber_manual_record, color: Color(0xFFDC2626)),
-          title: const Text('تسجيل الجلسة إجباري'),
-          content: Text('لا يمكن إدارة الجلسة بدون تسجيل الشاشة. اختر «الشاشة بالكامل» ثم اضغط «ابدأ الآن» في نافذة النظام.\n\n$err', style: const TextStyle(height: 1.5)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('خروج من الجلسة')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إعادة المحاولة')),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) return;
-    if (retry == true) {
-      await _ensureRecording();
-    } else {
-      _closing = false;
-      await _leave();
-    }
+    if (!Platform.isWindows) return;
+    await _ensureWindowsRecording();
   }
 
   /// جلسات الاستفهام: تنبيه التسجيل + اختيار مدة حفظ التسجيل عند المستفهم (يلزم اتفاق الطرفين).
@@ -375,11 +315,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
       }
     }
     if (!mounted) return;
-    var days = 0;
-    try {
-      final sp = await SharedPreferences.getInstance();
-      days = sp.getInt('retention_days_$id') ?? 0;
-    } catch (_) {}
+    // SHR-11: النص واحد من إعدادات قانونية، مرة واحدة لكل جلسة — مفيش اختيار مدة حفظ من التطبيق.
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -484,7 +420,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
             _streamId = await engine.createDataStream(const DataStreamConfig(syncWithAudio: false, ordered: true));
             _sendHello();
           } catch (_) {}
-          _startDeviceRecording();
         },
         onUserJoined: (connection, remoteUid, elapsed) {
           SessionTelemetryService.instance.userJoined(remoteUid, uid: _peerUid[remoteUid]);
@@ -697,17 +632,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     if (engine == null) return;
     try {
       if (!_sharingScreen) {
-        if (SessionRecorder.hasSession) {
-          final go = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('مشاركة الشاشة وتسجيل الجلسة'),
-              content: const Text('يسمح أندرويد بتسجيل شاشة واحد فقط في نفس الوقت، لذلك سيتوقف تسجيل الفيديو مؤقتًا أثناء مشاركة الشاشة (الصوت يستمر)، وبعد إيقاف المشاركة سيُطلب منك استكمال التسجيل.', style: TextStyle(height: 1.5)),
-              actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة'))],
-            ),
-          );
-          if (go != true) return;
-        }
         if (Platform.isWindows) {
           // W-24: ويندوز بيستخدم startScreenCaptureByDisplayId/WindowId، فبنعرض
           // قائمة الشاشات والنوافذ وبعدها نبدأ بالمصدر المختار.
@@ -772,27 +696,9 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
         }
         if (mounted) setState(() => _sharingScreen = false);
         SessionTelemetryService.instance.mediaState(screenSharing: false);
-        _ensureRecording(); // استكمال تسجيل الفيديو بعد انتهاء المشاركة
       }
     } catch (e) {
       _toast('تعذرت مشاركة الشاشة: $e');
-    }
-  }
-
-  /// يضمن استمرار التسجيل: يستكمل الجزء المتوقف (بعد مشاركة الشاشة) أو يبدأ التسجيل لو لم يبدأ.
-  Future<void> _ensureRecording() async {
-    if (_resuming || _closing || !mounted) return;
-    _resuming = true;
-    try {
-      if (SessionRecorder.paused) {
-        final err = await SessionRecorder.resume();
-        if (err != null && mounted) await _mandatoryRecordingDialog(err);
-      } else if (!SessionRecorder.hasSession && !_recStarted) {
-        await _startDeviceRecording();
-      }
-      if (mounted) setState(() {});
-    } finally {
-      _resuming = false;
     }
   }
 
@@ -1144,12 +1050,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   Future<void> _leave() async {
     if (_closing) return;
     _closing = true;
-    // إنهاء تسجيل الجهاز وبدء الرفع في الخلفية قبل مغادرة القناة
-    _recWatch?.cancel();
-    if (SessionRecorder.hasSession) {
-      await SessionRecorder.stopAndUpload();
-      if (mounted) _toast('جاري رفع تسجيل الجلسة في الخلفية، لا تغلق التطبيق حتى ينتهي');
-    }
     final lastOut = _remoteUsers.isEmpty;
     try { await _engine?.leaveChannel(); } catch (_) {}
     await SessionTelemetryService.instance.end(
@@ -1325,8 +1225,6 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     _sessionPoll?.cancel();
     _sessionSub?.cancel();
     _flushTimer?.cancel();
-    _recWatch?.cancel();
-    if (SessionRecorder.hasSession) unawaited(SessionRecorder.stopAndUpload());
     // ويندوز: نقفل الملف ونسيبه على الجهاز لحد ما يتم رفعه (الرفع بيحتاج عقد السيرفر).
     final wr = _winRecorder;
     if (wr != null) {

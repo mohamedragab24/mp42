@@ -1,4 +1,5 @@
 import '../widgets/course_progress.dart';
+import '../widgets/playback_policy_notice.dart';
 import '../widgets/course_validity.dart';
 import 'package:flutter/material.dart';
 
@@ -215,6 +216,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                           if (purchased)
                             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               CourseProgressBar(courseId: course.id),
+                              // قسم 6: سياسة التشغيل اللي كتبها السيرفر (قراءة فقط).
+                              PlaybackPolicyNotice(policy: course.raw['playback_policy']),
                               CourseValidityCountdown(courseId: course.id),
                               CourseRefundSection(courseId: course.id),
                               CourseRatingBlock(courseId: course.id, instructorId: course.instructorId, instructorName: course.instructorName),

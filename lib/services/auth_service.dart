@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'rest_auth_service.dart';
+import 'download_service.dart';
+import 'entitlement_cache.dart';
 import 'auth_state.dart';
 
 class AuthService {
@@ -86,6 +88,12 @@ class AuthService {
       AuthState.markSignedOut();
       return;
     }
+    // AND-13: تنزيلات الحساب بتتمسح مع الخروج (مفيش محتوى مدفوع يفضل على الجهاز).
+    try {
+      final uid = _auth.currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) await DownloadService.instance.purgeAll(uid);
+      await EntitlementCache.instance.clear();
+    } catch (_) {}
     await _auth.signOut();
   }
 }

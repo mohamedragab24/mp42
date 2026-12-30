@@ -99,6 +99,49 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     return p.tierById(_tierId);
   }
 
+  /// AND-17: الحجم الكلي للملفات المختارة — الشريحة بتتحدد من شرائح السيرفر
+  /// على الحجم ده، ومفيش اختيار يدوي.
+  int _totalBytes = 0;
+  bool _totalsBusy = false;
+
+  Future<void> _recalcTotals() async {
+    var bytes = 0;
+    for (final l in _lessons) {
+      final f = l.video;
+      if (f == null) continue;
+      try {
+        bytes += await f.length();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _totalBytes = bytes;
+      final p = _pricing;
+      if (p == null) return;
+      CourseTier? chosen;
+      for (final t in p.tiers) {
+        if (bytes <= t.gb * 1024 * 1024 * 1024) {
+          chosen = t;
+          break;
+        }
+      }
+      final id = chosen?.id ?? (p.tiers.isEmpty ? '' : p.tiers.last.id);
+      if (id.isNotEmpty && id != _tierId) {
+        _tierId = id;
+        final floor = _tier?.floor;
+        final current = double.tryParse(_price.text.trim());
+        if (floor != null && (current == null || current < floor)) _price.text = '$floor';
+      }
+    });
+  }
+
+  String get _totalLabel {
+    if (_totalBytes <= 0) return 'الحجم الكلي: —';
+    final gb = _totalBytes / (1024 * 1024 * 1024);
+    final mb = _totalBytes / (1024 * 1024);
+    return 'الحجم الكلي: ${gb >= 1 ? '${gb.toStringAsFixed(2)} جيجا' : '${mb.toStringAsFixed(0)} ميجا'}';
+  }
+
   FirebaseFunctions get _fn => FirebaseFunctions.instanceFor(region: 'us-central1');
 
   Future<void> _pickCover() async {
@@ -191,7 +234,9 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     return Map<String, dynamic>.from(res.data);
   }
 
-  Future<void> _submit() async {
+  /// SHR-37: الكورس بيتحفظ «مسودة» افتراضيًا، و«إرسال للمراجعة» بينادي
+  /// submitForReview بعد الحفظ. أي تعديل بعد كده بيرجّعه pending على السيرفر.
+  Future<void> _submit({bool sendForReview = false}) async {
     // وضع رؤية الإدارة: مفيش إنشاء محتوى.
     if (!await AdminViewModeService.instance.guard(context)) return;
     if (!mounted) return;
@@ -338,8 +383,21 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
       } catch (e) {
         if (mounted) _toast('اتحفظ الكورس لكن تعذر حفظ الاختبارات: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}');
       }
+      if (sendForReview) {
+        setState(() => _status = 'إرسال للمراجعة...');
+        try {
+          await _fn.httpsCallable('submitCourseForReview').call<Map<String, dynamic>>({'courseId': ref.id});
+        } catch (e) {
+          if (mounted) {
+            _toast('اتحفظت المسودة، لكن الإرسال للمراجعة فشل: ${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}');
+          }
+          if (!mounted) return;
+          context.pop();
+          return;
+        }
+      }
       if (!mounted) return;
-      _toast('تم رفع الكورس، وسيظهر بعد مراجعة الإدارة');
+      _toast(sendForReview ? 'تم إرسال الكورس للمراجعة، وسيظهر بعد اعتماد الإدارة' : 'اتحفظ الكورس كمسودة — تقدر ترسله للمراجعة من «كورساتي»');
       context.pop();
     } catch (e) {
       if (mounted && await showIdentityRequiredIfNeeded(context, e, deniedCounts: true)) return;
@@ -385,18 +443,15 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                 else ...[
                   Text(_pricing!.sectionTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 6),
+                  // AND-17: الشرائح معروضة للعلم بس — الشريحة بتتحدد من الحجم الكلي.
                   for (final t in _pricing!.tiers)
-                    RadioListTile<String>(
+                    ListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      value: t.id,
-                      groupValue: _tierId,
-                      onChanged: (v) => setState(() {
-                        _tierId = v ?? '';
-                        final floor = _tier?.floor;
-                        final current = double.tryParse(_price.text.trim());
-                        if (floor != null && (current == null || current < floor)) _price.text = '$floor';
-                      }),
+                      leading: Icon(
+                        t.id == _tierId ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                        color: t.id == _tierId ? AppColors.primary : AppColors.muted,
+                      ),
                       title: Text(t.label),
                       subtitle: Text(t.floorLine, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
                     ),
@@ -465,7 +520,41 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   ]),
                 ),
                 const SizedBox(height: 14),
-                ElevatedButton(onPressed: _ipAccepted ? _submit : null, child: const Text('حفظ وإرسال للمراجعة')),
+                // AND-17: الحجم الكلي والشريحة المحددة من السيرفر قبل الإرسال.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(_totalLabel, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                    ),
+                    TextButton(
+                      onPressed: _totalsBusy
+                          ? null
+                          : () async {
+                              setState(() => _totalsBusy = true);
+                              await _recalcTotals();
+                              if (mounted) setState(() => _totalsBusy = false);
+                            },
+                      child: const Text('احسب الحجم'),
+                    ),
+                  ]),
+                ),
+                // SHR-37: زرين — مسودة، وإرسال للمراجعة.
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _ipAccepted ? () => _submit() : null,
+                      child: const Text('حفظ كمسودة'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _ipAccepted ? () => _submit(sendForReview: true) : null,
+                      child: const Text('إرسال للمراجعة'),
+                    ),
+                  ),
+                ]),
               ]),
       ),
     );

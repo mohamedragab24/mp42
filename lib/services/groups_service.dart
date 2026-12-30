@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../screens/agora_meeting_room.dart';
 import 'api_functions.dart';
+import 'device_binding_service.dart';
 import 'agora_token_service.dart';
 import 'error_center.dart';
 import 'r2_worker_service.dart';
@@ -59,7 +60,12 @@ class GroupsService {
     try {
       final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('getGroupMediaUrl')
-          .call<Map<String, dynamic>>({'groupId': groupId, 'kind': kind, 'id': id}).timeout(const Duration(seconds: 8));
+          .call<Map<String, dynamic>>({
+        'groupId': groupId,
+        'kind': kind,
+        'id': id,
+        'platform': await DeviceBindingService.platform(),
+      }).timeout(const Duration(seconds: 8));
       final d = res.data;
       final wm = (d['watermark'] is Map) ? Map<String, dynamic>.from(d['watermark'] as Map) : <String, dynamic>{};
       return GroupMedia(url: (d['url'] ?? '').toString(), name: (wm['name'] ?? '').toString(), publicId: (wm['publicId'] ?? '').toString());

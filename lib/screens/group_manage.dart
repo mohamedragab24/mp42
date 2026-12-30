@@ -33,6 +33,7 @@ const Map<String, String> kEditorPerms = {
   'createQuizzes': 'إنشاء الاختبارات',
   'manageSessions': 'إنشاء وإدارة الجلسات',
   'addStudents': 'إضافة طلاب',
+  'deleteContent': 'حذف المحتوى',
 };
 
 /// دور المستخدم داخل المجموعة: صاحبها، أو محرر بصلاحيات، أو طالب.

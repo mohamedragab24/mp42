@@ -101,9 +101,13 @@ class AppDrawer extends StatelessWidget {
               // المحفظة (قرار محمد): الرصيد موجود، والشحن عبر بوابة الدفع.
               if (Platform.isWindows)
                 item(Icons.account_balance_wallet_outlined, 'المحفظة', '/desktop-wallet')
-              else
-                web(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet',
-                    subtitle: 'الشحن والسحب على صفحة الويب'),
+              else ...[
+                item(Icons.account_balance_wallet_outlined, 'المحفظة', '/wallet'),
+                item(Icons.add_card_outlined, 'شحن الرصيد', '/wallet/topup'),
+                item(Icons.receipt_long_outlined, 'مدفوعاتي', '/account/payments'),
+                item(Icons.account_balance_outlined, 'عمليات السحب', '/account/withdrawals'),
+                item(Icons.report_gmailerrorred_outlined, 'شكاويّا', '/account/complaints'),
+              ],
               item(Icons.groups_outlined, 'المجموعات', '/groups'),
               item(Icons.favorite_border, 'المفضلة', '/favorites'),
               item(Icons.download_for_offline_outlined, 'التحميلات', '/downloads'),

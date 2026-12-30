@@ -24,6 +24,9 @@
         android:name=".MasarApplication"
         android:usesCleartextTraffic="false"
         android:allowAudioPlaybackCapture="false"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         tools:replace="android:label">
 
         <activity
@@ -94,12 +97,6 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
-
-        <!-- تسجيل شاشة الجلسة (MediaProjection) -->
-        <service
-            android:name=".ScreenRecordService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
     </application>
 
 </manifest>

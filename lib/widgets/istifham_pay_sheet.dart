@@ -8,6 +8,8 @@ import '../services/payment_receipt_service.dart';
 import '../theme/app_theme.dart';
 import 'identity_gate.dart';
 import 'payment_method_picker.dart';
+import '../services/payment_flags.dart';
+import '../services/payment_checkout_service.dart';
 
 /// ورقة دفع الاستفهام: رصيد المحفظة أو بوابة الدفع بنفس قائمة طرق الدفع
 /// المستخدمة في الكورسات واشتراك المجموعات (paymentMethods النشطة مرتبة بـsortOrder).
@@ -46,7 +48,8 @@ class _IstifhamPaySheet extends StatefulWidget {
 class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   final _phone = TextEditingController();
   List<Map<String, dynamic>> _methods = const <Map<String, dynamic>>[];
-  String _method = 'balance';
+  // SHR-41: مفيش محفظة على الموبايل.
+  String _method = kShowWalletPayments ? 'balance' : '';
   double _balance = 0;
   bool _loading = true;
   bool _busy = false;
@@ -96,6 +99,9 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
         if (b is num) _balance = b.toDouble();
       } catch (_) {}
     }
+    if (!kShowWalletPayments && _methods.isNotEmpty && (_method.isEmpty || _method == 'balance')) {
+      _method = (_methods.first['id'] ?? '').toString();
+    }
     if (mounted) setState(() => _loading = false);
   }
 
@@ -113,6 +119,15 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   }
 
   static String _money(num v) => v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  /// الدفع بقى بوابة باي موب: createPaymentIntent(kind: istifham, id: requestId).
+  Future<bool> _payViaCheckout() => PaymentCheckoutService.instance.run(
+        context,
+        kind: PaymentCheckoutService.kindIstifham,
+        id: widget.requestId,
+        meta: {'offerId': widget.offerId},
+        title: 'دفع الاستفهام',
+      );
 
   Future<Map<String, dynamic>> _pay({required bool approvedSession}) async {
     final res = await FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('payIstifham').call<Map<String, dynamic>>({
@@ -151,6 +166,62 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   }
 
   Future<void> _confirm() async {
+    // المحفظة رجعت: الدفع من الرصيد بيمشي على المسار القديم، وغير كده بوابة الدفع.
+    if (_isBalance) return _payWithBalance();
+    if (mounted) {
+      setState(() => _busy = true);
+      final paid = await _payViaCheckout();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (paid) {
+        Navigator.pop(context, true);
+      }
+    }
+  }
+
+  // ignore: unused_element
+  /// الدفع من رصيد المحفظة: `payFromWallet {service:'istifham', refId: requestId, meta:{offerId}}`.
+  Future<void> _payWithBalance() async {
+    setState(() {
+      _busy = true;
+      _msg = null;
+      _info = null;
+    });
+    try {
+      final bal = await PaymentCheckoutService.instance.payFromWallet(
+        service: 'istifham',
+        refId: widget.requestId,
+        meta: {'offerId': widget.offerId},
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (bal == null) {
+        setState(() => _msg = 'الدفع من الرصيد ما تمّش. جرّب تاني.');
+        return;
+      }
+      setState(() => _info = 'تم الدفع من رصيد المحفظة وتأكيد الجلسة.');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم الدفع من رصيد المحفظة.')),
+      );
+      Navigator.pop(context, true);
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      final m = (e.message ?? '').trim();
+      setState(() {
+        _busy = false;
+        _msg = m.isEmpty ? 'تعذر الدفع (${e.code})' : m;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _msg = '$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmLegacy() async {
     if (!_isBalance) {
       if (_method.isEmpty) {
         setState(() => _msg = 'اختر طريقة الدفع');
@@ -337,19 +408,21 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       Text('سعر الاستفهام: ${_money(_price)} ج.م', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
       const SizedBox(height: 12),
-      RadioListTile<String>(
-        contentPadding: EdgeInsets.zero,
-        value: 'balance',
-        groupValue: _method,
-        onChanged: _busy ? null : (v) => setState(() { _method = v!; _msg = null; }),
-        title: const Text('رصيد المحفظة'),
-        subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
-      ),
+      if (kShowWalletPayments)
+        RadioListTile<String>(
+          contentPadding: EdgeInsets.zero,
+          value: 'balance',
+          groupValue: _method,
+          onChanged: _busy ? null : (v) => setState(() { _method = v!; _msg = null; }),
+          title: const Text('رصيد المحفظة'),
+          subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
+        ),
       const SizedBox(height: 4),
       const Text('أو ادفع عبر بوابة الدفع', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
       const SizedBox(height: 8),
       if (_methods.isEmpty)
-        const Text('لا توجد وسائل دفع مفعّلة حاليًا.', style: TextStyle(fontSize: 13, height: 1.6))
+        const Text('الدفع غير متاح حاليًا — مفيش وسيلة دفع مفعّلة.',
+            style: TextStyle(fontSize: 13, height: 1.6, fontWeight: FontWeight.w700))
       else
         AbsorbPointer(
           absorbing: _busy,

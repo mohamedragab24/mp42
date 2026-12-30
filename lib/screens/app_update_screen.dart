@@ -52,6 +52,8 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
   bool _starting = false;
   bool _autoInstallTried = false;
   String? _error;
+  String? _info;
+  int _autoRetries = 0;
 
   @override
   void initState() {
@@ -93,11 +95,52 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
           if (wasActive != UpdateDownloadStatus.completed) _onCompleted();
         } else if (s.status == UpdateDownloadStatus.failed) {
           _poll?.cancel();
+          // بدل ما المستخدم يدوس «استكمال» كل شوية: بنعيد المحاولة لوحدنا.
+          _scheduleAutoRetry();
         } else if (!s.isActive) {
           _poll?.cancel();
         }
       } catch (_) {
         _poll?.cancel();
+      }
+    });
+  }
+
+  /// إعادة محاولة تلقائية بعد فشل التنزيل (٣ محاولات، كل واحدة بعد ٤ ثواني).
+  /// بعد كده بنسيب الزرار للمستخدم ونوضّح سبب الفشل اللي رجع من الخدمة.
+  void _scheduleAutoRetry() {
+    if (!mounted || _autoRetries >= 3) {
+      if (mounted && _state.status == UpdateDownloadStatus.failed) {
+        setState(() => _error = _state.error == null || _state.error!.isEmpty
+            ? 'التنزيل فشل ٣ مرات. اتأكد من الإنترنت وجرّب تاني.'
+            : 'التنزيل فشل: ${_state.error}');
+      }
+      return;
+    }
+    _autoRetries++;
+    final n = _autoRetries;
+    setState(() => _info = 'التنزيل اتقطع — بنعيد المحاولة تلقائيًا ($n/3)...');
+    Timer(const Duration(seconds: 4), () async {
+      if (!mounted) return;
+      try {
+        final s = await _dl.resume();
+        if (!mounted) return;
+        setState(() {
+          _state = s;
+          _info = null;
+        });
+        if (s.status == UpdateDownloadStatus.downloading || s.status == UpdateDownloadStatus.paused) {
+          _startPolling();
+        } else if (s.status == UpdateDownloadStatus.completed) {
+          _onCompleted();
+        } else if (s.status == UpdateDownloadStatus.failed) {
+          _scheduleAutoRetry();
+        } else {
+          // idle: الخدمة مش حاملة حاجة → نبدأ من الأول (والملف المحفوظ بيتكمل بـRange).
+          await _start();
+        }
+      } catch (_) {
+        if (mounted) _scheduleAutoRetry();
       }
     });
   }
@@ -166,7 +209,9 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
     try {
       final u = widget.update;
 
-      final url = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
+      final rawUrl = u.directUrl.isNotEmpty ? u.directUrl : await AppUpdateService.instance.downloadUrl(u.id);
+      // حماية من روابط المانيفست المكسورة (`https://https://…`): بنظّفها قبل التنزيل.
+      final url = sanitizeDownloadUrl(rawUrl);
       if (url.trim().isEmpty) {
         setState(() {
           _starting = false;
@@ -209,6 +254,8 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
   }
 
   Future<void> _resume() async {
+    _autoRetries = 0;
+    setState(() => _info = null);
     try {
       final s = await _dl.resume();
       if (!mounted) return;
@@ -355,6 +402,10 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       const SizedBox(height: 12),
                       Text(DesktopUpdateTexts.forcedLine((u as dynamic).deadline?.toString()),
                           style: TextStyle(color: Color(0xFFFFB199), fontWeight: FontWeight.w800)),
+                    ],
+                    if (_info != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_info!, style: const TextStyle(color: Color(0xFFFFD9A0), fontWeight: FontWeight.w700)),
                     ],
                     if (_error != null) ...[
                       const SizedBox(height: 12),

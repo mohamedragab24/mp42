@@ -81,6 +81,18 @@ class GroupDetailScreen extends StatelessWidget {
                         ),
                       ),
                     if (role.isOwner) GroupPlanUsageBars(groupId: groupId),
+                    if (role.isOwner)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () => context.push('/group/$groupId/space'),
+                            icon: const Icon(Icons.cleaning_services_outlined),
+                            label: const Text('تفريغ مساحة'),
+                          ),
+                        ),
+                      ),
                     _LiveBanner(groupId: groupId, service: service),
                     Expanded(
                       child: TabBarView(
@@ -308,7 +320,16 @@ class _GroupSessionScreenState extends State<GroupSessionScreen> {
               const SizedBox(height: 12),
               if (_joining) const CircularProgressIndicator(),
               if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red))),
-              if (_recordHint) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('هذه الجلسة مسجلة تلقائيًا: يبدأ التسجيل مع الاجتماع ويُضاف إلى «الجلسات المسجلة» بعد إنهائه للجميع.', textAlign: TextAlign.center)),
+              if (_recordHint)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    // SHR-31: سياسة التسجيلات — للمراجعة الإدارية مش للأرشفة.
+                    'هذه الجلسة مسجلة تلقائيًا: يبدأ التسجيل مع الاجتماع ويُضاف إلى «الجلسات المسجلة» بعد إنهائه للجميع.\n'
+                    'التسجيل بيتحفظ لمراجعة الإدارة (شكاوى وجودة)، مش أرشيف دائم، وبيتمسح بعد المدة اللي بيحددها السيرفر.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
               const SizedBox(height: 12),
               FilledButton.icon(onPressed: _joining ? null : _join, icon: const Icon(Icons.play_arrow), label: const Text('دخول الاجتماع')),
               TextButton(onPressed: () => context.canPop() ? context.pop() : context.go('/home'), child: const Text('رجوع')),

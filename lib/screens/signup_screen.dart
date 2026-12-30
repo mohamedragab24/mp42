@@ -249,8 +249,9 @@ class _SignupScreenState extends State<SignupScreen> {
               decoration: BoxDecoration(color: const Color(0xFFFEF2F2), borderRadius: BorderRadius.circular(12)),
               child: Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w700)),
             ),
+          // SHR-13: الزر معطّل لحد ما المستخدم يوافق على الشروط (مش بس رسالة خطأ).
           ElevatedButton(
-            onPressed: _submit,
+            onPressed: _terms ? _submit : null,
             child: const Text('تسجيل'),
           ),
           TextButton(onPressed: () => context.go('/login'), child: const Text('لدي حساب بالفعل؟ تسجيل الدخول')),

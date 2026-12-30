@@ -4,6 +4,11 @@ import 'screens/my_works_screen.dart';
 import 'screens/certificates_screen.dart';
 import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
+import 'screens/account_payments_screen.dart';
+import 'screens/wallet_screen.dart';
+import 'screens/wallet_topup_screen.dart';
+import 'screens/my_complaints_screen.dart';
+import 'screens/account_withdrawals_screen.dart';
 import 'screens/device_locked_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +68,7 @@ import 'screens/group_pdf_screen.dart';
 import 'screens/group_video_screen.dart';
 import 'screens/group_quiz_screen.dart';
 import 'screens/group_manage.dart';
+import 'screens/group_space_screen.dart';
 import 'screens/course_quiz_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/offline_screen.dart';
@@ -299,13 +305,18 @@ GoRouter buildRouter() {
           title: state.uri.queryParameters['title'] ?? '',
         ),
       ),
-      // المحفظة رجعت (قرار محمد): الرصيد + الشحن عبر باي موب.
+      // المحفظة (قرار محمد): الرصيد + الشحن عبر باي موب على المنصتين.
       GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
       GoRoute(path: '/desktop-wallet-topup', builder: (context, state) => const DesktopWalletTopUpScreen()),
       GoRoute(path: '/desktop-account-payments', builder: (context, state) => const DesktopAccountPaymentsScreen()),
       GoRoute(path: '/desktop-account-withdrawals', builder: (context, state) => const DesktopAccountWithdrawalsScreen()),
-      // A-15: شحن المحفظة داخل التطبيق (بدل صفحة الويب).
+      // أندرويد: المحفظة والشحن (باي موب) + الدفتر والشكاوى.
+      GoRoute(path: '/wallet', builder: (context, state) => const WalletScreen()),
+      GoRoute(path: '/wallet/topup', builder: (context, state) => const WalletTopUpScreen()),
       GoRoute(path: '/wallet-topup', builder: (context, state) => const WalletTopUpScreen()),
+      GoRoute(path: '/account/payments', builder: (context, state) => const AccountPaymentsScreen()),
+      GoRoute(path: '/account/withdrawals', builder: (context, state) => const AccountWithdrawalsScreen()),
+      GoRoute(path: '/account/complaints', builder: (context, state) => const MyComplaintsScreen()),
       GoRoute(path: '/desktop-admin', builder: (context, state) => const DesktopAdminScreen()),
       GoRoute(path: '/desktop-identity', builder: (context, state) => const DesktopIdentityScreen()),
       GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
@@ -330,6 +341,8 @@ GoRouter buildRouter() {
       GoRoute(path: '/identity-verification', builder: (context, state) => const IdentityVerificationScreen()),
       GoRoute(path: '/group/:id/live-credit', builder: (context, state) => LiveSessionCreditScreen(groupId: state.pathParameters['id'] ?? '')),
       GoRoute(path: '/group/:id/subscription', builder: (context, state) => GroupSubscriptionScreen(groupId: state.pathParameters['id'] ?? '')),
+      // AND-18: تفريغ مساحة المجموعة (المالك).
+      GoRoute(path: '/group/:gid/space', builder: (context, state) => GroupSpaceScreen(groupId: state.pathParameters['gid'] ?? '')),
       GoRoute(path: '/support-chat', builder: (context, state) => const SupportChatScreen()),
       GoRoute(path: '/edit-owner-name', builder: (context, state) => EditOwnerNameScreen(currentName: (state.extra as String?) ?? '')),
       // شاشات سطح المكتب (ويندوز): بتقرا من دوال السيرفر بدل Firestore.

@@ -27,6 +27,8 @@ class DownloadItem {
   final String filePath;
   final int sizeBytes;
   final int downloadedAtMs;
+  /// AND-10/AND-13: آخر لحظة مسموح فيها بالملف (من صلاحية الكورس). 0 = مفتوح.
+  final int expiresAtMs;
 
   /// DSK-08: آخر لحظة الصلاحية كانت سارية فيها (٠ = مفيش انتهاء).
   final int expiresAtMs;
@@ -71,6 +73,8 @@ class DownloadItem {
         expiresAtMs: (m['expiresAtMs'] is num) ? (m['expiresAtMs'] as num).toInt() : 0,
       );
 
+  bool get expired => expiresAtMs > 0 && DateTime.now().millisecondsSinceEpoch >= expiresAtMs;
+
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
     final mb = sizeBytes / (1024 * 1024);
@@ -85,12 +89,9 @@ class DownloadService {
   static String keyForCourse(String courseId, String lessonId) => 'course:$courseId:$lessonId';
   static String keyForGroup(String groupId, String videoId) => 'group:$groupId:$videoId';
 
-  /// DSK-01: جذر التخزين. على ويندوز مجلد دعم التطبيق (مش Documents)، وعلى
-  /// المنصات التانية زي ما كان (Documents) عشان سلوك الموبايل ما يتغيّرش.
-  Future<Directory> _root() async {
-    if (Platform.isWindows) return getApplicationSupportDirectory();
-    return getApplicationDocumentsDirectory();
-  }
+  /// جذر التخزين: مساحة التطبيق الداخلية (Application Support) على كل المنصات —
+  /// مش مجلد المستخدم العام. (ويندوز: DSK-01 · أندرويد: AND-13)
+  Future<Directory> _root() async => getApplicationSupportDirectory();
 
   Future<Directory> _dir(String uid) async {
     final root = await _root();
@@ -289,7 +290,7 @@ class DownloadService {
   ///
   /// [entitledCourseIds] لازم تكون جاية من السيرفر بنجاح (مش من كاش فاشل)،
   /// عشان ما نمسحش تحميلات مشروعها شغّال.
-  Future<int> purgeExpired(String uid, {required Set<String> entitledCourseIds}) async {
+  Future<int> purgeExpired(String uid, {Set<String>? entitledCourseIds}) async {
     final idx = await _index(uid);
     final now = DateTime.now().millisecondsSinceEpoch;
     final remove = <String>[];
@@ -298,7 +299,8 @@ class DownloadService {
       if (v is! Map) continue;
       final item = DownloadItem.fromMap(v);
       final expired = item.expiresAtMs > 0 && now >= item.expiresAtMs;
-      final notEntitled = item.kind == 'course' && !entitledCourseIds.contains(item.refId);
+      final ids = entitledCourseIds;
+      final notEntitled = ids != null && item.kind == 'course' && !ids.contains(item.refId);
       if (expired || notEntitled) remove.add(entry.key);
     }
     for (final k in remove) {
@@ -313,6 +315,14 @@ class DownloadService {
     }
     if (remove.isNotEmpty) await _saveIndex(uid, idx);
     return remove.length;
+
+  /// AND-13: مسح كل تنزيلات الحساب (الخروج من الحساب أو انتهاء الصلاحية).
+  Future<void> purgeAll(String uid) async {
+    try {
+      final d = await _dir(uid);
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+  }
   }
 
   Future<void> delete(String uid, String key) async {

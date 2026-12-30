@@ -10,6 +10,9 @@ import '../services/group_plan_service.dart';
 import '../services/payment_receipt_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/group_plan_usage.dart';
+import '../services/payment_flags.dart';
+import '../services/payment_checkout_service.dart';
+import '../widgets/action_button.dart';
 import '../widgets/identity_gate.dart';
 import '../widgets/payment_method_picker.dart';
 
@@ -136,12 +139,22 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
     setState(() => _walletBusyPlanId = planId);
     try {
       final sameOrNew = _currentPlanId.isEmpty || _isCurrentTier(t);
-      final r = sameOrNew
-          ? await GroupPlanService.instance.subscribe(groupId: widget.groupId, planId: planId)
-          : await GroupPlanService.instance.upgrade(groupId: widget.groupId, planId: planId);
+      // الدفع من الرصيد بقى عبر payFromWallet (السعر على السيرفر).
+      final bal = await PaymentCheckoutService.instance.payFromWallet(
+        service: sameOrNew ? 'group_plan' : 'group_tier',
+        refId: widget.groupId,
+        meta: {'planId': planId},
+      );
       if (!mounted) return;
-      final price = r.price == null ? '' : ' بمبلغ ${_money(r.price!)} ج.م';
-      final end = r.periodEnd.trim();
+      if (bal == null) {
+        setState(() => _walletBusyPlanId = '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الدفع من الرصيد ما تمّش. جرّب تاني.')),
+        );
+        return;
+      }
+      final price = ' بمبلغ ${_money(_price(t))} ج.م';
+      final end = '';
       setState(() => _walletBusyPlanId = '');
       bumpGroupUsage();
       await _load();
@@ -162,17 +175,184 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
   }
 
   Future<void> _openGateway(Map<String, dynamic> t) async {
-    final paid = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (c) => _GatewayDialog(groupId: widget.groupId, tier: t),
+    // الدفع بقى بوابة باي موب: checkout من السيرفر ومراقبة الحالة.
+    final paid = await PaymentCheckoutService.instance.run(
+      context,
+      kind: PaymentCheckoutService.kindGroupTier,
+      id: (t['id'] ?? '').toString(),
+      meta: {'groupId': widget.groupId},
+      title: 'اشتراك المجموعة',
     );
-    if (paid == true && mounted) {
+    if (paid && mounted) {
       bumpGroupUsage();
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تفعيل الاشتراك.')));
       }
+    }
+  }
+
+  bool _renewBusy = false;
+  bool _deleteBusy = false;
+
+  /// SHR-42: التجديد يدوي — عملية دفع جديدة (group_plan) عبر بوابة الدفع.
+  Future<void> _renewNow() async {
+    setState(() => _renewBusy = true);
+    final paid = await PaymentCheckoutService.instance.run(
+      context,
+      kind: PaymentCheckoutService.kindGroupPlan,
+      id: widget.groupId,
+      title: 'تجديد الاشتراك',
+    );
+    if (!mounted) return;
+    setState(() => _renewBusy = false);
+    if (paid) {
+      bumpGroupUsage();
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تجديد الاشتراك.')));
+      }
+    }
+  }
+
+  /// SHR-42: «حذف وإنهاء المجموعة» — تأكيد مزدوج: رسالة تحذير، وبعدها كتابة اسم المجموعة.
+  Future<void> _deleteGroupForever() async {
+    String name = '';
+    try {
+      final doc = await FirebaseFirestore.instance.collection('groups').doc(widget.groupId).get();
+      name = (doc.data()?['name'] ?? doc.data()?['title'] ?? '').toString().trim();
+    } catch (_) {}
+
+    final first = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف المجموعة'),
+        content: const Text('سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلها نهائيًا — هل تريد المتابعة؟',
+            style: TextStyle(height: 1.6)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('متابعة')),
+        ],
+      ),
+    );
+    if (first != true || !mounted) return;
+
+    final ctrl = TextEditingController();
+    final second = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد نهائي'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name.isEmpty ? 'اكتب كلمة «حذف» للتأكيد:' : 'اكتب اسم المجموعة «$name» للتأكيد:',
+              style: const TextStyle(height: 1.6)),
+          const SizedBox(height: 8),
+          TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'التأكيد')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(
+            onPressed: () {
+              final typed = ctrl.text.trim();
+              final ok = name.isEmpty ? typed == 'حذف' : typed == name;
+              Navigator.pop(ctx, ok);
+            },
+            child: const Text('احذف نهائيًا'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (second != true || !mounted) return;
+
+    setState(() => _deleteBusy = true);
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('deleteGroup')
+          .call<Map<String, dynamic>>({'groupId': widget.groupId});
+      bumpGroupUsage();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف المجموعة.')));
+        Navigator.of(context).pop();
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذر حذف المجموعة (${e.code})' : e.message!.trim())),
+        );
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر حذف المجموعة')));
+    } finally {
+      if (mounted) setState(() => _deleteBusy = false);
+    }
+  }
+
+  /// SHR-23: إضافة مساحة شهرية 10 جيجا بـ25 جنيه. النداء على دالة واحدة في مكان واحد.
+  static const int _addonGb = 10;
+  static const int _addonEgp = 25;
+  bool _addonBusy = false;
+
+  Widget _storageAddonCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        const Icon(Icons.storage_outlined, color: AppColors.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('مساحة إضافية $_addonGb جيجا', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            Text('$_addonEgp جنيه شهريًا — بتتضاف لسعة المجموعة وتتجدد مع الاشتراك.',
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.6)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _addonBusy ? null : _addStorageAddon,
+          child: _addonBusy
+              ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('أضف مساحة'),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _addStorageAddon() async {
+    setState(() => _addonBusy = true);
+    try {
+      final paid = await PaymentCheckoutService.instance.run(
+        context,
+        kind: PaymentCheckoutService.kindStorageAddon,
+        id: widget.groupId,
+        title: 'مساحة إضافية',
+      );
+      if (!paid) {
+        if (mounted) setState(() => _addonBusy = false);
+        return;
+      }
+      bumpGroupUsage();
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تمت إضافة المساحة — الأرقام اتحدّثت من السيرفر.')),
+        );
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text((e.message ?? '').trim().isEmpty ? 'تعذرت إضافة المساحة (${e.code})' : e.message!.trim())),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذرت إضافة المساحة')));
+      }
+    } finally {
+      if (mounted) setState(() => _addonBusy = false);
     }
   }
 
@@ -210,14 +390,24 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
             child: Text('الفترة الحالية تنتهي: $end', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ));
         }
-        final r = _tierById(_renewPlanId);
-        if (r != null && _renewPlanId != _currentPlanId) {
-          out.add(Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text('التجديد التلقائي على: ${_students(r)} طالب • ${_gbLabel(_gb(r))} جيجا',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-          ));
-        }
+        // SHR-42: التجديد يدوي بالكامل — مفيش خصم تلقائي ومفيش «إلغاء تجديد».
+        // البديل: «جدّد الاشتراك» (دفع جديد) و«حذف وإنهاء المجموعة» (للمالك فقط).
+        out.add(Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Wrap(spacing: 10, runSpacing: 8, children: [
+            ActionButton(
+              label: 'جدّد الاشتراك',
+              detail: 'دفعة جديدة بنفس الشريحة',
+              onPressed: _renewBusy ? null : _renewNow,
+            ),
+            ActionButton(
+              label: 'احذف المجموعة',
+              detail: 'حذف نهائي بكل محتواها',
+              filled: false,
+              onPressed: _deleteBusy ? null : _deleteGroupForever,
+            ),
+          ]),
+        ));
       } else if (!_isWarningState) {
         out.add(_notice('مفيش شريحة مدفوعة على المجموعة. اختر شريحة وابدأ الاشتراك.', const Color(0xFFEAF3FF), const Color(0xFF1D4E89)));
       }
@@ -244,6 +434,8 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
               ..._statusWidgets(),
               const SizedBox(height: 6),
               GroupPlanUsageBars(groupId: widget.groupId, margin: EdgeInsets.zero),
+              const SizedBox(height: 10),
+              _storageAddonCard(),
               const SizedBox(height: 14),
               const Text('الشرائح المتاحة', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
               if (_discountPct > 0)
@@ -296,23 +488,25 @@ class _GroupSubscriptionScreenState extends State<GroupSubscriptionScreen> {
           const SizedBox(height: 2),
           Text('${_students(t)} طالب • ${_gbLabel(_gb(t))} جيجا تخزين', style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: anyBusy ? null : () => _openGateway(t),
-              child: Text('ادفع عبر بوابة الدفع (${_money(_price(t))} ج.م + إضافات)'),
-            ),
+          // SHR-32: نص الزر 2–3 كلمات، والسعر/التفاصيل سطر أصغر تحته.
+          ActionButton(
+            label: 'ادفع',
+            detail: 'عبر بوابة الدفع — ${_money(_price(t))} ج.م + إضافات',
+            onPressed: anyBusy ? null : () => _openGateway(t),
           ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: anyBusy ? null : () => _payWallet(t),
-              child: busy
-                  ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(_walletLabel(t)),
+          // SHR-41: زر «الدفع من رصيد المحفظة» اتشال — الدفع من بوابة الدفع بس.
+          if (kShowWalletPayments) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: anyBusy ? null : () => _payWallet(t),
+                child: busy
+                    ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(_walletLabel(t)),
+              ),
             ),
-          ),
+          ],
         ]),
       ),
     );

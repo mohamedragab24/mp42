@@ -39,6 +39,27 @@ class AppUpdateInfo {
   });
 }
 
+/// تنظيف رابط التنزيل قبل استخدامه.
+/// المانيفست على R2 خرج مرة بروابط `https://https://…`، فالتنزيل كان بيفشل فورًا
+/// (host اسمه «https») والتطبيق كان بيقعد يقول للمستخدم «استكمال التنزيل» للأبد.
+/// بنشيل أي تكرار للسكيم في الأول، وبنضيف https لو الرابط ناقصه سكيم.
+String sanitizeDownloadUrl(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return s;
+  final scheme = RegExp(r'^(https?://)', caseSensitive: false);
+  final wasHttp = s.toLowerCase().startsWith('http://');
+  var guard = 0;
+  while (scheme.hasMatch(s) && guard++ < 10) {
+    s = s.replaceFirst(scheme, '');
+  }
+  if (s.isEmpty) return '';
+  // مسار فيه «//» في أوله بعد شيل السكيم (ناتج عن التكرار) بيتشال
+  while (s.startsWith('//')) {
+    s = s.substring(2);
+  }
+  return (wasHttp ? 'http://' : 'https://') + s;
+}
+
 class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
@@ -86,6 +107,7 @@ class AppUpdateService {
         sha = entrySha(entry);
         size = entrySize(entry);
       }
+      link = sanitizeDownloadUrl(link);
       if (code <= 0 || link.isEmpty) return null;
 
       final info = await PackageInfo.fromPlatform();
@@ -422,6 +444,6 @@ class AppUpdateService {
     final res = await FirebaseFunctions.instance
         .httpsCallable('getAppUpdateDownloadUrl')
         .call({'id': updateId, 'abis': await _abis()});
-    return (res.data as Map)['url'].toString();
+    return sanitizeDownloadUrl((res.data as Map)['url'].toString());
   }
 }
