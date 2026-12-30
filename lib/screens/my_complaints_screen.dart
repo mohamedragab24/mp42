@@ -43,16 +43,29 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
       _error = null;
     });
     var items = <Map<String, dynamic>>[];
+    var callableOk = false;
+    String callableErr = '';
     try {
       final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('getMyComplaints')
           .call<Map<String, dynamic>>({});
-      final raw = res.data['rows'] ?? res.data['items'];
+      callableOk = true;
+      // السيرفر بيرجّع القايمة في واحد من المفاتيح دي — بنقرا الكل بدل ما نقع
+      // على قراءة Firestore مباشرة (اللي القواعد بترفضها دلوقتي).
+      final raw = res.data['rows'] ??
+          res.data['items'] ??
+          res.data['complaints'] ??
+          res.data['list'] ??
+          res.data['data'];
       if (raw is List) {
         items = raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
       }
+    } on FirebaseFunctionsException catch (e) {
+      callableErr = (e.message ?? '').trim();
     } catch (_) {}
-    if (items.isEmpty) {
+    // الاحتياطي بالقراءة المباشرة للمكالمة اللي فشلت بس — لو الدالة نجحت
+    // والقايمة فاضية، معناها «مفيش شكاوى» مش خطأ.
+    if (!callableOk) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid != null) {
         try {
@@ -63,7 +76,9 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
               .get();
           items = snap.docs.map((d) => <String, dynamic>{...d.data(), 'id': d.id}).toList();
         } catch (e) {
-          _error = 'تعذر تحميل الشكاوى: $e';
+          _error = callableErr.isNotEmpty
+              ? callableErr
+              : 'تعذر تحميل الشكاوى. جرّب تاني بعد شوية.';
         }
       }
     }
