@@ -386,6 +386,13 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
                       ],
                       const SizedBox(height: 12),
                     ],
+                    // سبب الفشل الحقيقي (رد السيرفر / انقطاع الشبكة) — من غيره المستخدم
+                    // كان بيشوف «تعذر التنزيل» وبس ويدوس «استكمال» من غير ما يعرف ليه.
+                    if (s.status == UpdateDownloadStatus.failed && (s.error ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(s.error!.trim(),
+                          style: const TextStyle(color: Color(0xFFFFB199), fontWeight: FontWeight.w700, fontSize: 13)),
+                    ],
                     ..._buttons(u),
                   ]),
                 ),
@@ -441,8 +448,9 @@ class _AppUpdateScreenState extends State<AppUpdateScreen> {
       label = 'تثبيت التحديث';
       onTap = _install;
     } else if (s.status == UpdateDownloadStatus.failed) {
+      // التنزيل فشل (مش متوقف مؤقتًا)، فالنص «إعادة المحاولة» مش «استكمال».
       icon = Icons.refresh_rounded;
-      label = 'استكمال التنزيل';
+      label = 'إعادة المحاولة';
       onTap = _resume;
     } else {
       icon = Icons.system_update_rounded;

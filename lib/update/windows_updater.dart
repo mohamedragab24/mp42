@@ -27,6 +27,17 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
     '/NORESTART',
   ];
 
+  /// إعادات تلقائية قبل ما نقول للمستخدم إن التنزيل فشل: المحاولة الأولى + 4 إعادات.
+  /// كان التنزيل بيقطع (شبكة بطيئة/اتصال قفل) فالمستخدم كان بيلاقي زرار
+  /// «استكمال التنزيل» ويدوسه بنفسه كل شوية. دلوقتي بنكمل لوحدنا من نفس النقطة.
+  static const int maxAttempts = 5;
+
+  /// لو مفيش بايت نزل خلال المدة دي نعتبر الاتصال مات (مش بنستنى للأبد).
+  static const Duration stallTimeout = Duration(seconds: 60);
+
+  /// أول فترة انتظار بين المحاولات، وبتتضاعف بعدها (2s, 4s, 8s, 16s).
+  static const Duration firstBackoff = Duration(seconds: 2);
+
   UpdateDownloadState _state = const UpdateDownloadState();
   http.Client? _client;
   bool _paused = false;
@@ -190,34 +201,134 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
     return 'started';
   }
 
+  /// رابط التحديث بييجي من المانيفست، ووصل من السيرفر رابط مكرّر السكيم
+  /// (`https://https://...`) فالتنزيل كان بيفشل فورًا ويفضل يعرض «استكمال التنزيل».
+  /// بنصلّح الشكل هنا كمان عشان التحديث يوصل حتى لو المانيفست اتكتب غلط.
+  static Uri? parseDownloadUrl(String raw) {
+    var s = raw.trim();
+    for (var i = 0; i < 3; i++) {
+      final lower = s.toLowerCase();
+      if (lower.startsWith('https://https://') || lower.startsWith('https://http://')) {
+        s = s.substring('https://'.length);
+      } else if (lower.startsWith('http://https://') || lower.startsWith('http://http://')) {
+        s = s.substring('http://'.length);
+      } else {
+        break;
+      }
+    }
+    final u = Uri.tryParse(s);
+    if (u == null) return null;
+    if (u.scheme != 'http' && u.scheme != 'https') return null;
+    final host = u.host;
+    if (host.isEmpty) return null;
+    if (!host.contains('.') && host != 'localhost') return null;
+    return u;
+  }
+
+  static String _httpMessage(int code) {
+    if (code == 401 || code == 403) {
+      return 'رابط التحديث مش متاح ($code). الملف ممكن يكون اتنقل — كلّم الدعم.';
+    }
+    if (code == 404 || code == 410) {
+      return 'ملف التحديث مش موجود على السيرفر ($code). كلّم الدعم.';
+    }
+    return 'السيرفر رد $code';
+  }
+
+  void _fail(File file, int versionCode, int total, String message) {
+    _state = UpdateDownloadState(
+      status: UpdateDownloadStatus.failed,
+      bytes: _state.bytes,
+      total: _state.total > 0 ? _state.total : total,
+      path: file.path,
+      versionCode: versionCode,
+      error: message,
+    );
+  }
+
+  static String _reason(Object? e) {
+    if (e is TimeoutException) return 'الشبكة بطيئة والتنزيل وقف';
+    if (e is SocketException) return 'مفيش اتصال بالسيرفر';
+    if (e is HttpException) return 'الاتصال بالسيرفر اتقطع';
+    final t = (e?.toString() ?? '').trim();
+    if (t.isEmpty) return 'سبب غير معروف';
+    return t.length > 120 ? t.substring(0, 120) : t;
+  }
+
   Future<void> _run({required File file, required int versionCode, required int total}) async {
+    final uri = parseDownloadUrl(_url);
+    if (uri == null) {
+      _fail(file, versionCode, total, 'رابط التحديث غير صالح. كلّم الدعم.');
+      return;
+    }
+    Object? lastError;
+    String? lastMessage;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (_paused || _cancelled) return;
+      try {
+        final r = await _attempt(uri: uri, file: file, versionCode: versionCode, total: total);
+        if (r == null) return; // خلص، أو اتوقف مؤقتًا، أو اتلغى
+        lastMessage = r.message;
+        if (!r.retryable) {
+          _fail(file, versionCode, total, r.message);
+          return;
+        }
+      } catch (e) {
+        if (_cancelled || _paused) return;
+        lastError = e;
+        lastMessage = _reason(e);
+      }
+      if (_paused || _cancelled) return;
+      if (attempt == maxAttempts) break;
+      _state = UpdateDownloadState(
+        status: UpdateDownloadStatus.downloading,
+        bytes: _state.bytes,
+        total: _state.total > 0 ? _state.total : total,
+        path: file.path,
+        versionCode: versionCode,
+        error: 'بنعيد المحاولة تلقائيًا ($attempt/$maxAttempts)…',
+      );
+      await Future<void>.delayed(firstBackoff * (1 << (attempt - 1)));
+    }
+    _fail(file, versionCode, total, 'تعذر تنزيل التحديث بعد $maxAttempts محاولات: ${lastMessage ?? _reason(lastError)}');
+  }
+
+  /// محاولة تنزيل واحدة. بترجع null لو خلصت/اتوقفت، وإلا سبب الفشل وهل يتكرر.
+  Future<_AttemptResult?> _attempt({
+    required Uri uri,
+    required File file,
+    required int versionCode,
+    required int total,
+  }) async {
+    var start = 0;
+    if (await file.exists()) start = await file.length();
+    // ملف أكبر من الحجم المتوقع = تنزيل قديم/تالف، فبنبدأ من الأول.
+    if (_expectedSize > 0 && start > _expectedSize) {
+      try {
+        await file.delete();
+      } catch (_) {}
+      start = 0;
+    }
+    final req = http.Request('GET', uri);
+    if (start > 0) req.headers['Range'] = 'bytes=$start-';
+    final client = http.Client();
+    _client = client;
     try {
-      var start = 0;
-      if (await file.exists()) start = await file.length();
-      final req = http.Request('GET', Uri.parse(_url));
-      if (start > 0) req.headers['Range'] = 'bytes=$start-';
-      final client = http.Client();
-      _client = client;
-      final res = await client.send(req);
+      final res = await client.send(req).timeout(const Duration(seconds: 60));
       if (res.statusCode != 200 && res.statusCode != 206) {
-        _client = null;
-        _state = UpdateDownloadState(
-          status: UpdateDownloadStatus.failed,
-          bytes: start,
-          total: total,
-          path: file.path,
-          versionCode: versionCode,
-          error: 'رد السيرفر ${res.statusCode}',
-        );
-        return;
+        final retryable = res.statusCode >= 500 || res.statusCode == 408 || res.statusCode == 429;
+        return _AttemptResult(_httpMessage(res.statusCode), retryable: retryable);
       }
       final append = start > 0 && res.statusCode == 206;
       if (!append) start = 0;
+      final expectedTotal = _expectedSize > 0
+          ? _expectedSize
+          : (total > 0 ? total : start + (res.contentLength ?? 0));
       final raf = await file.open(mode: append ? FileMode.append : FileMode.write);
       var written = start;
-      final expectedTotal = total > 0 ? total : res.contentLength ?? 0;
       try {
-        await for (final chunk in res.stream) {
+        // timeout على الـstream: لو الاتصال سكت أكتر من stallTimeout بنقطع ونعيد.
+        await for (final chunk in res.stream.timeout(stallTimeout)) {
           if (_paused || _cancelled) break;
           await raf.writeFrom(chunk);
           written += chunk.length;
@@ -231,9 +342,8 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
         }
       } finally {
         await raf.close();
-        _client = null;
       }
-      if (_cancelled) return;
+      if (_cancelled) return null;
       if (_paused) {
         _state = UpdateDownloadState(
           status: UpdateDownloadStatus.paused,
@@ -242,7 +352,11 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
           path: file.path,
           versionCode: versionCode,
         );
-        return;
+        return null;
+      }
+      // ناقص؟ يبقى الاتصال قطع في النص — منعيد من نفس النقطة.
+      if (expectedTotal > 0 && written < expectedTotal) {
+        return _AttemptResult('التنزيل اتقطع عند $written من $expectedTotal بايت');
       }
       // التحقق قبل ما نعتبر التنزيل مكتمل: الحجم والبصمة من مستند التحديث.
       final v = await UpdateVerifier.verify(
@@ -251,18 +365,12 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
         expectedSha256: _expectedSha256,
       );
       if (!v.ok) {
+        // البصمة مش مطابقة = الملف تالف. بنمسحه ونحاول تاني من الأول.
         try {
           await file.delete();
         } catch (_) {}
-        _state = UpdateDownloadState(
-          status: UpdateDownloadStatus.failed,
-          bytes: 0,
-          total: expectedTotal,
-          path: file.path,
-          versionCode: versionCode,
-          error: v.reason,
-        );
-        return;
+        final why = (v.reason ?? '').trim();
+        return _AttemptResult('الملف المنزّل مش مطابق${why.isEmpty ? '' : ' ($why)'}');
       }
       _state = UpdateDownloadState(
         status: UpdateDownloadStatus.completed,
@@ -271,17 +379,17 @@ class WindowsUpdateDownloader implements UpdateDownloaderBase {
         path: file.path,
         versionCode: versionCode,
       );
-    } catch (e) {
+      return null;
+    } finally {
       _client = null;
-      if (_cancelled) return;
-      _state = UpdateDownloadState(
-        status: _paused ? UpdateDownloadStatus.paused : UpdateDownloadStatus.failed,
-        bytes: _state.bytes,
-        total: _state.total,
-        path: file.path,
-        versionCode: versionCode,
-        error: _paused ? null : 'تعذر إكمال التنزيل',
-      );
+      client.close();
     }
   }
+}
+
+/// نتيجة محاولة تنزيل واحدة.
+class _AttemptResult {
+  final String message;
+  final bool retryable;
+  const _AttemptResult(this.message, {this.retryable = true});
 }
