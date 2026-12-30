@@ -285,7 +285,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       ),
       const SizedBox(height: 16),
       _section('قبل ما تحذف', const [
-        '• لازم رصيد المحفظة يكون صفر، ومفيش طلب سحب أو شحن قيد التنفيذ.',
+        '• لازم ميكونش فيه طلب سحب قيد التنفيذ.',
         '• لازم تسدد أي مديونية أو مستحقات عليك للمنصة أو للمُفَهِّمين، ويتفصل في أي طلب استرداد معلّق قبل الحذف.',
         '• لازم تقفل مجموعاتك النشطة، وتنهي أي استفهام أو جلسة شغالة، ومفيش كورس منشور عليه مشتريات أو شكوى مفتوحة.',
         '• بعد الحذف مفيش استرداد للكورسات أو الاشتراكات اللي اشتريتها، ومفيش رجوع للحساب ولا لبياناته.',
@@ -310,7 +310,6 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
       ],
       if (_balance > 0) ...[
         const SizedBox(height: 10),
-        Text('رصيد المحفظة الحالي: ${_balance.toStringAsFixed(2)} جنيه', style: const TextStyle(fontWeight: FontWeight.w700)),
       ],
       if (_warnings.isNotEmpty) ...[
         const SizedBox(height: 12),

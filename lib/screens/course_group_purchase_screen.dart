@@ -439,8 +439,8 @@ class _CourseGroupPurchaseScreenState extends State<CourseGroupPurchaseScreen> {
                                 _receipt = null;
                                 _msg = null;
                               }),
-                      title: const Text('رصيد المحفظة'),
-                      subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
+                      title: const Text('بوابة الدفع'),
+                      subtitle: const Text('الدفع أونلاين'),
                     ),
                     if (_methods.isNotEmpty)
                       AbsorbPointer(
