@@ -395,24 +395,38 @@ jobs:
           gh release view $tag --json tagName,assets | Out-File -FilePath release-info.json -Encoding utf8
           Get-Content release-info.json
 
-      # W-53: نشر مانيفست التحديث على الدومين. بيتفعّل أول ما سرّ الرفع يتحط،
-      # ومن غير سر بيسجّل تحذير والبناء بيكمّل عادي.
-      - name: Publish desktop/latest.json
-        # بناء تشخيصي (publish_manifest=false) مبيلمسش المانيفست المنشور، لأن
-        # الملف اللي بيطلع منه مابيترفعش كريل فأي بصمة جديدة هتبقى مش مطابقة.
+      # W-53 + قرار محمد: المانيفست + الملف بيتنشر على R2 مباشرة بالتوكن
+      # (X-Publish-Token)، مش على /api/releases/manifest اللي مش موجود.
+      - name: Publish installer + desktop/latest.json to R2
+        # بناء تشخيصي (publish_manifest=false) مبيلمسش المانيفست المنشور.
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_manifest }}
         shell: pwsh
         env:
-          MANIFESTS_KEY: ${{ secrets.MANIFESTS_KEY }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
           $exe = Get-ChildItem windows\Output\FahemtSetup-*.exe | Select-Object -First 1
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+').Matches[0].Groups[1].Value)
           $build = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*[0-9.]+\+([0-9]+)').Matches[0].Groups[1].Value)
+          $base = 'https://fahmny-r2.mohamedragabewiess.workers.dev'
+          if ([string]::IsNullOrWhiteSpace($env:PUBLISH_TOKEN)) {
+            Write-Error 'PUBLISH_TOKEN مش موجود في secrets: الملف والمانيفست ماترفعوش.'
+            exit 1
+          }
+          $headers = @{ 'X-Publish-Token' = $env:PUBLISH_TOKEN }
+          $exeKey = "apps/windows/fahemt-$ver-setup.exe"
+          $exeUrl = "$base/$exeKey"
+          try {
+            Invoke-WebRequest -Method Put -Uri $exeUrl -Headers $headers -InFile $exe.FullName -ContentType 'application/octet-stream' | Out-Null
+          } catch {
+            Write-Error "رفع الملف على R2 فشل: $($_.Exception.Message)"
+            exit 1
+          }
+          Write-Host "installer uploaded: $exeKey ($($exe.Length) bytes)"
           $json = [ordered]@{
             versionName = $ver
             versionCode = [int]$build
-            url         = "https://github.com/mohamedragab24/mp42/releases/download/build-$build-windows/$($exe.Name)"
+            url         = $exeUrl
             sha256      = $hash
             size        = $exe.Length
             notes       = "تحديث فهمت $ver لويندوز"
@@ -421,22 +435,15 @@ jobs:
           }
           $json | ConvertTo-Json | Out-File -FilePath desktop-latest.json -Encoding utf8
           Get-Content desktop-latest.json
-          # الفشل هنا لازم يفشّل البناء: نسخة مبنية ومرفوعة كـrelease بس المانيفست
-          # مش منشور = ولا عميل هيشوف التحديث، والبناء بيبان أخضر وهو مش ناشر حاجة.
-          if ([string]::IsNullOrWhiteSpace($env:MANIFESTS_KEY)) {
-            Write-Error 'MANIFESTS_KEY مش موجود: المانيفست اتولّد بس ماترفعش.'
-            exit 1
-          }
           try {
-            $res = Invoke-RestMethod -Method Post -Uri 'https://www.fahemt.online/api/releases/manifest?platform=windows' -Headers @{ 'x-manifests-key' = $env:MANIFESTS_KEY } -ContentType 'application/json' -Body (Get-Content desktop-latest.json -Raw)
-            Write-Host "manifest: $($res | ConvertTo-Json -Compress)"
+            Invoke-RestMethod -Method Put -Uri "$base/desktop/latest.json" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body (Get-Content desktop-latest.json -Raw) | Out-Null
           } catch {
             Write-Error "رفع المانيفست فشل: $($_.Exception.Message)"
             exit 1
           }
-          # تأكيد إن السيرفر خزّن نفس الرقم اللي بنيناه، مش رقم قديم.
-          if ($null -ne $res.versionCode -and [int]$res.versionCode -ne [int]$build) {
-            Write-Error "السيرفر رجّع versionCode=$($res.versionCode) بدل $build"
+          $check = Invoke-RestMethod -Method Get -Uri "$base/desktop/latest.json"
+          if ([int]$check.versionCode -ne [int]$build) {
+            Write-Error "المانيفست المنشور versionCode=$($check.versionCode) بدل $build"
             exit 1
           }
           Write-Host "manifest published: versionCode=$build sha256=$hash"
