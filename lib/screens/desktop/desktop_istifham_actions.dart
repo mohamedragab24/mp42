@@ -7,6 +7,7 @@ import '../../data/categories_tree.dart';
 import '../../desktop/desktop_layout.dart';
 import '../../services/auth_state.dart';
 import '../../services/desktop_api_service.dart';
+import '../../desktop/istifham_restriction.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../widgets/category_picker.dart';
 
@@ -336,10 +337,15 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
               ),
             ]),
             const SizedBox(height: 20),
+            if (_restriction.isActive)
+              IstifhamRestrictionBanner(
+                restriction: _restriction,
+                extra: 'مش هينفع تقدّم عرض جديد لحد ما التقييد يخلص.',
+              ),
             Row(children: [
               FilledButton.icon(
                 key: const ValueKey('desktop-istifham-submit'),
-                onPressed: _saving ? null : _submit,
+                onPressed: (_saving || _restriction.isActive) ? null : _submit,
                 icon: const Icon(Icons.send),
                 label: Text(_saving ? 'جارٍ الإرسال...' : 'إرسال الطلب'),
               ),
@@ -378,6 +384,9 @@ class _DesktopMakeOfferScreenState extends State<DesktopMakeOfferScreen> {
   int? _duration;
   DateTime? _readyAt;
 
+  /// ج-٦/ج-٩: تقديم العرض مقفول وقت التقييد.
+  IstifhamRestriction _restriction = IstifhamRestriction.none;
+
   @override
   void initState() {
     super.initState();
@@ -395,9 +404,11 @@ class _DesktopMakeOfferScreenState extends State<DesktopMakeOfferScreen> {
     try {
       final raw = await _actions.call('getSessionPricing');
       final p = _Pricing(raw);
+      final restriction = await IstifhamRestriction.load();
       if (!mounted) return;
       setState(() {
         _pricing = p;
+        _restriction = restriction;
         _type = p.types.isNotEmpty ? (p.types.first['id'] ?? '').toString() : '';
         _duration = p.durations.isNotEmpty ? (p.durations.first['minutes'] as num?)?.toInt() : null;
         _loading = false;
@@ -417,6 +428,10 @@ class _DesktopMakeOfferScreenState extends State<DesktopMakeOfferScreen> {
   }
 
   Future<void> _submit() async {
+    if (_restriction.isActive) {
+      _snack(_restriction.message);
+      return;
+    }
     final amount = double.tryParse(_amount.text.trim().replaceAll(',', '.'));
     if (amount == null || amount <= 0) {
       _snack('اكتب سعر العرض');

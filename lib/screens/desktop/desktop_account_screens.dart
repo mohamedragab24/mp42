@@ -129,6 +129,10 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
   bool _busy = false;
   String? _msg;
 
+  /// ب-٥: الحالة بتيجي من getDeletionStatus ({status, scheduledForMs, canCancel}).
+  int _scheduledForMs = 0;
+  bool _canCancel = true;
+
   @override
   void initState() {
     super.initState();
@@ -141,6 +145,9 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
       final st = await _api.accountStatus();
       setState(() {
         _status = (st['status'] ?? 'none').toString();
+        final ms = st['scheduledForMs'];
+        _scheduledForMs = ms is num ? ms.toInt() : int.tryParse('${ms ?? ''}') ?? 0;
+        _canCancel = st['canCancel'] != false;
         _loading = false;
       });
     } catch (e) {
@@ -156,7 +163,9 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('طلب حذف الحساب'),
-        content: const Text('هيتعمل طلب حذف لحسابك، وبيتقفل بعد فترة سماح. متأكد؟'),
+        // ب-١٥: نفس نص أندرويد بالحرف (القرار المعتمد: قفل فوري).
+        content: const Text(
+            'هيتعمل طلب حذف لحسابك. الحساب بيتقفل فورًا، وبيتحذف نهائيًا بعد 14 يوم، وتقدر تلغي الطلب في أي وقت خلال المدة. متأكد؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('أيوة، اطلب الحذف')),
@@ -167,9 +176,13 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
     // W-42: التحقق بكود بيتم جوّه التطبيق (كان بيفتح الموقع).
     setState(() => _busy = true);
     try {
-      await _api.call('requestDeletionOtp', const {});
+      // ب-١٥: القناة صريحة مع الطلب، والرد بيرجّع channel/sentTo اللي اتبعت عليهم.
+      final sent = await _api.call('requestDeletionOtp', const {'channel': 'email'});
       if (!mounted) return;
-      setState(() => _msg = 'بعتنالك كود على واتساب/الإيميل. اكتبه تحت لتأكيد الطلب.');
+      final channel = (sent['channel'] ?? 'email').toString();
+      final to = (sent['sentTo'] ?? '').toString().trim();
+      final where = channel == 'phone' ? 'رقمك' : 'إيميلك';
+      setState(() => _msg = 'بعتنالك كود على $where${to.isEmpty ? '' : ' ($to)'}. اكتبه تحت لتأكيد الطلب.');
       await _askCode();
     } catch (e) {
       if (!mounted) return;
@@ -202,9 +215,12 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
     if (code == null || code.isEmpty) return;
     setState(() => _busy = true);
     try {
-      await _api.call('confirmDeletionRequest', {'code': code});
+      final done = await _api.call('confirmDeletionRequest', {'code': code});
       if (!mounted) return;
-      setState(() => _msg = 'طلبك قيد التنفيذ. الحساب هيتقفل بعد فترة السماح، وتقدر تلغي الطلب من هنا في أي وقت.');
+      // ب-٤: الرقم من رد السيرفر (scheduledForMs) مش مكتوب في التطبيق.
+      final days = _daysUntil(done['scheduledForMs']);
+      setState(() => _msg =
+          'الحساب اتقفل، وهيتحذف نهائيًا بعد $days يوم. تقدر تلغي الطلب من هنا في أي وقت قبل الميعاد.');
       await _load();
     } catch (e) {
       if (!mounted) return;
@@ -212,6 +228,16 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// ب-٤: عدد الأيام من رد السيرفر (`scheduledForMs`) — والقيمة الافتراضية ١٤
+  /// زي القرار المعتمد لو الرد مافيهوش الرقم.
+  static int _daysUntil(dynamic ms) {
+    final v = ms is num ? ms.toInt() : int.tryParse('${ms ?? ''}') ?? 0;
+    if (v <= 0) return 14;
+    final left = v - DateTime.now().millisecondsSinceEpoch;
+    if (left <= 0) return 0;
+    return (left / 86400000).ceil();
   }
 
   Future<void> _cancel() async {
@@ -238,6 +264,15 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
               children: [
                 Text('حالة الحساب: ${_status == 'none' ? 'نشط' : _status}',
                     style: const TextStyle(fontWeight: FontWeight.w800)),
+                if (_scheduledForMs > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'هيتحذف نهائيًا في ${DateTime.fromMillisecondsSinceEpoch(_scheduledForMs).toString().split(' ').first}'
+                      '${_canCancel ? ' — وتقدر تلغي الطلب لحد الميعاد.' : ''}',
+                      style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 if (_status == 'none' || _status.isEmpty)
                   FilledButton(
@@ -248,7 +283,7 @@ class _DesktopDeleteAccountScreenState extends State<DesktopDeleteAccountScreen>
                 else
                   OutlinedButton(
                     key: const ValueKey('desktop-delete-cancel'),
-                    onPressed: _busy ? null : _cancel,
+                    onPressed: (_busy || !_canCancel) ? null : _cancel,
                     child: const Text('إلغاء طلب الحذف'),
                   ),
                 if (_msg != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(_msg!)),

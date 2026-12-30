@@ -67,6 +67,7 @@ class DesktopList extends StatefulWidget {
     this.onTapItem,
     this.extraActions = const [],
     this.embedded = false,
+    this.trailing,
   });
 
   final String title;
@@ -82,6 +83,9 @@ class DesktopList extends StatefulWidget {
   /// داخل تبويب في هيكل سطح المكتب: التبويب عنده AppBar أصلاً، فمن غير
   /// شريط تاني (كان بيطلع شريطين فوق بعض في نفس الشاشة).
   final bool embedded;
+
+  /// زر/إجراء لكل عنصر (زي «إلغاء الاستفهام» في «عروضي» — ج-٩).
+  final Widget? Function(DesktopItem item)? trailing;
 
   @override
   State<DesktopList> createState() => _DesktopListState();
@@ -215,6 +219,7 @@ class _DesktopListState extends State<DesktopList> {
                                 item: it,
                                 keyPrefix: widget.keyPrefix,
                                 onTap: widget.onTapItem == null ? null : () => widget.onTapItem!(it),
+                                trailing: widget.trailing?.call(it),
                               ))
                           .toList(),
                     ),
@@ -249,11 +254,12 @@ Widget _image(String raw) {
 }
 
 class _ItemCard extends StatelessWidget {
-  const _ItemCard({required this.item, required this.keyPrefix, this.onTap});
+  const _ItemCard({required this.item, required this.keyPrefix, this.onTap, this.trailing});
 
   final DesktopItem item;
   final String keyPrefix;
   final VoidCallback? onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -308,6 +314,10 @@ class _ItemCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              trailing!,
+            ],
           ],
         ),
         ),

@@ -9,6 +9,7 @@ import '../services/notification_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../services/desktop_api_service.dart';
 import '../services/device_lock_service.dart';
 import '../services/admin_view_mode.dart';
 import '../services/api_functions.dart';
@@ -36,6 +37,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // ب-٨: أي نداء من حساب مقفول بيرجّع account-locked → شاشة القفل على طول.
+    DesktopApiService.onAccountLocked = () {
+      if (mounted) context.go('/account-locked');
+    };
     _syncRole();
     _checkAccountLock();
     _checkDeviceLock();
@@ -74,6 +79,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// حساب عليه طلب حذف: السيرفر بيرفض كل الدوال، فنعرض شاشة القفل وزر إلغاء الطلب بس.
   Future<void> _checkAccountLock() async {
+    // سطح المكتب مالوش Firebase، فالحالة بتيجي من getDeletionStatus مباشرة (ب-٥/ب-٨).
+    if (Platform.isWindows) {
+      try {
+        final st = (await DesktopApiService().accountStatus())['status']?.toString() ?? 'none';
+        try {
+          final sp = await SharedPreferences.getInstance();
+          await sp.setString('deletion_status', st);
+        } catch (_) {}
+        if ((st == 'pending' || st == 'blocked') && mounted) context.go('/account-locked');
+      } catch (_) {
+        try {
+          final sp = await SharedPreferences.getInstance();
+          final cached = sp.getString('deletion_status') ?? '';
+          if ((cached == 'pending' || cached == 'blocked') && mounted) context.go('/account-locked');
+        } catch (_) {}
+      }
+      return;
+    }
     if (FirebaseAuth.instance.currentUser == null) return;
     try {
       final r = await FirebaseFunctions.instanceFor(region: 'us-central1')

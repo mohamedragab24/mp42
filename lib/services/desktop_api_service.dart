@@ -67,9 +67,26 @@ class DesktopApiService {
     if (res.statusCode != 200) {
       final err = body['error'];
       final message = err is Map ? (err['message'] ?? '') : '';
-      throw DesktopApiException(
+      // ب-٨: السيرفر بيرجّع كود في status/details. من غير الكود ده الشاشة مش
+      // بتعرف تفرّق بين «الحساب مقفول» و«مفيش صلاحية» فكانت بتعرض رسالة عامة.
+      String? code;
+      if (err is Map) {
+        final details = err['details'];
+        if (details is Map) {
+          final dc = (details['code'] ?? '').toString().trim();
+          if (dc.isNotEmpty) code = dc;
+        }
+        if (code == null || code.isEmpty) {
+          final st = (err['status'] ?? '').toString().trim();
+          if (st.isNotEmpty) code = _codeFromStatus(st);
+        }
+      }
+      final ex = DesktopApiException(
         message.toString().isEmpty ? 'تعذّر تحميل بياناتك (${res.statusCode})' : message.toString(),
+        code: code,
       );
+      if (code == 'account-locked') onAccountLocked?.call();
+      throw ex;
     }
     // الجسر /api/fn بيرجّع {"data": ...} (شكل firebase functions)، وبعض المسارات
     // بترجّع {"result": ...}. بنقبل الاتنين، وإلا كل القوايم كانت بتطلع فاضية.
@@ -85,6 +102,34 @@ class DesktopApiService {
   /// مستخدم في أفعال سطح المكتب: شراء، اختبارات، ملفات، تقييمات، شهادات...
   Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> data = const {}, Duration timeout = const Duration(seconds: 25)]) async =>
       _call(name, await token(), data, timeout);
+
+  /// ب-٨: الحساب المقفول بيرجّع account-locked من أي دالة. الشل بيسجّل هنا
+  /// التوجيه لشاشة القفل، فأي شاشة بتاخد الرفض من غير ما تعرف هي نفسها.
+  static void Function()? onAccountLocked;
+
+  /// تحويل status بتاع Firebase Callable لاسم الكود اللي الشاشات بتستخدمه.
+  static String _codeFromStatus(String status) {
+    switch (status) {
+      case 'FAILED_PRECONDITION':
+        return 'failed-precondition';
+      case 'PERMISSION_DENIED':
+        return 'permission-denied';
+      case 'UNAUTHENTICATED':
+        return 'unauthenticated';
+      case 'RESOURCE_EXHAUSTED':
+        return 'resource-exhausted';
+      case 'DEADLINE_EXCEEDED':
+        return 'deadline-exceeded';
+      case 'INVALID_ARGUMENT':
+        return 'invalid-argument';
+      case 'NOT_FOUND':
+        return 'not-found';
+      case 'ALREADY_EXISTS':
+        return 'already-exists';
+      default:
+        return status.toLowerCase().replaceAll('_', '-');
+    }
+  }
 
   /// ملخص الحساب + الكورسات المشتراة (بيتحقق من التوكن على السيرفر).
   Future<Map<String, dynamic>> bootstrap(String idToken) =>
@@ -157,6 +202,19 @@ class DesktopApiService {
   /// إلغاء طلب حذف الحساب.
   Future<Map<String, dynamic>> cancelDeletion() async =>
       _call('cancelDeletionRequest', await token(), const {});
+
+  /// ج-٩: إلغاء الاستفهام من ناحية المفهم (نفس دالة السيرفر).
+  /// الرد فيه `{ok, restriction}` — والتقييد بيرجع `{active, untilMs, count, type}`.
+  Future<Map<String, dynamic>> cancelIstifham({
+    required String requestId,
+    required String reasonCode,
+    String reasonNote = '',
+  }) async =>
+      _call('cancelIstifham', await token(), {
+        'requestId': requestId,
+        'reasonCode': reasonCode,
+        'reasonNote': reasonNote,
+      });
 
   /// شهاداتي — نفس دالة getMyCertificates اللي بيستخدمها الموبايل.
   Future<Map<String, dynamic>> myCertificates() async =>

@@ -15,6 +15,7 @@ import '../../services/desktop_api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
 import '../../theme/app_theme.dart';
+import '../../desktop/istifham_restriction.dart';
 import 'desktop_more_screens.dart';
 import 'desktop_tabs.dart';
 
@@ -268,23 +269,99 @@ class DesktopMyWorksScreen extends StatelessWidget {
       );
 }
 
-class DesktopOffersScreen extends StatelessWidget {
+/// ج-٩: «عروضي» بقت عناصر فيها زر «إلغاء الاستفهام» للعرض المقبول،
+/// وبانر التقييد بيظهر فوق القايمة لو الحساب متقيّد.
+class DesktopOffersScreen extends StatefulWidget {
   const DesktopOffersScreen({super.key});
   @override
+  State<DesktopOffersScreen> createState() => _DesktopOffersScreenState();
+}
+
+class _DesktopOffersScreenState extends State<DesktopOffersScreen> {
+  final _api = DesktopApiService();
+  IstifhamRestriction _restriction = IstifhamRestriction.none;
+  int _rev = 0;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRestriction();
+  }
+
+  Future<void> _loadRestriction() async {
+    final r = await IstifhamRestriction.load();
+    if (mounted) setState(() => _restriction = r);
+  }
+
+  static String _requestIdOf(DesktopItem item) => ['requestId', 'istifhamId', 'targetId']
+      .map((k) => (item.raw[k] ?? '').toString().trim())
+      .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _cancel(DesktopItem item) async {
+    final rid = _requestIdOf(item);
+    if (rid.isEmpty) {
+      _snack('العرض ده مش مربوط باستفهام.');
+      return;
+    }
+    final picked = await askIstifhamCancelReason(context);
+    if (picked == null) return;
+    setState(() => _busy = true);
+    try {
+      final r = await _api.cancelIstifham(
+        requestId: rid,
+        reasonCode: picked.code,
+        reasonNote: picked.note,
+      );
+      final rest = IstifhamRestriction.from(r['restriction']);
+      if (!mounted) return;
+      setState(() {
+        _rev++; // إعادة تحميل القايمة بعد الإلغاء
+        if (rest.isActive) _restriction = rest;
+      });
+      _snack(rest.isActive ? 'اتلغى الاستفهام. ${rest.message}' : 'اتلغى الاستفهام، والحالة بقت «ملغي بواسطتك».');
+    } on DesktopApiException catch (e) {
+      _snack(e.message);
+    } catch (_) {
+      _snack('تعذّر إلغاء الاستفهام. جرّب تاني.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => DesktopList(
+        key: ValueKey('desktop-offers-$_rev'),
         keyPrefix: 'desktop-offers',
         title: 'عروضي',
         emptyText: 'مفيش عروض قدمتها لسه.',
+        header: _restriction.isActive
+            ? IstifhamRestrictionBanner(
+                restriction: _restriction,
+                extra: 'تقديم عروض جديدة مقفول لحد ما التقييد يخلص.',
+              )
+            : null,
+        trailing: (item) {
+          final status = (item.raw['status'] ?? '').toString();
+          if (status != 'accepted') return null;
+          return TextButton.icon(
+            key: ValueKey('desktop-cancel-offer-${item.id}'),
+            onPressed: _busy ? null : () => _cancel(item),
+            icon: const Icon(Icons.close, size: 16),
+            label: const Text('إلغاء الاستفهام', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFB91C1C)),
+          );
+        },
         // W-65: الضغط على العرض يفتح الاستفهام اللي العرض اتعمل عليه.
-        // السيرفر بيرجّع requestId في myOffers؛ لو مش موجود بنجرّب أسماء تانية.
         onTapItem: (item) {
-          final rid = ['requestId', 'istifhamId', 'targetId']
-              .map((k) => (item.raw[k] ?? '').toString().trim())
-              .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+          final rid = _requestIdOf(item);
           if (rid.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('العرض ده مش مربوط باستفهام.')),
-            );
+            _snack('العرض ده مش مربوط باستفهام.');
             return;
           }
           context.push('/desktop-istifham/$rid');
@@ -293,13 +370,36 @@ class DesktopOffersScreen extends StatelessWidget {
       );
 }
 
-class DesktopBrowseRequestsScreen extends StatelessWidget {
+/// ج-٩: «تصفح الطلبات» — بانر التقييد فوق القايمة، وتقديم العرض نفسه مقفول
+/// في شاشة العرض (desktop_istifham_actions.dart).
+class DesktopBrowseRequestsScreen extends StatefulWidget {
   const DesktopBrowseRequestsScreen({super.key});
+  @override
+  State<DesktopBrowseRequestsScreen> createState() => _DesktopBrowseRequestsScreenState();
+}
+
+class _DesktopBrowseRequestsScreenState extends State<DesktopBrowseRequestsScreen> {
+  IstifhamRestriction _restriction = IstifhamRestriction.none;
+
+  @override
+  void initState() {
+    super.initState();
+    IstifhamRestriction.load().then((r) {
+      if (mounted) setState(() => _restriction = r);
+    });
+  }
+
   @override
   Widget build(BuildContext context) => DesktopList(
         keyPrefix: 'desktop-browse-requests',
         title: 'طلبات الاستفهام',
         emptyText: 'مفيش طلبات مفتوحة دلوقتي.',
+        header: _restriction.isActive
+            ? IstifhamRestrictionBanner(
+                restriction: _restriction,
+                extra: 'زر «تقديم عرض» مقفول لحد ما التقييد يخلص.',
+              )
+            : null,
         onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
         load: () async => _items((await DesktopApiService().feed(section: 'openRequests'))['openRequests']),
       );
