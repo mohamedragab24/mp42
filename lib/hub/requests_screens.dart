@@ -80,8 +80,13 @@ class IstifhamRestriction {
   }
 }
 
-String _restrictionDate(int untilMs) =>
-    prettyDateTime(DateTime.fromMillisecondsSinceEpoch(untilMs).toIso8601String());
+/// النص المعتمد للتقييد: «تقديم العروض مقفول مؤقتًا — باقي X يوم، بسبب تكرار الإلغاء.»
+String istifhamRestrictionText(IstifhamRestriction r) {
+  final ms = r.untilMs - DateTime.now().millisecondsSinceEpoch;
+  var days = (ms / 86400000).ceil();
+  if (days < 1) days = 1;
+  return 'تقديم العروض مقفول مؤقتًا — باقي $days يوم، بسبب تكرار الإلغاء.';
+}
 
 /// بانر التقييد فوق قايمة «عروضي» وشاشة تقديم العرض.
 Widget istifhamRestrictionBanner(IstifhamRestriction r) {
@@ -94,7 +99,7 @@ Widget istifhamRestrictionBanner(IstifhamRestriction r) {
       const Icon(Icons.lock_clock, size: 18, color: Color(0xFFB45309)),
       const SizedBox(width: 8),
       Expanded(
-        child: Text('تقديم عروض جديدة مقفول لحد ${_restrictionDate(r.untilMs)}',
+        child: Text(istifhamRestrictionText(r),
             style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w800, fontSize: 12.5)),
       ),
     ]),
@@ -104,8 +109,8 @@ Widget istifhamRestrictionBanner(IstifhamRestriction r) {
 /// أسباب إلغاء الاستفهام — نفس قايمة السيرفر (CANCEL_REASONS).
 const Map<String, String> kIstifhamCancelReasons = {
   'schedule_conflict': 'تعارض في المواعيد',
-  'student_no_show': 'المستفهم ماجاش',
-  'out_of_scope': 'خارج نطاق الاستفهام',
+  'student_no_show': 'المستفهم ما حضرش',
+  'out_of_scope': 'خارج نطاق تخصصي',
   'emergency': 'ظرف طارئ',
   'other': 'سبب آخر',
 };
@@ -280,6 +285,57 @@ class MyRequestsScreen extends StatelessWidget {
   }
 }
 
+/// ج-٨: زر «قدّم عرضك الآن» في صفحة تفاصيل الاستفهام — بيتقفل وقت تقييد الإلغاء.
+/// التقييد معناه مفيش عرض جديد من أي مكان، مش من شاشة التقديم بس.
+class OfferSubmitButton extends StatefulWidget {
+  final VoidCallback onPress;
+  final bool existing;
+  const OfferSubmitButton({super.key, required this.onPress, this.existing = false});
+
+  @override
+  State<OfferSubmitButton> createState() => _OfferSubmitButtonState();
+}
+
+class _OfferSubmitButtonState extends State<OfferSubmitButton> {
+  IstifhamRestriction _r = const IstifhamRestriction();
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    IstifhamRestriction.load().then((v) {
+      if (mounted) {
+        setState(() {
+          _r = v;
+          _loaded = true;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded) return const LinearProgressIndicator();
+    if (_r.isActive) {
+      return Column(children: [
+        Opacity(
+          opacity: .45,
+          child: ElevatedButton.icon(onPressed: null, icon: const Icon(Icons.bolt), label: const Text('قدّم عرضك الآن')),
+        ),
+        const SizedBox(height: 6),
+        Text(istifhamRestrictionText(_r),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w700)),
+      ]);
+    }
+    return ElevatedButton.icon(
+      onPressed: widget.onPress,
+      icon: const Icon(Icons.bolt),
+      label: Text(widget.existing ? 'تعديل عرضي' : 'قدّم عرضك الآن'),
+    );
+  }
+}
+
 // ======================= تفاصيل الاستفهام =======================
 class RequestDetailScreen extends StatelessWidget {
   final String requestId;
@@ -349,13 +405,12 @@ class RequestDetailScreen extends StatelessWidget {
                               Text(reason, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w700)),
                             ]);
                           }
-                          return ElevatedButton.icon(
-                            onPressed: () async {
+                          return OfferSubmitButton(
+                            existing: mine != null,
+                            onPress: () async {
                               if (!await ensureIdentityVerified(context, what: 'تقدّم عرض تفهيم')) return;
                               if (context.mounted) context.push('/requests/$requestId/offer');
                             },
-                            icon: const Icon(Icons.bolt),
-                            label: Text(mine == null ? 'قدّم عرضك الآن' : 'تعديل عرضي'),
                           );
                         },
                       ),
