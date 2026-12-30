@@ -279,7 +279,7 @@ GoRouter buildRouter() {
       GoRoute(path: '/notifications', builder: (context, state) => const NotificationsTab()),
       GoRoute(path: '/messages', builder: (context, state) => const MessagesScreen()),
       GoRoute(path: '/desktop-teaching-courses', builder: (context, state) => const DesktopTeachingCoursesScreen()),
-      GoRoute(path: '/desktop-messages', builder: (context, state) => const DesktopDirectMessagesScreen()),
+      GoRoute(path: '/desktop-messages', builder: (context, state) => DesktopDirectMessagesScreen(initialChatId: state.uri.queryParameters['chat'] ?? '')),
       GoRoute(path: '/desktop-course-new', builder: (context, state) => const DesktopCourseCreateScreen()),
       GoRoute(
         path: '/desktop-pdf/:courseId/:fileId',

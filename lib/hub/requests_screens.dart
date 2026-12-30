@@ -956,7 +956,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
             labelText: 'السعر الذي ستدفعه (${_pricing?.currencyInTable ?? 'ج.م'})',
             helperText: _floor == null
                 ? 'اختر نوع الجلسة ومدتها أولا'
-                : 'تُضاف رسوم المنصة فوق هذا السعر عند الدفع',
+                : null,
           ),
         ),
         const SizedBox(height: 12),

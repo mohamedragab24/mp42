@@ -181,7 +181,7 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
         setState(() {
           _busy = false;
           _info = charged is num
-              ? 'تم الدفع وتأكيد الجلسة. المبلغ المخصوم: ${_money(charged)} ج.م (شامل رسوم المنصة).'
+              ? 'تم الدفع وتأكيد الجلسة. المبلغ المخصوم: ${_money(charged)} ج.م.'
               : 'تم الدفع وتأكيد الجلسة.';
         });
         return;
@@ -334,9 +334,8 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
     return [
       const Text('دفع الاستفهام', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
-      Text('سعر الاستفهام: ${_money(_price)} ج.م + رسوم المنصة', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+      Text('سعر الاستفهام: ${_money(_price)} ج.م', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
-      const Text('المبلغ النهائي بيحسبه السيرفر ويشمل رسوم المنصة.', style: TextStyle(fontSize: 12, color: AppColors.muted)),
       const SizedBox(height: 12),
       RadioListTile<String>(
         contentPadding: EdgeInsets.zero,

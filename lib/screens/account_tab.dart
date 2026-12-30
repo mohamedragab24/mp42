@@ -95,7 +95,6 @@ class AccountTab extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.dashboard_outlined),
                   title: const Text('لوحة التحكم'),
-                  subtitle: const Text('إنشاء ونشر كورساتك ومتابعة حالتها'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: profile == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => InstructorDashboardScreen(profile: profile))),
                 ),
@@ -104,7 +103,6 @@ class AccountTab extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.admin_panel_settings_outlined, color: AppColors.gold),
                   title: const Text('لوحة التحكم'),
-                  subtitle: const Text('كل أدوات الإدارة والتوثيق'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
                     // لوحة التحكم = طريق الرجوع من وضع الرؤية.
@@ -133,7 +131,6 @@ class AccountTab extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.mark_email_read_outlined),
                   title: const Text('توثيق حسابي (إيميل + رقم)'),
-                  subtitle: const Text('ربط الإيميل والموبايل وتغييرهما برمز تحقق'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => context.push('/admin-contact'),
                 ),
@@ -141,7 +138,6 @@ class AccountTab extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.support_agent),
                 title: const Text('خدمة العملاء'),
-                subtitle: const Text('اسأل البوت، ولو محتاج موظف بنحوّلك بتذكرة'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => context.push('/support-chat'),
               ),
@@ -155,7 +151,7 @@ class AccountTab extends StatelessWidget {
               const Divider(height: 1),
               ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('كورساتي والمفضلة'), trailing: const Icon(Icons.chevron_left), onTap: () => DefaultTabController.of(context)?.animateTo(0)),
               ListTile(leading: const Icon(Icons.info_outline), title: const Text('من نحن'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _InfoPage(title: 'من نحن', body: 'Fahimt منصة تعليمية لعرض الكورسات والمحاضرات ومتابعة التعلم من خلال التطبيق والمنصة.')))),
-              ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('سياسة الخصوصية'), subtitle: const Text('النسخة المعتمدة على المنصة'), trailing: const Icon(Icons.chevron_left), onTap: () => openWebPage(context, '/privacy')),
+              ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('سياسة الخصوصية'), trailing: const Icon(Icons.chevron_left), onTap: () => openWebPage(context, '/privacy')),
               ListTile(leading: const Icon(Icons.assignment_return_outlined), title: const Text('سياسة الاسترجاع'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _InfoPage(title: 'سياسة الاسترجاع', body: 'تخضع طلبات الاسترجاع لشروط سياسة الاسترجاع المنشورة على المنصة، ويتم التعامل معها من خلال الدعم وإدارة المدفوعات.')))),
               ListTile(
                 leading: const Icon(Icons.lock_outline),
@@ -167,7 +163,6 @@ class AccountTab extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.person_off_outlined, color: AppColors.coral),
                 title: const Text('حذف حسابي', style: TextStyle(color: AppColors.coral)),
-                subtitle: const Text('طلب حذف الحساب وبياناتك نهائيًا'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => context.push('/delete-account'),
               ),
@@ -280,7 +275,6 @@ class _CheckUpdateTileState extends State<_CheckUpdateTile> {
     return ListTile(
       leading: const Icon(Icons.system_update_alt),
       title: const Text('تحقق من التحديث'),
-      subtitle: const Text('يفحص آخر إصدار منشور فورًا'),
       trailing: _busy
           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
           : const Icon(Icons.chevron_left),

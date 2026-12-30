@@ -18,6 +18,8 @@ import '../services/gender_rules.dart';
 import '../widgets/rating_inline.dart';
 import '../widgets/ratings_section.dart';
 import '../widgets/verified_badge.dart';
+import '../widgets/ask_me_button.dart';
+import '../screens/messages_screen.dart';
 import 'hub_common.dart';
 
 final _db = FirebaseFirestore.instance;
@@ -194,6 +196,15 @@ class MufhemProfileScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(color: AppColors.paperDim, borderRadius: BorderRadius.circular(14)),
                 child: Text(m['bio'].toString(), style: const TextStyle(height: 1.7)),
+              ),
+            ],
+            if (FirebaseAuth.instance.currentUser?.uid != mufhemId) ...[
+              const SizedBox(height: 14),
+              AskMeButton(
+                teacherId: mufhemId,
+                onOpen: (chatId, title) => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => DirectChatScreen(chatId: chatId, title: title)),
+                ),
               ),
             ],
             const SizedBox(height: 20),
@@ -413,7 +424,6 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
                           onTap: () => context.push('/mufhems/${w['mufhemId']}'),
                           leading: UserAvatar(photoUrl: pic, gender: (m['gender'] ?? '').toString(), radius: 20),
                           title: Text((m['fullName'] ?? 'مفهم').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-                          subtitle: const Text('عرض ملف المفهم'),
                           trailing: const Icon(Icons.chevron_left),
                         ),
                       );

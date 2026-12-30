@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../desktop/desktop_layout.dart';
+import '../../widgets/ask_me_button.dart';
 import '../../services/device_lock_service.dart';
 import '../../desktop/desktop_video_surface.dart';
 import '../../services/desktop_actions_service.dart';
@@ -583,6 +584,14 @@ class _DesktopMufhemScreenState extends State<DesktopMufhemScreen> {
                     padding: const EdgeInsets.only(top: 16),
                     child: Text(bio, style: const TextStyle(height: 1.6)),
                   ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: AskMeButton(
+                    teacherId: widget.mufhemId,
+                    onOpen: (chatId, _) => context.push('/desktop-messages?chat=$chatId'),
+                  ),
+                ),
                 const SizedBox(height: 20),
                 Text('أعماله (${_works.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                 const SizedBox(height: 10),

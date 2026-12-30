@@ -14,7 +14,9 @@ import '../../services/desktop_api_service.dart';
 import '../../theme/app_theme.dart';
 
 class DesktopDirectMessagesScreen extends StatefulWidget {
-  const DesktopDirectMessagesScreen({super.key});
+  const DesktopDirectMessagesScreen({super.key, this.initialChatId = ''});
+
+  final String initialChatId;
 
   @override
   State<DesktopDirectMessagesScreen> createState() => _DesktopDirectMessagesScreenState();
@@ -27,7 +29,7 @@ class _DesktopDirectMessagesScreenState extends State<DesktopDirectMessagesScree
   String? _error;
   List<Map<String, dynamic>> _chats = const [];
   String _uid = '';
-  String _selectedId = '';
+  late String _selectedId = widget.initialChatId;
 
   @override
   void initState() {
