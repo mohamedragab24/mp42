@@ -10,11 +10,23 @@ import 'package:go_router/go_router.dart';
 import 'desktop_more_screens.dart';
 
 import '../../desktop/desktop_layout.dart';
+import '../../services/auth_state.dart';
+import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
 import '../../services/taxonomy_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/taxonomy_filter_bar.dart';
+
+/// هل الكورس ده بتاع صاحب الحساب؟ لو الرد مفيهوش حقل الملكية بنسيب السيرفر
+/// يحكم (القايمة جاية من getMyTeachingCourses أصلًا).
+bool _isMine(Map m, String uid) {
+  final owner = ['ownerUid', 'ownerId', 'mufhemId', 'teacherId', 'instructorId', 'createdBy']
+      .map((k) => (m[k] ?? '').toString().trim())
+      .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+  if (owner.isEmpty || uid.isEmpty) return true;
+  return owner == uid;
+}
 
 /// عنصر واحد في أي قائمة على سطح المكتب.
 class DesktopItem {
@@ -381,10 +393,14 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
               load: () async {
                 final r = await _api.call('getMyTeachingCourses', const {});
                 final raw = r['courses'] ?? r['items'] ?? const [];
+                final me = AuthState.uid.value;
                 return (raw is List ? raw : const [])
                     .whereType<Map>()
                     .map((m) => m.cast<String, dynamic>())
                     .where((m) => (m['id'] ?? '').toString().isNotEmpty)
+                    // ملكية الكورس: لو الرد فيه صاحب الكورس، منعرضش غير كورساتي.
+                    // التصفية الحقيقية على السيرفر، ودي حزام تاني في الواجهة.
+                    .where((m) => _isMine(m, me))
                     .map((m) => DesktopItem(
                           id: (m['id'] ?? '').toString(),
                           title: (m['title'] ?? 'بدون عنوان').toString(),
@@ -403,7 +419,17 @@ class _DesktopCoursesTabState extends State<DesktopCoursesTab> {
               onTapItem: (item) => context.push('/desktop-course/${item.id}'),
               load: () async {
                 final data = await _api.bootstrap(await _api.token());
-                return _itemsOf(data['courses']);
+                final all = _itemsOf(data['courses']);
+                // باج الإنتاج: التبويب كان بيعرض كل الكورسات. بنعرض المشتراة بس،
+                // والقايمة نفسها جاية من دالة السيرفر اللي بترجّع المشترى فعلاً.
+                Set<String> purchased = <String>{};
+                var known = false;
+                try {
+                  purchased = await DesktopActionsService.instance.purchasedCourseIds();
+                  known = true;
+                } catch (_) {}
+                if (!known) return all;
+                return all.where((i) => purchased.contains(i.id)).toList();
               },
             ),
             DesktopCategoryList(

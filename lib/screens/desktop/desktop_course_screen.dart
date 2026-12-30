@@ -116,6 +116,10 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
     });
   }
 
+  /// فيه درس معاينة مجانية؟ لو أيوه، الدروس بتفضل ظاهرة لغير المشتري (المعاينة
+  /// المجانية ممنوعة تتقفل)، والحارس بيمنع الباقي.
+  bool get _hasFreePreview => _lessons.any((l) => l['isFreePreview'] == true);
+
   static int _intOf(Map<dynamic, dynamic> m, List<String> keys) {
     for (final k in keys) {
       final v = m[k];
@@ -328,12 +332,21 @@ class _DesktopCourseScreenState extends State<DesktopCourseScreen> {
                 ),
               Text('الدروس (${_lessons.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
               const SizedBox(height: 8),
-              if (_lessons.isEmpty)
+              // منع فتح المحتوى المدفوع من غير شراء: القايمة نفسها بتتخفي لغير
+              // المشتري، والحارس على السيرفر هو الحاجز الحقيقي.
+              if (_access != null && !_access!.owned && !_hasFreePreview)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('محتوى الكورس للمشترين. اشترى الكورس عشان تشوف الدروس.',
+                      textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+                )
+              else if (_lessons.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('مفيش دروس في الكورس ده لسه.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
                 ),
-              ..._lessons.map((l) {
+              if (_access == null || _access!.owned || _hasFreePreview)
+                ..._lessons.map((l) {
                 final id = (l['id'] ?? '').toString();
                 final name = (l['title'] ?? '').toString();
                 final mins = l['durationMinutes'];

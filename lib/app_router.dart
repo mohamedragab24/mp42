@@ -35,8 +35,7 @@ import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_ledger_screens.dart';
 import 'screens/desktop/desktop_checkout_screen.dart';
-import 'screens/desktop/desktop_wallet_screen.dart';
-import 'screens/desktop/desktop_wallet_topup_screen.dart';
+
 import 'screens/wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
@@ -305,9 +304,10 @@ GoRouter buildRouter() {
           title: state.uri.queryParameters['title'] ?? '',
         ),
       ),
-      // المحفظة (قرار محمد): الرصيد + الشحن عبر باي موب على المنصتين.
-      GoRoute(path: '/desktop-wallet', builder: (context, state) => const DesktopWalletScreen()),
-      GoRoute(path: '/desktop-wallet-topup', builder: (context, state) => const DesktopWalletTopUpScreen()),
+      // قرار محمد النهائي: مفيش محفظة على سطح المكتب — /desktop-wallet بيروح
+      // على «مدفوعاتي».
+      GoRoute(path: '/desktop-wallet', redirect: (context, state) => '/desktop-account-payments'),
+      GoRoute(path: '/desktop-wallet-topup', redirect: (context, state) => '/desktop-account-payments'),
       GoRoute(path: '/desktop-account-payments', builder: (context, state) => const DesktopAccountPaymentsScreen()),
       GoRoute(path: '/desktop-account-withdrawals', builder: (context, state) => const DesktopAccountWithdrawalsScreen()),
       // أندرويد: المحفظة والشحن (باي موب) + الدفتر والشكاوى.

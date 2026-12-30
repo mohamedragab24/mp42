@@ -16,13 +16,6 @@ import '../../services/desktop_api_service.dart';
 import '../../services/pricing_service.dart';
 import '../../theme/app_theme.dart';
 
-/// أرضية السعر لكل شريحة سعة (من عقد createCourse).
-const _tiers = <String, ({String label, int floor})>{
-  '1gb': (label: '١ جيجا', floor: 300),
-  '3gb': (label: '٣ جيجا', floor: 700),
-  '6gb': (label: '٦ جيجا', floor: 1300),
-};
-
 class _LessonDraft {
   _LessonDraft();
   final title = TextEditingController();
@@ -46,10 +39,10 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
   final _price = TextEditingController();
   final List<_LessonDraft> _lessons = [_LessonDraft()];
 
-  String _tier = '1gb';
+  String _tier = '';
 
-  /// DSK-11: جدول الشرائح والأرضيات من السيرفر (getCoursePricing)، والنسخة
-  /// المكتوبة في الكود بتفضل احتياطي لو النداء فشل.
+  /// D-09: الشرائح والأرضيات من السيرفر بس (`getCoursePricing`) — مفيش جدول
+  /// مكتوب في الكود. لو النداء فشل مفيش اختيار شريحة ولا إرسال للمراجعة.
   CoursePricing? _pricing;
   String _coverKey = '';
   String _coverName = '';
@@ -76,31 +69,44 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
         'totalMinutes': totalMinutes,
       });
       final p = CoursePricing.fromMap(d);
-      if (p.tiers.isEmpty) return;
       if (!mounted) return;
+      if (p.tiers.isEmpty) {
+        setState(() => _error = 'تعذّر تحميل شرائح الأسعار. حدّث الصفحة وجرّب تاني.');
+        return;
+      }
       setState(() {
         _pricing = p;
+        _error = null;
         if (!_tierIds.contains(_tier)) _tier = _tierIds.first;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذّر تحميل شرائح الأسعار. حدّث الصفحة وجرّب تاني.');
+    }
   }
 
   List<String> get _tierIds {
     final p = _pricing;
-    if (p != null && p.tiers.isNotEmpty) return p.tiers.map((t) => t.id).toList();
-    return _tiers.keys.toList();
+    if (p == null || p.tiers.isEmpty) return const <String>[];
+    return p.tiers.map((t) => t.id).toList();
   }
 
-  int _floorFor(String id) {
-    final t = _pricing?.tierById(id);
-    if (t != null && t.floor > 0) return t.floor;
-    return _tiers[id]?.floor ?? 0;
-  }
+  int _floorFor(String id) => _pricing?.tierById(id)?.floor ?? 0;
 
   String _labelFor(String id) {
     final t = _pricing?.tierById(id);
     if (t != null && t.label.isNotEmpty) return t.label;
-    return _tiers[id]?.label ?? id;
+    return id;
+  }
+
+  /// D-09: عدّاد الدقايق من الدروس المكتوبة (الحجم الفعلي بيتحسب على السيرفر
+  /// من ملفات R2 وقت الإرسال).
+  int get _totalMinutes {
+    var total = 0;
+    for (final l in _lessons) {
+      final m = int.tryParse(l.duration.text.trim());
+      if (m != null && m > 0) total += m;
+    }
+    return total;
   }
 
   @override
@@ -452,6 +458,8 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
               Text(_progress),
             ]),
           ],
+          const SizedBox(height: 12),
+          Text('إجمالي مدة الدروس: $_totalMinutes دقيقة', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
           const SizedBox(height: 18),
           Row(children: [
             FilledButton.icon(
@@ -463,7 +471,7 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
             const SizedBox(width: 12),
             FilledButton.icon(
               key: const ValueKey('course-submit-review'),
-              onPressed: _busy ? null : () => _submit(forReview: true),
+              onPressed: (_busy || _tierIds.isEmpty) ? null : () => _submit(forReview: true),
               icon: const Icon(Icons.send_outlined),
               label: const Text('إرسال للمراجعة'),
             ),

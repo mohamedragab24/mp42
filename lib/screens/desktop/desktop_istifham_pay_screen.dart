@@ -12,7 +12,7 @@ import '../../theme/app_theme.dart';
 
 /// قبول عرض استفهام ودفعه من ويندوز (W-15).
 ///
-/// الطالب بيشوف ملخص العرض، يختار رصيد المحفظة أو دفع خارجي بإيصال، وبعدها
+/// الطالب بيشوف ملخص العرض، ويدفع عبر بوابة الدفع أو دفع خارجي بإيصال، وبعدها
 /// بندور على حالة الدفع من السيرفر كل ١٠ ثواني لحد paid/pending_verification.
 class DesktopIstifhamPayScreen extends StatefulWidget {
   const DesktopIstifhamPayScreen({
@@ -42,7 +42,7 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
   final _actions = DesktopActionsService.instance;
   final _phone = TextEditingController();
 
-  String _method = 'wallet';
+  String _method = 'external';
   PickedReceipt? _receipt;
   bool _busy = false;
   String? _error;
@@ -60,38 +60,12 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
 
   String get _amountText => '${widget.amount.toStringAsFixed(widget.amount % 1 == 0 ? 0 : 2)} ${widget.currency == 'EGP' ? 'ج.م' : widget.currency}';
 
-    Future<void> _pay() async {
-    // خيارين: بطاقة (باي موب) أو رصيد المحفظة.
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('دفع الاستفهام'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'card'), child: const Text('الدفع بالبطاقة (باي موب)')),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'balance'), child: const Text('الدفع من رصيد المحفظة')),
-        ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
-      ),
+  /// الدفع عبر بوابة الدفع (باي موب) بس — مفيش محفظة ولا رصيد.
+  Future<void> _pay() async {
+    await context.push(
+      '/desktop-checkout?kind=istifham&id=${widget.requestId}'
+      '&title=${Uri.encodeQueryComponent('دفع الاستفهام')}',
     );
-    if (choice == null) return;
-    if (choice == 'card') {
-      await context.push(
-        '/desktop-checkout?kind=istifham&id=${widget.requestId}'
-        '&title=${Uri.encodeQueryComponent('دفع الاستفهام')}',
-      );
-      return;
-    }
-    try {
-      await DesktopPaymentsService.instance.payFromWallet(
-        service: 'istifham',
-        refId: widget.requestId,
-        meta: {'offerId': widget.offerId},
-      );
-      if (mounted) setState(() => _info = 'تم الدفع من رصيد المحفظة.');
-    } catch (e) {
-      if (mounted) setState(() => _error = e is DesktopApiException ? e.message : 'تعذّر الدفع من الرصيد');
-    }
   }
 
   void _applyStatus(String status) {
@@ -150,12 +124,6 @@ class _DesktopIstifhamPayScreenState extends State<DesktopIstifhamPayScreen> {
           ),
           const SizedBox(height: 16),
           const Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-          RadioListTile<String>(
-            value: 'wallet',
-            groupValue: _method,
-            onChanged: (v) => setState(() => _method = v ?? 'wallet'),
-            title: const Text('رصيد المحفظة'),
-          ),
           RadioListTile<String>(
             value: 'external',
             groupValue: _method,

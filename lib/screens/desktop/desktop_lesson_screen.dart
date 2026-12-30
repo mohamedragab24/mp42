@@ -184,6 +184,11 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     });
   }
 
+  /// D-12: دفعات مشاهدة فشلت (النت قطع) بتتحفظ هنا وتتبعت مع النداء اللي بعده،
+  /// فالثواني اللي اتشافت فعلاً مش بتضيع.
+  final List<Map<String, dynamic>> _pendingPulses = [];
+  bool _sendingPulses = false;
+
   /// DSK-07: بتبعت الثواني اللي اتشافت فعلاً من آخر إرسال (١..١٨٠ لكل نداء)،
   /// وبتتنادى كل ١٨٠ ثانية وعند الخروج عشان مفيش ثواني تضيع.
   void _flushWatchTime() {
@@ -196,21 +201,19 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
     final now = player.state.position;
     var delta = (now - _lastWatchPosition).inSeconds;
     _lastWatchPosition = now;
-    if (delta <= 0) return;
     if (delta > 180) delta = 180; // حد السيرفر لكل نداء
-    DesktopActionsService.instance
-        .reportWatchTime(
-          courseId: widget.courseId,
-          lessonId: widget.lessonId,
-          seconds: delta,
-          positionSeconds: now.inSeconds,
-          playbackRate: player.state.rate,
-          sessionId: _sessionId,
-          playing: player.state.playing,
-        )
-        .catchError((_) => <String, dynamic>{});
+    if (delta > 0) {
+      _pendingPulses.add({
+        'seconds': delta,
+        'positionSeconds': now.inSeconds,
+        'playbackRate': player.state.rate,
+        'sessionId': _sessionId,
+        'playing': true,
+      });
+    }
+    unawaited(_drainPulses());
     // SHR-22/23: تسجيل الاستخدام (بث/تنزيل) بالسيرفر لنفس الدرس.
-    if (widget.kind == 'course') {
+    if (widget.kind == 'course' && delta > 0) {
       DesktopActionsService.instance
           .call('reportLessonUsage', {
             'courseId': widget.courseId,
@@ -219,6 +222,34 @@ class _DesktopLessonScreenState extends State<DesktopLessonScreen> {
             'watchedSeconds': delta,
           })
           .catchError((_) => <String, dynamic>{});
+    }
+  }
+
+  /// D-12: بيبعت الدفعات المتراكمة بالترتيب، وأول دفعة تفشل بتفضل في الطابور
+  /// مع اللي بعدها لحد ما النت يرجع.
+  Future<void> _drainPulses() async {
+    if (_sendingPulses || _pendingPulses.isEmpty) return;
+    _sendingPulses = true;
+    try {
+      while (_pendingPulses.isNotEmpty) {
+        final pulse = _pendingPulses.first;
+        try {
+          await DesktopActionsService.instance.reportWatchTime(
+            courseId: widget.courseId,
+            lessonId: widget.lessonId,
+            seconds: (pulse['seconds'] as num).toInt(),
+            positionSeconds: (pulse['positionSeconds'] as num).toInt(),
+            playbackRate: (pulse['playbackRate'] as num?)?.toDouble() ?? 1.0,
+            sessionId: (pulse['sessionId'] ?? '').toString(),
+            playing: pulse['playing'] == true,
+          );
+          _pendingPulses.removeAt(0);
+        } catch (_) {
+          break; // النت لسه قاطع: نسيب الطابور زي ما هو للنداء اللي بعده
+        }
+      }
+    } finally {
+      _sendingPulses = false;
     }
   }
 

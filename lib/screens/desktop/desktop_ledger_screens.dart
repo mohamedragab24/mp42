@@ -420,7 +420,7 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Row(children: [
-                  const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primaryDark),
+                  const Icon(Icons.account_balance_outlined, color: AppColors.primaryDark),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text('المتاح للسحب: ${_available.toStringAsFixed(2)} ج.م',

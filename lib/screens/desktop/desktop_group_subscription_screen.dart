@@ -29,7 +29,6 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
   bool _busy = false;
   String? _error;
   String? _msg;
-  String _method = 'wallet';
   String _planId = '';
   PickedReceipt? _receipt;
 
@@ -89,51 +88,12 @@ class _DesktopGroupSubscriptionScreenState extends State<DesktopGroupSubscriptio
 
   num _numOf(dynamic v) => v is num ? v : num.tryParse('${v ?? 0}') ?? 0;
 
-    Future<void> _subscribe() async {
-    // خيارين: بطاقة (باي موب) أو رصيد المحفظة.
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('اشتراك المجموعة'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'card'), child: const Text('الدفع بالبطاقة (باي موب)')),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => Navigator.pop(ctx, 'balance'), child: const Text('الدفع من رصيد المحفظة')),
-        ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('إلغاء'))],
-      ),
+  /// الاشتراك عبر بوابة الدفع (باي موب) بس.
+  Future<void> _subscribe() async {
+    await context.push(
+      '/desktop-checkout?kind=group_plan&id=${widget.groupId}'
+      '&title=${Uri.encodeQueryComponent('اشتراك المجموعة')}',
     );
-    if (choice == null) return;
-    if (choice == 'card') {
-      await context.push(
-        '/desktop-checkout?kind=group_plan&id=${widget.groupId}'
-        '&title=${Uri.encodeQueryComponent('اشتراك المجموعة')}',
-      );
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _msg = null;
-    });
-    try {
-      await DesktopPaymentsService.instance.payFromWallet(
-        service: 'group_plan',
-        refId: widget.groupId,
-        meta: {'planId': _planId},
-      );
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _msg = 'تم تفعيل الاشتراك من رصيد المحفظة.';
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _msg = 'تعذّر الاشتراك من الرصيد: $e';
-        });
-      }
-    }
   }
 
   @override

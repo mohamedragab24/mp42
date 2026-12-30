@@ -90,7 +90,10 @@ class DownloadService {
 
   Future<Directory> _dir(String uid) async {
     final root = await _root();
-    final d = Directory('${root.path}/downloads/$uid');
+    // D-01: على ويندوز المجلد `media/{uid}` جوه مجلد دعم التطبيق، والموبايل
+    // بيفضل `downloads/{uid}` زي ما هو.
+    final sub = Platform.isWindows ? 'media' : 'downloads';
+    final d = Directory('${root.path}/$sub/$uid');
     if (!await d.exists()) await d.create(recursive: true);
     await _migrateLegacy(uid, d);
     return d;
@@ -100,25 +103,34 @@ class DownloadService {
   /// التخزين الجديد مرة واحدة، ومسح المجلد القديم بالكامل.
   Future<void> _migrateLegacy(String uid, Directory target) async {
     if (!Platform.isWindows) return;
-    Directory? legacy;
+    // D-01: مكانين قديمين — Documents/downloads (قبل ملف ٣) و
+    // <Application Support>/downloads (نسخة 1.1.142).
+    final legacyDirs = <Directory>[];
     try {
-      legacy = Directory('${(await getApplicationDocumentsDirectory()).path}/downloads/$uid');
-      if (!await legacy.exists()) return;
-      await for (final e in legacy.list()) {
-        if (e is! File) continue;
-        final name = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
-        if (name.isEmpty) continue;
-        final dest = File('${target.path}/$name');
-        if (await dest.exists()) {
-          // الملف الجديد أحدث: بنسيب نسخة المكان الجديد ونمسح القديمة.
-          await e.delete();
-          continue;
+      legacyDirs.add(Directory('${(await getApplicationDocumentsDirectory()).path}/downloads/$uid'));
+    } catch (_) {}
+    try {
+      legacyDirs.add(Directory('${(await getApplicationSupportDirectory()).path}/downloads/$uid'));
+    } catch (_) {}
+    for (final legacy in legacyDirs) {
+      try {
+        if (!await legacy.exists()) continue;
+        await for (final e in legacy.list()) {
+          if (e is! File) continue;
+          final name = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
+          if (name.isEmpty) continue;
+          final dest = File('${target.path}/$name');
+          if (await dest.exists()) {
+            // الملف الجديد أحدث: بنسيب نسخة المكان الجديد ونمسح القديمة.
+            await e.delete();
+            continue;
+          }
+          await e.rename(dest.path);
         }
-        await e.rename(dest.path);
+        await legacy.delete(recursive: true);
+      } catch (_) {
+        // فشل النقل مش بيمنع التنزيل — بنكمل بالمكان الجديد.
       }
-      await legacy.delete(recursive: true);
-    } catch (_) {
-      // فشل النقل مش بيمنع التنزيل — بنكمل بالمكان الجديد.
     }
   }
 
@@ -158,6 +170,8 @@ class DownloadService {
   }
 
   static String _extOf(String url) {
+    // D-01: امتداد غير معروف للميديا على ويندوز — مش فيديو ظاهر للمستخدم.
+    if (Platform.isWindows) return '.fhm';
     try {
       final p = Uri.parse(url).path.toLowerCase();
       final m = RegExp(r'\.(mp4|webm|mkv|mov|m4v)$').firstMatch(p);
