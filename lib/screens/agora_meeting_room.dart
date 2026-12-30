@@ -3,6 +3,7 @@ import '../services/session_recorder.dart';
 import '../services/session_telemetry.dart';
 import '../services/desktop_screen_share.dart';
 import '../services/auth_state.dart';
+import '../services/desktop_recording_upload.dart';
 import '../services/istifham_session_service.dart';
 import '../services/pricing_service.dart';
 import '../services/pip_service.dart';
@@ -1329,11 +1330,18 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     final wr = _winRecorder;
     if (wr != null) {
       _winRecorder = null;
-      unawaited(wr.stop().then((r) {
-        if (r != null && r.path.isNotEmpty) {
-          // ignore: avoid_print
-          print('SESSION_RECORDING_READY ${r.path} ${r.duration.inMilliseconds}ms');
-        }
+      unawaited(wr.stop().then((r) async {
+        if (r == null || r.path.isEmpty) return r;
+        // رفع التسجيل: createDesktopRecordingUpload → PUT → confirmDesktopRecording.
+        try {
+          await DesktopRecordingUpload.upload(
+            file: File(r.path),
+            durationMs: r.duration.inMilliseconds,
+            requestId: widget.requestId ?? '',
+            groupId: widget.groupId ?? '',
+            sessionId: widget.sessionId ?? '',
+          );
+        } catch (_) {}
         return r;
       }).catchError((Object _) => null));
     }
