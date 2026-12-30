@@ -1,0 +1,66 @@
+name: Publish Windows build to R2
+
+# نشر نسخة ويندوز مبنية بالفعل على R2 (الملف + المانيفست) من غير إعادة بناء.
+# بينزّل الـexe من release build-<build>-windows ويرفعه بالتوكن X-Publish-Token.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "الإصدار، مثال 1.1.144"
+        required: true
+      build:
+        description: "رقم البناء، مثال 1144 (الـtag: build-<build>-windows)"
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installer from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh release download "build-${{ inputs.build }}-windows" \
+            --repo "${{ github.repository }}" \
+            --pattern 'FahemtSetup-*.exe' --dir out
+          ls -l out
+      - name: Upload installer + desktop/latest.json to R2
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          VER: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          set -euo pipefail
+          base='https://fahmny-r2.mohamedragabewiess.workers.dev'
+          if [ -z "${PUBLISH_TOKEN:-}" ]; then
+            echo "PUBLISH_TOKEN مش موجود في secrets" >&2
+            exit 1
+          fi
+          exe=$(ls out/FahemtSetup-*.exe | head -1)
+          sha=$(sha256sum "$exe" | awk '{print $1}')
+          size=$(stat -c%s "$exe")
+          key="apps/windows/fahemt-$VER-setup.exe"
+          url="$base/$key"
+          echo "uploading $exe ($size bytes, $sha)"
+          curl -fsS -X PUT -H "X-Publish-Token: $PUBLISH_TOKEN" \
+            -H 'Content-Type: application/octet-stream' \
+            --data-binary @"$exe" "$url" -o /dev/null -w 'upload http %{http_code}\n'
+          jq -n --arg v "$VER" --argjson b "$BUILD" --arg u "$url" --arg s "$sha" \
+            --argjson n "$size" --arg note "تحديث فهمت $VER لويندوز" \
+            '{versionName:$v,versionCode:$b,url:$u,sha256:$s,size:$n,notes:$note,critical:false,mandatory:false}' \
+            > desktop-latest.json
+          cat desktop-latest.json
+          curl -fsS -X PUT -H "X-Publish-Token: $PUBLISH_TOKEN" \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            --data-binary @desktop-latest.json "$base/desktop/latest.json" \
+            -o /dev/null -w 'manifest http %{http_code}\n'
+          echo '--- المنشور فعلاً:'
+          curl -fsS "$base/desktop/latest.json"; echo
+          got=$(curl -fsS "$base/desktop/latest.json" | jq -r '.versionCode')
+          if [ "$got" != "$BUILD" ]; then
+            echo "المانيفست المنشور versionCode=$got بدل $BUILD" >&2
+            exit 1
+          fi
+          echo "manifest published: versionCode=$BUILD sha256=$sha"
