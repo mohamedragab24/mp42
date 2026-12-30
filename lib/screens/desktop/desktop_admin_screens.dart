@@ -737,7 +737,6 @@ class DesktopAdminFinanceScreen extends StatelessWidget {
               Tab(text: 'إيصالات'),
               Tab(text: 'استردادات'),
               Tab(text: 'سحوبات'),
-              Tab(text: 'شحن المحفظة'),
             ],
           ),
         ),
@@ -746,7 +745,6 @@ class DesktopAdminFinanceScreen extends StatelessWidget {
           _FinanceList(fn: 'adminListPaymentReceipts', itemsKey: 'receipts', idKey: 'receiptId', action: 'adminReviewPayment', actionLabel: 'مراجعة', approve: true),
           _FinanceList(fn: 'adminListRefunds', itemsKey: 'refunds', idKey: 'refundId', action: 'adminDecideRefund', actionLabel: 'قرار', approve: true),
           _FinanceList(fn: 'adminListWithdrawals', itemsKey: 'withdrawals', idKey: 'withdrawalId', action: 'adminRejectPayout', actionLabel: 'رفض الصرف', approve: false),
-          _WalletTopUpsList(),
         ]),
       ),
     );
