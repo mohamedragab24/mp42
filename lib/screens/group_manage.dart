@@ -217,7 +217,7 @@ class GroupStudentsTab extends StatelessWidget {
           const Padding(padding: EdgeInsets.all(14), child: Text('إضافة طلاب', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
           ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('دعوة طالب برقمه التعريفي'), onTap: () { Navigator.pop(ctx); _enterIds(context, multi: false); }),
           ListTile(leading: const Icon(Icons.content_paste), title: const Text('لصق عدة أرقام تعريفية'), subtitle: const Text('الصق رسالة فيها أرقام كذا طالب'), onTap: () { Navigator.pop(ctx); _enterIds(context, multi: true); }),
-          ListTile(leading: const Icon(Icons.table_chart_outlined), title: const Text('رفع ملف Excel / CSV'), subtitle: const Text('ملف فيه الأرقام التعريفية'), onTap: () { Navigator.pop(ctx); _fromFile(context); }),
+          ListTile(leading: const Icon(Icons.table_chart_outlined), title: const Text('رفع ملف Excel / CSV'), onTap: () { Navigator.pop(ctx); _fromFile(context); }),
           ListTile(leading: const Icon(Icons.link), title: const Text('رابط المجموعة وطلبات الانضمام'), subtitle: const Text('الطلاب يرسلون طلبًا وأنت تقبل أو ترفض'), onTap: () { Navigator.pop(ctx); _linkAndRequests(context); }),
         ]),
       ),

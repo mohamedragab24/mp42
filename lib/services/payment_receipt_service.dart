@@ -32,7 +32,7 @@ class ReceiptResult {
     this.error,
   });
 
-  static const mismatchFallback = 'هناك خطأ في رقم المحفظة أو إيصال الدفع ... من فضلك راجع بياناتك وقم بإعادة المحاولة';
+  static const mismatchFallback = 'رقم المحفظة أو الإيصال غلط. راجعهم وجرّب تاني.';
   static const unreadableText = 'تعذّرت قراءة الإيصال: الصورة غير واضحة أو ناقصة، ارفع صورة أوضح';
 
   String get _rs => receiptStatus.trim().toLowerCase();

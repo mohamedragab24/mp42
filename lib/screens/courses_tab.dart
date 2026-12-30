@@ -47,7 +47,7 @@ class _CoursesTabState extends State<CoursesTab> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        'جاري إعادة الاتصال وتحميل الكورسات من منصة فهمت...\nسيتم تحديث القائمة تلقائيًا عند عودة الاتصال.',
+                        'مفيش اتصال. القائمة هتتحدث لما النت يرجع.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: AppColors.muted),
                       ),

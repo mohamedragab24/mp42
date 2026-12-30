@@ -413,7 +413,6 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
                           onTap: () => context.push('/mufhems/${w['mufhemId']}'),
                           leading: UserAvatar(photoUrl: pic, gender: (m['gender'] ?? '').toString(), radius: 20),
                           title: Text((m['fullName'] ?? 'مفهم').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-                          subtitle: const Text('عرض ملف المفهم'),
                           trailing: const Icon(Icons.chevron_left),
                         ),
                       );

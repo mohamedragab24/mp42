@@ -257,8 +257,8 @@ class HttpsCallable {
       final e = FirebaseFunctionsException(
         code: 'deadline-exceeded',
         message: 'انتهت مهلة الاتصال بالخادم',
-        cause: 'السيرفر لم يرد خلال 60 ثانية (إنترنت ضعيف، أو عملية ثقيلة تجاوزت حد Vercel).',
-        fix: 'تأكد من الإنترنت وأعد المحاولة. لو تكرر افتح Vercel ← Logs لمسار /api/fn/$name.',
+        cause: 'الرد اتأخر، غالبًا الإنترنت ضعيف.',
+        fix: 'اتأكد من الإنترنت وجرّب تاني.',
         technical: 'TimeoutException POST /api/fn/$name',
         functionName: name,
       );
@@ -318,16 +318,16 @@ class HttpsCallable {
           }
         } else if (s == 404) {
           cause = 'المسار /api/fn/$name غير منشور على $base (نسخة المنصة قديمة أو الدومين خطأ).';
-          fix = 'ارفع آخر نسخة من fahmni-platform إلى Vercel وتأكد أن النشر نجح، وأن الدومين في التطبيق صحيح.';
+          fix = 'حدّث التطبيق، ولو المشكلة لسه موجودة كلّم الدعم.';
         } else if (s == 504 || s == 408) {
-          cause = 'العملية تجاوزت حد الوقت في Vercel (60 ثانية في الخطة المجانية).';
-          fix = 'أعد المحاولة، ولو تكرر افتح Vercel ← Logs لمعرفة الخطوة البطيئة.';
+          cause = 'العملية أخدت وقت أطول من المسموح.';
+          fix = 'جرّب تاني، ولو اتكررت كلّم الدعم.';
         } else if (s == 308) {
           cause = 'Vercel أعاد توجيه طلب POST بدل تشغيل الدالة؛ الدومين fahemt.online مضبوط على تحويل 308 إلى www.fahemt.online.';
           fix = 'التطبيق المحدّث يستخدم https://www.fahemt.online مباشرة. تأكد أن settings/app.apiBaseUrl = https://www.fahemt.online، ثم أعد بناء التطبيق وتثبيت النسخة الجديدة.';
         } else {
           cause = 'الدالة انهارت قبل أن ترد، أو آخر نشر فشل.';
-          fix = 'Vercel ← Deployments (تأكد أن آخر نسخة Ready) ثم Logs لمسار /api/fn/$name.';
+          fix = 'جرّب بعد شوية، ولو اتكررت كلّم الدعم.';
         }
       }
       // بند 5.4: جهاز مختلف عن الجهاز المربوط بالحساب → شاشة الحجب/طلب الربط.
