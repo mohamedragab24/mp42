@@ -389,7 +389,7 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
           title: const Text('الجلسة يتم تسجيلها الآن', textAlign: TextAlign.center),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('الجلسة يتم تسجيلها الان لارسالها للادارة لمراجعتها في حال تقديم شكوى', textAlign: TextAlign.center, style: TextStyle(height: 1.6, fontWeight: FontWeight.w700)),
+              const Text('الجلسة بتتسجل، والإدارة بتراجعها لو حد قدّم شكوى.', textAlign: TextAlign.center, style: TextStyle(height: 1.6, fontWeight: FontWeight.w700)),
               const SizedBox(height: 14),
               const Text('حفظ التسجيل على حساب المستفهم (يشترط موافقة الطرفين بنفس المدة):', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5)),
               const SizedBox(height: 8),
