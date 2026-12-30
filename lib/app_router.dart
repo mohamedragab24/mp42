@@ -5,7 +5,6 @@ import 'screens/certificates_screen.dart';
 import 'screens/delete_account_screen.dart';
 import 'screens/account_locked_screen.dart';
 import 'screens/account_payments_screen.dart';
-import 'screens/payment_status_screen.dart';
 import 'screens/wallet_screen.dart';
 import 'screens/wallet_topup_screen.dart';
 import 'screens/my_complaints_screen.dart';
