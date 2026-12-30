@@ -20,6 +20,8 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       # Firebase C++ SDK بيطلب cmake_minimum_required أقل من 3.5 وCMake الحديث بيرفضها،
       # والهيدرات بتستخدم strncpy اللي MSVC بيحوّل تحذيرها لخطأ C2220.
@@ -369,6 +371,29 @@ jobs:
           & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe.FullName
           & $signtool.FullName verify /pa $exe.FullName
           Write-Host "signed: $($exe.Name)"
+
+      # ملف التثبيت لازم يبقى release asset: المانيفست بيشاور على
+      # releases/download/build-<build>-windows/<exe>، فمن غير الرفع ده الرابط
+      # بيرجّع ملف قديم والبصمة مش بتطابق.
+      - name: Publish installer to the Windows release
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_manifest }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem windows\Output\FahemtSetup-*.exe | Select-Object -First 1
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+').Matches[0].Groups[1].Value)
+          $build = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*[0-9.]+\+([0-9]+)').Matches[0].Groups[1].Value)
+          $tag = "build-$build-windows"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $exe.FullName --title "فهمت $ver (ويندوز)" --notes "نسخة ويندوز $ver"
+          } else {
+            gh release upload $tag $exe.FullName --clobber
+          }
+          Write-Host "uploaded $($exe.Name) to $tag"
+          gh release view $tag --json tagName,assets | Out-File -FilePath release-info.json -Encoding utf8
+          Get-Content release-info.json
 
       # W-53: نشر مانيفست التحديث على الدومين. بيتفعّل أول ما سرّ الرفع يتحط،
       # ومن غير سر بيسجّل تحذير والبناء بيكمّل عادي.
