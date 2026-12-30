@@ -8,7 +8,7 @@ import '../widgets/post_session_prompt.dart';
 
 /// SHR-06 / AND-04: «شكاويّا» — المستفهم يشوف كل شكوى قدّمها بحالتها وقرار الإدارة
 /// ورقمها المرجعي. البيانات من السيرفر (getMyComplaints)، ولو الدالة لسه مش موجودة
-/// بنقرا مجموعة sessionComplaints (قواعد الأمان بتسمح لصاحب الشكوى بس).
+/// بنقراها من دالة السيرفر `getMyComplaints` (بترجّع `{ok, rows}`) — مفيش قراءة مباشرة من Firestore.
 class MyComplaintsScreen extends StatefulWidget {
   const MyComplaintsScreen({super.key});
 
@@ -63,24 +63,10 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
     } on FirebaseFunctionsException catch (e) {
       callableErr = (e.message ?? '').trim();
     } catch (_) {}
-    // الاحتياطي بالقراءة المباشرة للمكالمة اللي فشلت بس — لو الدالة نجحت
-    // والقايمة فاضية، معناها «مفيش شكاوى» مش خطأ.
+    // مفيش قراءة مباشرة من Firestore: `getMyComplaints` هي المصدر الوحيد
+    // (القواعد بترفض sessionComplaints، والاحتياطي كان بيحوّل الحالة لشاشة خطأ).
     if (!callableOk) {
-      final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null) {
-        try {
-          final snap = await FirebaseFirestore.instance
-              .collection('sessionComplaints')
-              .where('uid', isEqualTo: uid)
-              .limit(50)
-              .get();
-          items = snap.docs.map((d) => <String, dynamic>{...d.data(), 'id': d.id}).toList();
-        } catch (e) {
-          _error = callableErr.isNotEmpty
-              ? callableErr
-              : 'تعذر تحميل الشكاوى. جرّب تاني بعد شوية.';
-        }
-      }
+      _error = callableErr.isNotEmpty ? callableErr : 'تعذر تحميل الشكاوى. جرّب تاني بعد شوية.';
     }
     items.sort((a, b) {
       int ms(Map<String, dynamic> m) {
