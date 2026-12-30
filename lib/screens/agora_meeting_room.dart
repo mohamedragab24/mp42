@@ -15,6 +15,10 @@ import 'dart:io' show Platform;
 import '../widgets/smart_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:io' show Platform, Directory;
+import 'package:path_provider/path_provider.dart';
+import '../core/capture/session_recorder.dart' as winrec;
+import '../core/capture/session_watermark.dart' as winwm;
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -269,10 +273,18 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
 
   bool _recStarted = false;
 
+  /// تسجيل ويندوز (خط الإنتاج الأصلي — §6.1/6.2).
+  winrec.SessionRecorder? _winRecorder;
+  String _winRecordingPath = '';
+
   /// تسجيل الجلسة من جهاز صاحبها (المدير/المُفهم): شاشة + صوت ثم رفع إلى R2 (بدل Agora السحابي).
   /// يبدأ تلقائيًا في جلسات الاستفهام والجلسات المنشأة بخيار التسجيل، وإلا بطلب المدير من زر «تسجيل».
   Future<void> _startDeviceRecording({bool manual = false}) async {
     if (!kDeviceRecordingEnabled) return;
+    if (Platform.isWindows) {
+      await _ensureWindowsRecording();
+      return;
+    }
     if (_recStarted || !widget.moderator) return;
     final isIstifham = widget.requestId != null;
     final isGroup = widget.groupId != null && widget.sessionId != null;
@@ -1269,6 +1281,39 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
   }
 
   @override
+  /// تسجيل الجلسة على ويندوز: التقاط الشاشة + صوت النظام + المايك في mp4 واحدة.
+  Future<void> _ensureWindowsRecording() async {
+    if (_winRecorder != null) return;
+    try {
+      final root = await getApplicationSupportDirectory();
+      final dir = Directory('${root.path}/recordings');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final id = widget.requestId ?? widget.sessionId ?? DateTime.now().millisecondsSinceEpoch.toString();
+      final path = '${dir.path}/$id.mp4';
+      final rec = winrec.SessionRecorder(
+        sessionId: id,
+        watermark: winwm.SessionWatermark(
+          viewerName: widget.displayName.trim().isEmpty ? 'مستخدم' : widget.displayName.trim(),
+          fullPhone: AuthState.phone.value,
+        ),
+      );
+      final ok = await rec.start(outputPath: path, withMicrophone: true);
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          _winRecorder = rec;
+          _winRecordingPath = path;
+        });
+      } else {
+        // التسجيل مش متاح: الجلسة بتكمل، والتحذير §8.4 بيظهر.
+        setState(() {});
+        _toast(DesktopRecordingUnavailableNote.text);
+      }
+    } catch (e) {
+      if (mounted) _toast('تعذّر بدء تسجيل الجلسة: $e');
+    }
+  }
+
   void dispose() {
     // لو الشاشة اتقفلت من غير خروج طبيعي: نسجل آخر حالة معروفة كخروج مفاجئ.
     if (SessionTelemetryService.instance.isRunning) {
@@ -1280,6 +1325,18 @@ class _AgoraMeetingRoomState extends State<AgoraMeetingRoom> {
     _flushTimer?.cancel();
     _recWatch?.cancel();
     if (SessionRecorder.hasSession) unawaited(SessionRecorder.stopAndUpload());
+    // ويندوز: نقفل الملف ونسيبه على الجهاز لحد ما يتم رفعه (الرفع بيحتاج عقد السيرفر).
+    final wr = _winRecorder;
+    if (wr != null) {
+      _winRecorder = null;
+      unawaited(wr.stop().then((r) {
+        if (r != null && r.path.isNotEmpty) {
+          // ignore: avoid_print
+          print('SESSION_RECORDING_READY ${r.path} ${r.duration.inMilliseconds}ms');
+        }
+        return r;
+      }).catchError((Object _) => null));
+    }
     _chatC.dispose();
     _chatScroll.dispose();
     PipService.allow(false);
