@@ -337,15 +337,10 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
               ),
             ]),
             const SizedBox(height: 20),
-            if (_restriction.isActive)
-              IstifhamRestrictionBanner(
-                restriction: _restriction,
-                extra: 'مش هينفع تقدّم عرض جديد لحد ما التقييد يخلص.',
-              ),
             Row(children: [
               FilledButton.icon(
                 key: const ValueKey('desktop-istifham-submit'),
-                onPressed: (_saving || _restriction.isActive) ? null : _submit,
+                onPressed: _saving ? null : _submit,
                 icon: const Icon(Icons.send),
                 label: Text(_saving ? 'جارٍ الإرسال...' : 'إرسال الطلب'),
               ),
@@ -569,10 +564,15 @@ class _DesktopMakeOfferScreenState extends State<DesktopMakeOfferScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (_restriction.isActive)
+              IstifhamRestrictionBanner(
+                restriction: _restriction,
+                extra: 'مش هينفع تقدّم عرض جديد لحد ما التقييد يخلص.',
+              ),
             Row(children: [
               FilledButton.icon(
                 key: const ValueKey('desktop-offer-submit'),
-                onPressed: _saving ? null : _submit,
+                onPressed: (_saving || _restriction.isActive) ? null : _submit,
                 icon: const Icon(Icons.send),
                 label: Text(_saving ? 'جارٍ الإرسال...' : 'إرسال العرض'),
               ),
