@@ -33,8 +33,6 @@ import 'screens/desktop/desktop_admin_screens.dart';
 import 'screens/desktop/desktop_identity_screen.dart';
 import 'screens/desktop/desktop_ledger_screens.dart';
 import 'screens/desktop/desktop_checkout_screen.dart';
-import 'screens/desktop/desktop_wallet_screen.dart';
-import 'screens/desktop/desktop_wallet_topup_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/desktop/desktop_lesson_screen.dart';
 import 'screens/desktop/desktop_more_screens.dart';
