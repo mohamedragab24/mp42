@@ -624,7 +624,6 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   int? _duration;
   /// ج-٨: تقييد تقديم العروض الجديدة (من مستند المستخدم).
   IstifhamRestriction _restriction = const IstifhamRestriction();
-  String _cancelling = '';
 
   static String _money(num v) => moneyText(v);
 
@@ -1189,6 +1188,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   bool _loading = true;
   String? _error;
   IstifhamRestriction _restriction = const IstifhamRestriction();
+  String _cancelling = '';
 
   @override
   void initState() {
