@@ -1,5 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../services/auth_state.dart';
 import '../services/desktop_api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -50,18 +54,52 @@ class IstifhamRestriction {
     return '${d.year}/${d.month}/${d.day}';
   }
 
-  String get message {
-    final date = dateLabel;
-    final head = date.isEmpty ? 'تقديم العروض مقفول مؤقتًا.' : 'تقديم العروض مقفول لحد $date.';
-    if (count <= 0) return head;
-    return '$head بسبب $count إلغاء${windowDays > 0 ? ' في $windowDays يوم' : ''}.';
+  /// عدد الأيام الباقية في التقييد (بحد أدنى يوم).
+  int get daysLeft {
+    if (untilMs <= 0) return 0;
+    final left = untilMs - DateTime.now().millisecondsSinceEpoch;
+    if (left <= 0) return 0;
+    return (left / 86400000).ceil();
   }
 
-  /// التقييد بييجي من السيرفر مع بيانات الحساب (سطح المكتب مالوش Firestore).
+  /// النص الموحّد على التلات منصات: «تقديم العروض مقفول مؤقتًا — باقي X يوم،
+  /// بسبب تكرار الإلغاء.»
+  String get message => 'تقديم العروض مقفول مؤقتًا — باقي $daysLeft يوم، بسبب تكرار الإلغاء.';
+
+  /// سطح المكتب مالوش Firestore SDK، فبنقرا الحقل من Firestore REST مباشرة
+  /// (`users/{uid}` قراءته عامة للحساب المسجّل)، وبعدين بنرجع لرد
+  /// `desktopBootstrap` لو النداء فشل.
+  static const String projectId = 'studio-7708799057-99672';
+
   static Future<IstifhamRestriction> load() async {
+    final api = DesktopApiService();
+    var token = '';
     try {
-      final api = DesktopApiService();
-      final b = await api.bootstrap(await api.token());
+      token = await api.token();
+    } catch (_) {}
+    if (token.isNotEmpty) {
+      try {
+        var uid = AuthState.uid.value;
+        if (uid.isEmpty) {
+          final b = await api.bootstrap(token);
+          uid = (b['uid'] ?? b['id'] ?? b['userId'] ?? '').toString();
+        }
+        if (uid.isNotEmpty) {
+          final uri = Uri.parse(
+            'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/users/$uid',
+          ).replace(queryParameters: {'mask.fieldPaths': 'istifhamCancelRestriction'});
+          final res = await http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 10));
+          if (res.statusCode == 200) {
+            final doc = jsonDecode(res.body);
+            final fields = doc is Map ? doc['fields'] : null;
+            final raw = fields is Map ? _fromRest(fields['istifhamCancelRestriction']) : null;
+            return from(raw);
+          }
+        }
+      } catch (_) {}
+    }
+    try {
+      final b = await api.bootstrap(token);
       final user = b['user'];
       final raw = b['istifhamCancelRestriction'] ??
           b['istifham_cancel_restriction'] ??
@@ -70,6 +108,28 @@ class IstifhamRestriction {
     } catch (_) {
       return none;
     }
+  }
+
+  /// تحويل شكل Firestore REST (`{mapValue: {fields: ...}}`) لخريطة عادية.
+  static Map<String, dynamic>? _fromRest(dynamic raw) {
+    if (raw is! Map) return null;
+    final mv = raw['mapValue'];
+    final fields = mv is Map ? mv['fields'] : null;
+    if (fields is! Map) return null;
+    final out = <String, dynamic>{};
+    fields.forEach((k, v) {
+      if (v is! Map) return;
+      if (v['booleanValue'] != null) {
+        out['$k'] = v['booleanValue'] == true;
+      } else if (v['integerValue'] != null) {
+        out['$k'] = int.tryParse('${v['integerValue']}') ?? 0;
+      } else if (v['doubleValue'] != null) {
+        out['$k'] = (v['doubleValue'] as num).toInt();
+      } else if (v['stringValue'] != null) {
+        out['$k'] = v['stringValue'].toString();
+      }
+    });
+    return out;
   }
 }
 
@@ -83,10 +143,10 @@ class IstifhamCancelReason {
 
   static const List<IstifhamCancelReason> all = <IstifhamCancelReason>[
     IstifhamCancelReason('schedule_conflict', 'تعارض في المواعيد'),
-    IstifhamCancelReason('student_no_show', 'الطالب ما حضرش'),
+    IstifhamCancelReason('student_no_show', 'المستفهم ما حضرش'),
     IstifhamCancelReason('out_of_scope', 'خارج نطاق تخصصي'),
     IstifhamCancelReason('emergency', 'ظرف طارئ'),
-    IstifhamCancelReason('other', 'سبب تاني'),
+    IstifhamCancelReason('other', 'سبب آخر'),
   ];
 
   static String labelOf(String code) {
