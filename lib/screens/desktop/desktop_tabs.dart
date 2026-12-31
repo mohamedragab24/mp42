@@ -487,7 +487,7 @@ class _DesktopIstifhamsTabState extends State<DesktopIstifhamsTab> {
   Future<void> _loadRole() async {
     try {
       final r = await DesktopApiService().myRole();
-      final v = (r['role'] ?? r['mode'] ?? '').toString().trim().toLowerCase();
+      final v = (r['role'] ?? r['mode'] ?? r['accountType'] ?? '').toString().trim().toLowerCase();
       if (mounted && v.isNotEmpty) setState(() => _role = v);
     } catch (_) {
       // فشل قراءة الدور ميمنعش الاستخدام — الزرار بيفضل ظاهر.

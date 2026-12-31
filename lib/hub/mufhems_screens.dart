@@ -21,6 +21,7 @@ import '../widgets/verified_badge.dart';
 import '../widgets/ask_me_button.dart';
 import '../screens/messages_screen.dart';
 import 'hub_common.dart';
+import '../services/role_service.dart';
 
 final _db = FirebaseFirestore.instance;
 
@@ -450,7 +451,8 @@ class _AddWorkFab extends StatelessWidget {
       stream: FirebaseFirestore.instance.collection('users').doc(uid).snapshots(),
       builder: (context, s) {
         final m = s.data?.data() ?? const <String, dynamic>{};
-        if (m['role'] != 'mufhem' && m['mode'] != 'mofahhem') return const SizedBox.shrink();
+        // role / mode / accountType: أي واحدة منهم بتأكد إنه مفهم.
+        if (RoleService.roleOf(m) != 'mufhem') return const SizedBox.shrink();
         return FloatingActionButton.extended(
           onPressed: () => context.push('/portfolio/new'),
           icon: const Icon(Icons.add),

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/certificate_service.dart';
 
 import '../../services/desktop_api_service.dart';
+import '../../services/role_service.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_routes.dart';
 import '../../services/auth_state.dart';
@@ -125,7 +126,8 @@ class _DesktopRoleToggleButtonState extends State<DesktopRoleToggleButton> {
     try {
       final r = await DesktopApiService().myRole();
       if (!mounted) return;
-      final role = (r['role'] ?? '').toString();
+      // role / mode / accountType — roleOf بيغطي التلاتة.
+      final role = RoleService.roleOf(r);
       setState(() => _role = role);
       if (role.isNotEmpty) AuthState.role.value = role;
     } catch (_) {

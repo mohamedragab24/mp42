@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/auth_state.dart';
 import '../../services/desktop_api_service.dart';
+import '../../services/role_service.dart';
 import '../../theme/app_theme.dart';
 
 /// تغيير كلمة السر على سطح المكتب: Identity Toolkit accounts:update بالتوكن الحالي.
@@ -380,7 +381,8 @@ class _DesktopRoleSwitchState extends State<DesktopRoleSwitch> {
     try {
       final r = await DesktopApiService().myRole();
       if (!mounted) return;
-      setState(() => _role = (r['role'] ?? '').toString());
+      // role / mode / accountType — roleOf بيغطي التلاتة.
+      setState(() => _role = RoleService.roleOf(r));
     } catch (_) {}
   }
 
