@@ -8,9 +8,8 @@ import 'package:go_router/go_router.dart';
 import '../services/api_functions.dart';
 import '../services/groups_service.dart';
 import '../services/course_extras_service.dart';
-import '../data/categories_tree.dart';
 import '../theme/app_theme.dart';
-import '../widgets/category_picker.dart';
+import '../widgets/category_select.dart';
 import '../widgets/identity_gate.dart';
 
 /// تبويب «المجموعات»: المجموعات التي أنشأها المُفهم + المجموعات التي انضم لها الطالب (تظهر تلقائيًا من منصة فهمت).
@@ -23,7 +22,7 @@ class GroupsTab extends StatefulWidget {
 
 class _GroupsTabState extends State<GroupsTab> {
   final _service = GroupsService();
-  CategoryChoice _filter = const CategoryChoice();
+  CategorySelection _filter = const CategorySelection();
   StreamSubscription? _a, _b;
   List<Map<String, dynamic>> _owned = [];
   List<Map<String, dynamic>> _joined = [];
@@ -71,7 +70,7 @@ class _GroupsTabState extends State<GroupsTab> {
     if (!mounted) return;
     final nameC = TextEditingController();
     final descC = TextEditingController();
-    var choice = const CategoryChoice();
+    var choice = const CategorySelection();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -82,7 +81,7 @@ class _GroupsTabState extends State<GroupsTab> {
               TextField(controller: nameC, maxLength: 80, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
               TextField(controller: descC, maxLength: 500, maxLines: 2, decoration: const InputDecoration(labelText: 'وصف (اختياري)')),
               const SizedBox(height: 8),
-              CategoryPicker(value: choice, onChanged: (c) => setS(() => choice = c)),
+              CategorySelect(value: choice, onChanged: (c) => setS(() => choice = c)),
             ]),
           ),
           actions: [
@@ -97,7 +96,7 @@ class _GroupsTabState extends State<GroupsTab> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اسم المجموعة 3 أحرف على الأقل')));
       return;
     }
-    if (choice.isEmpty || (isOtherNode(choice.main, choice.sub, choice.opt) && choice.custom.isEmpty)) {
+    if (!choice.isComplete) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اختر قسم المجموعة')));
       return;
     }

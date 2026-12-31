@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../data/categories_tree.dart';
 import '../services/taxonomy_service.dart';
 import '../services/gender_rules.dart';
 import '../services/offer_rules.dart';
@@ -14,7 +13,8 @@ import '../services/pricing_service.dart';
 import '../widgets/session_choice_fields.dart';
 import '../theme/app_theme.dart';
 import '../widgets/desktop_playback_key.dart';
-import '../widgets/category_picker.dart';
+import '../services/categories_service.dart';
+import '../widgets/category_select.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/rating_prompt_card.dart';
 import '../widgets/identity_gate.dart';
@@ -126,7 +126,7 @@ class BrowseRequestsScreen extends StatefulWidget {
 
 class _BrowseRequestsScreenState extends State<BrowseRequestsScreen> {
   String _q = '';
-  CategoryChoice _cat = const CategoryChoice();
+  CategorySelection _cat = const CategorySelection();
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +201,7 @@ class RequestCard extends StatelessWidget {
             Wrap(spacing: 14, runSpacing: 4, children: [
               _meta(Icons.person_outline, who.toString()),
               _meta(Icons.access_time, 'منذ ${timeAgo(data['createdAt'])}'),
-              if ((data['category'] ?? '').toString().isNotEmpty) _meta(Icons.category_outlined, prettyCategoryLeaf(CategoryChoice.fromMap(data))),
+              if (categoryDisplayOf(data).isNotEmpty) _meta(Icons.category_outlined, categoryDisplayOf(data)),
             ]),
           ]),
         ),
@@ -375,8 +375,8 @@ class RequestDetailScreen extends StatelessWidget {
                   }
                   return ListView(padding: const EdgeInsets.all(16), children: [
                     Row(children: [
-                      if ((r['category'] ?? '').toString().isNotEmpty)
-                        Flexible(child: Chip(label: Text(CategoryChoice.fromMap(r).label, overflow: TextOverflow.ellipsis), backgroundColor: AppColors.primaryLight)),
+                      if (categoryDisplayOf(r).isNotEmpty)
+                        Flexible(child: Chip(label: Text(categoryDisplayOf(r), overflow: TextOverflow.ellipsis), backgroundColor: AppColors.primaryLight)),
                       const Spacer(),
                       StatusChip(status),
                     ]),
@@ -990,7 +990,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   final _title = TextEditingController();
   final _desc = TextEditingController();
   final _goal = TextEditingController();
-  CategoryChoice _choice = const CategoryChoice();
+  CategorySelection _choice = const CategorySelection();
   DateTime? _when;
   bool _saving = false;
   final _price = TextEditingController();
@@ -1080,7 +1080,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     }
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    if (_title.text.trim().isEmpty || _desc.text.trim().isEmpty || _goal.text.trim().isEmpty || _choice.isEmpty || (isOtherNode(_choice.main, _choice.sub, _choice.opt) && _choice.custom.isEmpty) || _when == null) {
+    if (_title.text.trim().isEmpty || _desc.text.trim().isEmpty || _goal.text.trim().isEmpty || !_choice.isComplete || _when == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('يرجى تعبئة كافة الحقول المطلوبة')));
       return;
     }
@@ -1106,7 +1106,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         'goal': _goal.text.trim(),
         ..._choice.toFields(),
         // السيرفر بيقرا القسم المخصص باسم categoryOther (والويب بيكتبه كده).
-        if (_choice.custom.trim().isNotEmpty) 'categoryOther': _choice.custom.trim(),
+        if (_choice.otherText.trim().isNotEmpty) 'categoryOther': _choice.otherText.trim(),
         'meetingTime': webDateTime(_when!),
         'originalAmount': price,
         'amount': price,
@@ -1211,7 +1211,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
+        CategorySelect(value: _choice, onChanged: (c) => setState(() => _choice = c)),
         const Text('الموعد المقترح للمحاضرة', style: TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         OutlinedButton.icon(

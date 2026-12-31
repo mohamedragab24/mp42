@@ -3,10 +3,9 @@ import 'package:go_router/go_router.dart';
 import '../services/firestore_service.dart';
 import '../models/course.dart';
 import '../widgets/course_card.dart';
-import '../data/categories_tree.dart';
 import '../services/admin_view_mode.dart';
 import '../theme/app_theme.dart';
-import '../widgets/category_picker.dart';
+import '../widgets/category_select.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -19,7 +18,7 @@ class CoursesTab extends StatefulWidget {
 }
 
 class _CoursesTabState extends State<CoursesTab> {
-  CategoryChoice _cat = const CategoryChoice();
+  CategorySelection _cat = const CategorySelection();
   final _firestore = FirestoreService();
 
   @override

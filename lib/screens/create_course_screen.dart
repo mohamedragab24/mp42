@@ -6,7 +6,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../data/categories_tree.dart';
 import '../services/api_functions.dart';
 import '../services/admin_view_mode.dart';
 import '../services/pricing_service.dart';
@@ -14,7 +13,7 @@ import '../services/r2_upload.dart';
 import '../theme/app_theme.dart';
 import '../widgets/course_content_stats.dart';
 import '../widgets/desktop_playback_key.dart';
-import '../widgets/category_picker.dart';
+import '../widgets/category_select.dart';
 import '../widgets/quiz_editor.dart';
 import '../widgets/identity_gate.dart';
 
@@ -59,7 +58,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
   final _price = TextEditingController(text: '0');
   final _validityValue = TextEditingController(text: '6');
   bool _ipAccepted = false;
-  CategoryChoice _choice = const CategoryChoice();
+  CategorySelection _choice = const CategorySelection();
   File? _cover;
   String _coverName = 'cover.jpg';
   final List<_LessonDraft> _lessons = [_LessonDraft()];
@@ -321,7 +320,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     final vv = int.tryParse(_validityValue.text.trim());
     if (vv == null || vv < 1 || vv > kMaxValidityMonths) return _toast('مدة الصلاحية من 1 إلى 24 شهرًا');
     if (!_ipAccepted) return _toast('لازم توافق على إقرار الملكية الفكرية قبل الإرسال');
-    if (_choice.isEmpty || (isOtherNode(_choice.main, _choice.sub, _choice.opt) && _choice.custom.isEmpty)) return _toast('اختر قسم الكورس');
+    if (!_choice.isComplete) return _toast('اختر قسم الكورس');
     if (_cover == null) return _toast('اختر صورة غلاف للكورس');
     final lessons = _lessons.where((l) => l.video != null).toList();
     if (lessons.isEmpty) return _toast('أضف درسًا واحدًا على الأقل مع فيديو');
@@ -545,7 +544,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
+                CategorySelect(value: _choice, onChanged: (c) => setState(() => _choice = c)),
                 OutlinedButton.icon(
                   onPressed: _pickCover,
                   icon: const Icon(Icons.image_outlined),
