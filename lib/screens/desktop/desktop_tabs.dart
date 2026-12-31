@@ -15,7 +15,7 @@ import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
 import '../../theme/app_theme.dart';
-import 'desktop_category_select.dart';
+import '../../widgets/category_select.dart';
 
 /// هل الكورس ده بتاع صاحب الحساب؟ لو الرد مفيهوش حقل الملكية بنسيب السيرفر
 /// يحكم (القايمة جاية من getMyTeachingCourses أصلًا).
@@ -632,8 +632,7 @@ class DesktopCategoryList extends StatefulWidget {
 class _DesktopCategoryListState extends State<DesktopCategoryList> {
   final _api = DesktopApiService();
   // تصنيفات `getCategories`: الفلترة بالمعرّفات.
-  String _groupId = '';
-  String _optionId = '';
+  CategorySelection _cat = const CategorySelection();
   List<DesktopItem> _items = const [];
   bool _loading = true;
   String? _error;
@@ -669,8 +668,8 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
     try {
       final data = await _api.feed(
         section: widget.section,
-        categoryGroupId: _groupId,
-        categoryOptionId: _optionId,
+        categoryGroupId: _cat.groupId,
+        categoryOptionId: _cat.optionId,
       );
       if (!mounted) return;
       final fresh = _itemsOf(data[widget.itemsKey]);
@@ -732,15 +731,10 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
             if (widget.taxonomyFilter)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: DesktopCategoryFilter(
-                  keyPrefix: '${widget.keyPrefix}-filter',
-                  groupId: _groupId,
-                  optionId: _optionId,
-                  onChanged: (g, o) {
-                    setState(() {
-                      _groupId = g;
-                      _optionId = o;
-                    });
+                child: CategoryFilterButton(
+                  value: _cat,
+                  onChanged: (c) {
+                    setState(() => _cat = c);
                     _loadItems();
                   },
                 ),

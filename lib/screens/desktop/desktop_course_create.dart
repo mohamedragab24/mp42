@@ -12,11 +12,10 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 
 import '../../services/desktop_actions_service.dart';
-import '../../services/categories_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/pricing_service.dart';
 import '../../theme/app_theme.dart';
-import 'desktop_category_select.dart';
+import '../../widgets/category_select.dart';
 
 class _LessonDraft {
   _LessonDraft();
@@ -43,7 +42,7 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
 
   String _tier = '';
   // تصنيف الكورس من `getCategories` (السيرفر) — مفيش تصنيفات مكتوبة هنا.
-  DesktopCategoryValue _category = const DesktopCategoryValue();
+  CategorySelection _category = const CategorySelection();
 
   /// D-09: الشرائح والأرضيات من السيرفر بس (`getCoursePricing`) — مفيش جدول
   /// مكتوب في الكود. لو النداء فشل مفيش اختيار شريحة ولا إرسال للمراجعة.
@@ -254,13 +253,8 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
       setState(() => _error = 'وصف الكورس مطلوب.');
       return;
     }
-    if (_category.isEmpty || _category.path.isEmpty) {
+    if (!_category.isComplete) {
       setState(() => _error = 'اختر تصنيف الكورس.');
-      return;
-    }
-    final catOption = CategoriesService.instance.cached.option(_category.groupId, _category.optionId);
-    if (catOption?.freeText == true && _category.otherText.trim().isEmpty) {
-      setState(() => _error = 'اكتب التصنيف في الخانة المخصصة.');
       return;
     }
     final floor = _floorFor(_tier);
@@ -347,11 +341,7 @@ class _DesktopCourseCreateScreenState extends State<DesktopCourseCreateScreen> {
             decoration: const InputDecoration(labelText: 'وصف الكورس', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
-          DesktopCategorySelect(
-            keyPrefix: 'desktop-course-category',
-            value: _category,
-            onChanged: (v) => setState(() => _category = v),
-          ),
+          CategorySelect(value: _category, onChanged: (v) => setState(() => _category = v)),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: const ValueKey('course-tier'),

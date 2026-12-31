@@ -13,8 +13,7 @@ import '../../services/device_lock_service.dart';
 import '../../desktop/desktop_video_surface.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
-import '../../services/categories_service.dart';
-import 'desktop_category_select.dart';
+import '../../widgets/category_select.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
 import '../../theme/app_theme.dart';
@@ -60,8 +59,7 @@ class DesktopGroupsScreen extends StatefulWidget {
 class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
   String _uid = '';
   // تصنيفات `getCategories` للفلترة بالمعرّفات.
-  String _groupId = '';
-  String _optionId = '';
+  CategorySelection _cat = const CategorySelection();
   int _reload = 0;
   bool _creating = false;
 
@@ -108,7 +106,7 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
   Future<void> _createGroup() async {
     final nameC = TextEditingController();
     final descC = TextEditingController();
-    var choice = const DesktopCategoryValue();
+    var choice = const CategorySelection();
     var busy = false;
     String? error;
     var plans = const <Map<String, dynamic>>[];
@@ -145,11 +143,7 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
                   decoration: const InputDecoration(labelText: 'وصف (اختياري)', border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 10),
-                DesktopCategorySelect(
-                  keyPrefix: 'desktop-group-category',
-                  value: choice,
-                  onChanged: (v) => setS(() => choice = v),
-                ),
+                CategorySelect(value: choice, onChanged: (v) => setS(() => choice = v)),
                 const SizedBox(height: 12),
                 if (!needPlan)
                   Align(
@@ -207,13 +201,8 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
                         setS(() => error = 'اسم المجموعة 3 أحرف على الأقل');
                         return;
                       }
-                      if (choice.isEmpty || choice.path.isEmpty) {
+                      if (!choice.isComplete) {
                         setS(() => error = 'اختر تصنيف المجموعة');
-                        return;
-                      }
-                      final opt = CategoriesService.instance.cached.option(choice.groupId, choice.optionId);
-                      if (opt?.freeText == true && choice.otherText.trim().isEmpty) {
-                        setS(() => error = 'اكتب التصنيف في الخانة المخصصة');
                         return;
                       }
                       if (needPlan && planId.isEmpty) {
@@ -303,13 +292,10 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            child: DesktopCategoryFilter(
-              keyPrefix: 'desktop-groups-filter',
-              groupId: _groupId,
-              optionId: _optionId,
-              onChanged: (g, o) => setState(() {
-                _groupId = g;
-                _optionId = o;
+            child: CategoryFilterButton(
+              value: _cat,
+              onChanged: (c) => setState(() {
+                _cat = c;
                 _reload++;
               }),
             ),
@@ -326,8 +312,8 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
             load: () async {
               final all = await DesktopApiService().feed(
                 section: 'groups',
-                categoryGroupId: _groupId,
-                categoryOptionId: _optionId,
+                categoryGroupId: _cat.groupId,
+                categoryOptionId: _cat.optionId,
               );
               return _items(all['groups']).where((i) => _ownedBy(i.raw, _uid)).toList();
             },
@@ -342,8 +328,8 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
             load: () async {
               final all = await DesktopApiService().feed(
                 section: 'groups',
-                categoryGroupId: _groupId,
-                categoryOptionId: _optionId,
+                categoryGroupId: _cat.groupId,
+                categoryOptionId: _cat.optionId,
               );
               return _items(all['groups']).where((i) => !_ownedBy(i.raw, _uid)).toList();
             },
@@ -366,8 +352,7 @@ class DesktopIstifhamsScreen extends StatefulWidget {
 class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
   String _uid = '';
   // تصنيفات `getCategories` لفلترة الاستفهامات بالمعرّفات.
-  String _groupId = '';
-  String _optionId = '';
+  CategorySelection _cat = const CategorySelection();
   int _reload = 0;
 
   @override
@@ -392,13 +377,10 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            child: DesktopCategoryFilter(
-              keyPrefix: 'desktop-istifhams-filter',
-              groupId: _groupId,
-              optionId: _optionId,
-              onChanged: (g, o) => setState(() {
-                _groupId = g;
-                _optionId = o;
+            child: CategoryFilterButton(
+              value: _cat,
+              onChanged: (c) => setState(() {
+                _cat = c;
                 _reload++;
               }),
             ),
@@ -418,15 +400,15 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
               try {
                 final mine = await DesktopApiService().feed(
                   section: 'myRequests',
-                  categoryGroupId: _groupId,
-                  categoryOptionId: _optionId,
+                  categoryGroupId: _cat.groupId,
+                  categoryOptionId: _cat.optionId,
                 );
                 return _items(mine['myRequests'] ?? mine['items']);
               } catch (_) {
                 final all = await DesktopApiService().feed(
                   section: 'istifhams',
-                  categoryGroupId: _groupId,
-                  categoryOptionId: _optionId,
+                  categoryGroupId: _cat.groupId,
+                  categoryOptionId: _cat.optionId,
                 );
                 return _items(all['istifhams']).where((i) => _ownedBy(i.raw, _uid)).toList();
               }
@@ -441,8 +423,8 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
             key: ValueKey('desktop-istifhams-all-$_reload'),
             load: () async => _items((await DesktopApiService().feed(
               section: 'openRequests',
-              categoryGroupId: _groupId,
-              categoryOptionId: _optionId,
+              categoryGroupId: _cat.groupId,
+              categoryOptionId: _cat.optionId,
             ))['openRequests']),
           ),
             ]),
