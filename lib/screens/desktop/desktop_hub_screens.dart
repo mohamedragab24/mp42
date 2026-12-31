@@ -73,23 +73,61 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
     });
   }
 
+  /// شرائح اشتراك المجموعة من السيرفر (`getGroupPricing`).
+  /// الشكل محتمل يكون `{plans:[...]}` أو `{tiers:[...]}` أو `{pricing:{...}}`.
+  Future<List<Map<String, dynamic>>> _groupPlans() async {
+    try {
+      final p = await DesktopApiService().call('getGroupPricing', const {});
+      final raw = p['plans'] ?? p['tiers'] ?? p['pricing'];
+      if (raw is List) {
+        return raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+      }
+    } catch (_) {}
+    return const <Map<String, dynamic>>[];
+  }
+
+  String _planLabel(Map<String, dynamic> t) {
+    final name = (t['name'] ?? t['label'] ?? t['title'] ?? '').toString();
+    final students = (t['students'] ?? t['seats'] ?? '').toString();
+    final gb = (t['gb'] ?? '').toString();
+    final price = t['price'] ?? t['amount'] ?? t['monthlyPrice'];
+    final parts = <String>[
+      if (name.isNotEmpty) name else if (students.isNotEmpty) '$students طالب' else (t['id'] ?? '').toString(),
+      if (gb.isNotEmpty) '$gb جيجا',
+      if (price is num) '${price.toStringAsFixed(0)} ج.م / شهر' else if (price != null) '$price ج.م / شهر',
+    ];
+    return parts.join(' • ');
+  }
+
   /// إنشاء مجموعة جديدة: الاسم + الوصف + التصنيف من `getCategories`، والإنشاء
   /// عبر `DesktopActionsService` (مفيش Firebase على ويندوز).
+  ///
+  /// الأسبوع الأول مجاني بدون شريحة. لو الأسبوع المجاني اتستخدم قبل كده،
+  /// السيرفر بيرفض بـ`failed-precondition` وساعتها بنعرض اختيار الشريحة،
+  /// والدفع بعد كده من شاشة الاشتراك (بوابة الدفع).
   Future<void> _createGroup() async {
     final nameC = TextEditingController();
     final descC = TextEditingController();
     var choice = const DesktopCategoryValue();
     var busy = false;
     String? error;
+    var plans = const <Map<String, dynamic>>[];
+    var planId = '';
+    // لازم شريحة؟ بتتفعّل لو السيرفر قال إن الأسبوع المجاني اتستخدم.
+    var needPlan = false;
     setState(() => _creating = true);
-    await showDialog<bool>(
+    try {
+      plans = await _groupPlans();
+    } catch (_) {}
+    if (!mounted) return;
+    final created = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
           key: const ValueKey('desktop-create-group-dialog'),
           title: const Text('إنشاء مجموعة جديدة'),
           content: SizedBox(
-            width: 460,
+            width: 480,
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
@@ -112,6 +150,44 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
                   value: choice,
                   onChanged: (v) => setS(() => choice = v),
                 ),
+                const SizedBox(height: 12),
+                if (!needPlan)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('desktop-group-need-plan'),
+                      onPressed: plans.isEmpty ? null : () => setS(() => needPlan = true),
+                      icon: const Icon(Icons.card_membership_outlined, size: 18),
+                      label: const Text('عندي شريحة اشتراك (الأسبوع المجاني استُخدم قبل كده)'),
+                    ),
+                  ),
+                if (needPlan) ...[
+                  const Text('شريحة الاشتراك *', style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  if (plans.isEmpty)
+                    const Text('تعذّر تحميل الشرائح. حدّث الصفحة وجرّب تاني.',
+                        style: TextStyle(color: Colors.red, fontSize: 12.5))
+                  else
+                    Column(
+                      children: plans.map((t) {
+                        final id = (t['id'] ?? '').toString();
+                        return RadioListTile<String>(
+                          key: ValueKey('desktop-group-plan-$id'),
+                          value: id,
+                          groupValue: planId,
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(_planLabel(t), style: const TextStyle(fontSize: 13)),
+                          onChanged: busy ? null : (v) => setS(() => planId = v ?? ''),
+                        );
+                      }).toList(),
+                    ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'الاشتراك بيتدفع من شاشة اشتراك المجموعة بعد الإنشاء (بوابة الدفع).',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ],
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
@@ -121,7 +197,7 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('إلغاء')),
             FilledButton(
               key: const ValueKey('desktop-create-group-submit'),
               onPressed: busy
@@ -140,6 +216,10 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
                         setS(() => error = 'اكتب التصنيف في الخانة المخصصة');
                         return;
                       }
+                      if (needPlan && planId.isEmpty) {
+                        setS(() => error = 'اختر شريحة اشتراك');
+                        return;
+                      }
                       setS(() {
                         busy = true;
                         error = null;
@@ -149,16 +229,20 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
                           'name': nameC.text.trim(),
                           'description': descC.text.trim(),
                           ...choice.toFields(),
+                          if (needPlan && planId.isNotEmpty) 'planId': planId,
                         });
-                        final id = (r['groupId'] ?? r['id'] ?? '').toString();
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                        if (!mounted) return;
-                        setState(() => _reload++);
-                        if (id.isNotEmpty) context.push('/desktop-group/$id');
+                        if (ctx.mounted) Navigator.pop(ctx, r);
                       } catch (e) {
+                        final msg = e is DesktopApiException ? e.message : 'تعذّر إنشاء المجموعة: $e';
+                        final code = e is DesktopApiException ? (e.code ?? '') : '';
+                        // السيرفر بيرفض إنشاء مجموعة من غير شريحة لو الأسبوع المجاني اتستخدم.
+                        final wantsPlan = code == 'failed-precondition' ||
+                            msg.contains('شريحة') ||
+                            msg.contains('الأسبوع المجاني');
                         setS(() {
                           busy = false;
-                          error = e is DesktopApiException ? e.message : 'تعذّر إنشاء المجموعة: $e';
+                          error = msg;
+                          if (wantsPlan && !needPlan) needPlan = true;
                         });
                       }
                     },
@@ -173,6 +257,22 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
     nameC.dispose();
     descC.dispose();
     if (mounted) setState(() => _creating = false);
+    if (created == null || !mounted) return;
+    final id = (created['groupId'] ?? created['id'] ?? '').toString();
+    setState(() => _reload++);
+    final needsPayment = created['paymentRequired'] == true ||
+        created['needsPayment'] == true ||
+        (created['status'] ?? '').toString() == 'pending_payment' ||
+        (created['kind'] ?? '').toString() == 'paid';
+    if (id.isEmpty) return;
+    // سواء تجربة مجانية أو بشريحة، بنفتح شاشة المجموعة: الاشتراك المدفوع
+    // بيتدفع من هناك (بوابة الدفع).
+    context.push('/desktop-group/$id');
+    if (needsPayment) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اتعملت المجموعة. كمّل دفع شريحة الاشتراك من «اشتراك المجموعة».')),
+      );
+    }
   }
 
   @override
