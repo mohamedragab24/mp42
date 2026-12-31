@@ -134,6 +134,49 @@ List<_LedgerRow> _ledgerList(dynamic raw) {
 
 bool _isOpen(String status) => status == 'pending' || status == 'pending_verification';
 
+/// «مستردة» في دفتر المدفوعات: الحالة اللي السيرفر بيرجّعها بعد الاسترداد.
+bool _isRefunded(String status) => status == 'refunded' || status == 'refund_due';
+
+/// «مصروفة» في دفتر المستحقات.
+bool _isPaidOut(String status) => status == 'paid' || status == 'settled' || status == 'paid_out';
+
+double _sumOf(List<_LedgerRow> rows) =>
+    rows.fold<double>(0, (a, r) => a + r.amount);
+
+String _money(double v) => '${v.toStringAsFixed(2)} ج.م';
+
+/// رأس مجموعة في الدفتر: الاسم + العدد + إجمالي المجموعة.
+Widget _groupHeader(String title, List<_LedgerRow> rows) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+        const SizedBox(width: 8),
+        Text('(${rows.length})', style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+        const Spacer(),
+        Text(_money(_sumOf(rows)), style: const TextStyle(fontWeight: FontWeight.w900)),
+      ],
+    ),
+  );
+}
+
+Widget _groupEmpty(String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Text(text, style: const TextStyle(color: AppColors.muted)),
+    );
+
+/// خانة في ملخّص الدفتر (اسم الحالة + الرقم).
+Widget _summaryCell(String label, double value) {
+  return Column(
+    children: [
+      Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+      const SizedBox(height: 4),
+      Text(_money(value), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5)),
+    ],
+  );
+}
+
 Widget _ledgerTile(_LedgerRow row) {
   return Card(
     margin: const EdgeInsets.only(bottom: 8),
@@ -169,8 +212,10 @@ class DesktopAccountPaymentsScreen extends StatefulWidget {
 class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScreen> {
   bool _loading = true;
   String? _error;
-  List<_LedgerRow> _settled = const [];
+  // القرار: كل عملية دفع لازم تبان في واحدة من التلاتة — معلقة / خالصة / مستردة.
   List<_LedgerRow> _pending = const [];
+  List<_LedgerRow> _settled = const [];
+  List<_LedgerRow> _refunded = const [];
 
   @override
   void initState() {
@@ -185,13 +230,31 @@ class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScr
     });
     try {
       final d = await _fetchLedger();
-      final all = _ledgerList(d['payments']);
-      final pending = all.where((r) => _isOpen(r.status)).toList();
-      final settled = all.where((r) => !_isOpen(r.status)).toList();
+      final raw = d['payments'];
+      // getMyLedgers بيرجّع {payments:{settled,pending,refunded}}؛ لو الشكل مختلف
+      // بنصنّف بالحالة بدل ما نضيّع أي عملية.
+      final bucketed = raw is Map &&
+          (raw['pending'] is List || raw['settled'] is List || raw['refunded'] is List);
+      late List<_LedgerRow> pending;
+      late List<_LedgerRow> settled;
+      late List<_LedgerRow> refunded;
+      if (bucketed) {
+        pending = _rowsOf(raw['pending'], defaultStatus: 'pending');
+        settled = _rowsOf(raw['settled'], defaultStatus: 'settled');
+        refunded = _rowsOf(raw['refunded'], defaultStatus: 'refunded');
+      } else {
+        final all = _ledgerList(raw);
+        pending = all.where((r) => _isOpen(r.status)).toList();
+        refunded = all.where((r) => _isRefunded(r.status)).toList();
+        settled = all
+            .where((r) => !_isOpen(r.status) && !_isRefunded(r.status))
+            .toList();
+      }
       if (!mounted) return;
       setState(() {
-        _settled = settled;
         _pending = pending;
+        _settled = settled;
+        _refunded = refunded;
         _loading = false;
       });
     } catch (e) {
@@ -207,7 +270,7 @@ class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScr
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('عمليات الدفع الخاصة بي'),
+        title: const Text('مدفوعاتي'),
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
         actions: [
@@ -231,20 +294,33 @@ class _DesktopAccountPaymentsScreenState extends State<DesktopAccountPaymentsScr
         return ListView(
           padding: const EdgeInsets.all(18),
           children: [
-            if (_pending.isNotEmpty) ...[
-              const Text('معلقة', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-              const SizedBox(height: 8),
-              ..._pending.map(_ledgerTile),
-              const SizedBox(height: 16),
-            ],
-            const Text('خالصة', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-            const SizedBox(height: 8),
-            if (_settled.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('مفيش عمليات دفع خالصة لسه.', style: TextStyle(color: AppColors.muted)),
+            // ملخّص التلاتة مرة واحدة: معلقة / خالصة / مستردة.
+            Card(
+              key: const ValueKey('desktop-payments-summary'),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                child: Row(
+                  children: [
+                    Expanded(child: _summaryCell('معلقة', _sumOf(_pending))),
+                    Expanded(child: _summaryCell('خالصة', _sumOf(_settled))),
+                    Expanded(child: _summaryCell('مستردة', _sumOf(_refunded))),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 16),
+            _groupHeader('معلقة', _pending),
+            if (_pending.isEmpty) _groupEmpty('مفيش عمليات معلقة.'),
+            ..._pending.map(_ledgerTile),
+            const SizedBox(height: 18),
+            _groupHeader('خالصة', _settled),
+            if (_settled.isEmpty) _groupEmpty('مفيش عمليات دفع خالصة لسه.'),
             ..._settled.map(_ledgerTile),
+            const SizedBox(height: 18),
+            _groupHeader('مستردة', _refunded),
+            if (_refunded.isEmpty) _groupEmpty('مفيش عمليات مستردة.'),
+            ..._refunded.map(_ledgerTile),
           ],
         );
       }),
@@ -267,6 +343,10 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
   String? _error;
   String? _notice;
   List<_LedgerRow> _payouts = const [];
+  // «مستحقاتي»: محجوزة / متاحة / مصروفة — من getMyLedgers.earnings.
+  List<_LedgerRow> _reserved = const [];
+  List<_LedgerRow> _availableRows = const [];
+  List<_LedgerRow> _paidOut = const [];
   double _available = 0;
 
   @override
@@ -283,24 +363,42 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
     try {
       final d = await _fetchLedger();
       final withdrawals = d['withdrawals'];
-      final rows = withdrawals is List ? _ledgerList(withdrawals) : _ledgerList(d['earnings']);
-      var available = 0.0;
-      // getMyEarnings أدق لحالة المتاح/المحتجز (SHR).
+      final rows = withdrawals is List ? _ledgerList(withdrawals) : const <_LedgerRow>[];
+
+      // المستحقات: getMyLedgers.earnings = {pending (محجوز), available (متاح), settled (مصروف)}.
+      final rawEarnings = d['earnings'];
+      final bucketed = rawEarnings is Map &&
+          (rawEarnings['pending'] is List ||
+              rawEarnings['available'] is List ||
+              rawEarnings['settled'] is List);
+      late List<_LedgerRow> reserved;
+      late List<_LedgerRow> availableRows;
+      late List<_LedgerRow> paidRows;
+      if (bucketed) {
+        reserved = _rowsOf(rawEarnings['pending'], defaultStatus: 'pending');
+        availableRows = _rowsOf(rawEarnings['available'], defaultStatus: 'available');
+        paidRows = _rowsOf(rawEarnings['settled'], defaultStatus: 'paid');
+      } else {
+        final all = _ledgerList(rawEarnings);
+        reserved = all.where((r) => _isOpen(r.status)).toList();
+        availableRows = all.where((r) => r.status == 'available').toList();
+        paidRows = all.where((r) => _isPaidOut(r.status)).toList();
+      }
+
+      // رقم «المتاح للسحب» من السيرفر (getMyEarnings) لأنه الأدق، ومجاميع
+      // العرض من سطور الدفتر نفسها.
+      var available = _sumOf(availableRows);
       try {
         final e = await DesktopActionsService.instance.call('getMyEarnings');
         final a = e['available'];
-        if (a is num) available = a.toDouble();
+        if (a is num && a.toDouble() > 0) available = a.toDouble();
       } catch (_) {}
-      final rawAvailable = available > 0 ? available : (d['available'] ?? d['availableBalance']);
-      if (rawAvailable is num) available = rawAvailable.toDouble();
-      if (available == 0) {
-        for (final r in _ledgerList(d['earnings'])) {
-          if (r.status == 'available') available += r.amount;
-        }
-      }
       if (!mounted) return;
       setState(() {
         _payouts = rows;
+        _reserved = reserved;
+        _availableRows = availableRows;
+        _paidOut = paidRows;
         _available = available;
         _loading = false;
       });
@@ -391,7 +489,7 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('عمليات السحب الخاصة بي'),
+        title: const Text('مستحقاتي'),
         centerTitle: true,
         leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
         actions: [
@@ -440,6 +538,39 @@ class _DesktopAccountWithdrawalsScreenState extends State<DesktopAccountWithdraw
                 child: Text(_notice!, style: const TextStyle(color: AppColors.muted)),
               ),
             const SizedBox(height: 16),
+            // «مستحقاتي» مقسّمة: محجوزة / متاحة / مصروفة.
+            Card(
+              key: const ValueKey('desktop-earnings-summary'),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                child: Row(
+                  children: [
+                    Expanded(child: _summaryCell('محجوزة', _sumOf(_reserved))),
+                    Expanded(
+                      child: _summaryCell(
+                        'متاحة',
+                        _sumOf(_availableRows) > 0 ? _sumOf(_availableRows) : _available,
+                      ),
+                    ),
+                    Expanded(child: _summaryCell('مصروفة', _sumOf(_paidOut))),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _groupHeader('محجوزة', _reserved),
+            if (_reserved.isEmpty) _groupEmpty('مفيش مستحقات محجوزة.'),
+            ..._reserved.map(_ledgerTile),
+            const SizedBox(height: 18),
+            _groupHeader('متاحة', _availableRows),
+            if (_availableRows.isEmpty) _groupEmpty('مفيش مستحقات متاحة.'),
+            ..._availableRows.map(_ledgerTile),
+            const SizedBox(height: 18),
+            _groupHeader('مصروفة', _paidOut),
+            if (_paidOut.isEmpty) _groupEmpty('مفيش مستحقات مصروفة.'),
+            ..._paidOut.map(_ledgerTile),
+            const SizedBox(height: 22),
             const Text('طلبات السحب', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
             const SizedBox(height: 8),
             if (_payouts.isEmpty)

@@ -160,6 +160,16 @@ void main() {
     for (var i = 0; i < 60 && emailField.evaluate().isEmpty && !shellReady(); i++) {
       await tester.pump(const Duration(milliseconds: 250));
     }
+    // W-37: مكافئ FLAG_SECURE على ويندوز — بيتأكد قبل الدخول عشان يشتغل
+    // حتى لو حساب الاختبار نفسه فشل.
+    try {
+      const protect = MethodChannel('fahemt/screen_protection');
+      final enabled = await protect.invokeMethod<bool>('enable');
+      print('SCREEN_PROTECT_OK=${enabled == true}');
+    } catch (e) {
+      print('SCREEN_PROTECT_FAIL=$e');
+    }
+
     if (emailField.evaluate().isNotEmpty) {
       await tester.enterText(emailField, email);
       await tester.enterText(find.byKey(const Key('login_password')), password);
@@ -180,16 +190,6 @@ void main() {
     } else {
       await _capture(tester, 'walk-no-screen.png');
       fail('مفيش شاشة دخول ولا شاشة رئيسية');
-    }
-
-    // W-37: مكافئ FLAG_SECURE على ويندوز — نتأكد إن النافذة اتستثنت فعلاً من
-    // تصوير/تسجيل الشاشة (SetWindowDisplayAffinity / WDA_EXCLUDEFROMCAPTURE).
-    try {
-      const protect = MethodChannel('fahemt/screen_protection');
-      final enabled = await protect.invokeMethod<bool>('enable');
-      print('SCREEN_PROTECT_OK=${enabled == true}');
-    } catch (e) {
-      print('SCREEN_PROTECT_FAIL=$e');
     }
 
     // فحص عقود الدوال اللي البازل الجديد بيعتمد عليها (إشعارات/رسائل/وضع الحساب).

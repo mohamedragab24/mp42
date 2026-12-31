@@ -565,14 +565,14 @@ class _DesktopAccountScreenState extends State<DesktopAccountScreen> {
               ListTile(
                 key: const ValueKey('desktop-account-payments-link'),
                 leading: const Icon(Icons.receipt_long_outlined, color: AppColors.primaryDark),
-                title: const Text('عمليات الدفع الخاصة بي'),
+                title: const Text('مدفوعاتي'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => context.push('/desktop-account-payments'),
               ),
               ListTile(
                 key: const ValueKey('desktop-account-withdrawals-link'),
                 leading: const Icon(Icons.account_balance_outlined, color: AppColors.primaryDark),
-                title: const Text('عمليات السحب الخاصة بي'),
+                title: const Text('مستحقاتي'),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => context.push('/desktop-account-withdrawals'),
               ),
