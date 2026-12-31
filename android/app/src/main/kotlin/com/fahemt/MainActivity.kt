@@ -1,11 +1,6 @@
 package com.fahemt
 
 import android.content.Intent
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import android.media.MediaMuxer
-import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,7 +41,6 @@ class MainActivity : FlutterActivity() {
         // (يُرفع الحجب مؤقتًا أثناء التسجيل الذي يبدأه المستخدم داخل التطبيق ثم يعود فور انتهائه).
         applyProtection()
         blockAudioCapture()
-        ScreenRecordService.onStopped = { runOnUiThread { applyProtection() } }
         // فتح شاشة التثبيت مباشرة لو جاء من إشعار «اكتمل تنزيل التحديث» والتطبيق كان مقفولًا
         handleInstallIntent(intent)
     }
@@ -112,13 +106,10 @@ class MainActivity : FlutterActivity() {
         pipChannel?.invokeMethod("pipChanged", isInPictureInPictureMode)
     }
 
-    /** يضع FLAG_SECURE إلا أثناء تسجيل فهمت نفسه. */
+    /** يضع FLAG_SECURE دايمًا: مفيش تسجيل شاشة من التطبيق على أندرويد (A-01). */
     private fun applyProtection() {
-        if (ScreenRecordService.instance?.recording == true || recordingStarting) disableScreenProtection()
-        else enableScreenProtection()
+        enableScreenProtection()
     }
-
-    @Volatile private var recordingStarting = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -239,42 +230,6 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, audioProtectionChannelName).setMethodCallHandler { call, result ->
             when (call.method) {
                 "disableMicrophoneCapture", "blockAudioCapture" -> result.success(blockAudioCapture())
-                else -> result.notImplemented()
-            }
-        }
-
-        // تسجيل شاشة الجلسة على الجهاز ثم دمج الصوت ورفع الملف (من Dart)
-        val recChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fahmt/screen_record")
-        ScreenRecordService.onSystemStopped = { runOnUiThread { recChannel.invokeMethod("systemStopped", null) } }
-        recChannel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "start" -> startScreenRecord(call.argument<String>("path") ?: "", result)
-                "stop" -> {
-                    val svc = ScreenRecordService.instance
-                    val ok = svc?.stopRecording() ?: false
-                    applyProtection() // عودة الحجب فور انتهاء التسجيل
-                    result.success(ok)
-                }
-                "isRecording" -> result.success(ScreenRecordService.instance?.recording == true)
-                "mux" -> {
-                    val v = call.argument<String>("video") ?: ""
-                    val a = call.argument<String>("audio")
-                    val o = call.argument<String>("out") ?: ""
-                    Thread {
-                        val ok = try { muxAudioVideo(v, a, o) } catch (e: Exception) { false }
-                        Handler(Looper.getMainLooper()).post { result.success(ok) }
-                    }.start()
-                }
-                "muxSegments" -> {
-                    val segs = (call.argument<List<Map<String, Any>>>("segments") ?: emptyList()).map { (it["path"] as String) to ((it["offsetMs"] as Number).toLong()) }
-                    val a = call.argument<String>("audio")
-                    val o = call.argument<String>("out") ?: ""
-                    Thread {
-                        val ok = try { muxSegmentsWithFallback(segs, a, o) } catch (e: Exception) { false }
-                        Handler(Looper.getMainLooper()).post { result.success(ok) }
-                    }.start()
-                }
-                "lastError" -> result.success(ScreenRecordService.lastError)
                 else -> result.notImplemented()
             }
         }
@@ -426,72 +381,6 @@ class MainActivity : FlutterActivity() {
         )
     }
 
-    // ===== تسجيل الشاشة =====
-    // A-13: نتيجة لكل requestCode — نداء تاني مايدهسش الأول.
-    private val pendingResults = mutableMapOf<Int, MethodChannel.Result>()
-    private var pendingRecordPath: String = ""
-    private val recordRequestCode = 7711
-
-    private fun startScreenRecord(path: String, result: MethodChannel.Result) {
-        if (path.isEmpty()) { result.success(false); return }
-        if (ScreenRecordService.instance?.recording == true) { result.success(true); return }
-        // A-13: طلب تسجيل لسه معلّق → نرد على الجديد فورًا بدل ما نعلّقه للأبد.
-        if (pendingResults.containsKey(recordRequestCode)) {
-            result.error("busy", "فيه طلب تسجيل شغال", null)
-            return
-        }
-        pendingResults[recordRequestCode] = result
-        pendingRecordPath = path
-        recordingStarting = true
-        disableScreenProtection() // بدونه يُسجَّل فيديو أسود؛ يعود الحجب فور انتهاء تسجيل فهمت
-        try {
-            File(path).parentFile?.mkdirs()
-            val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            // Android 14+: نفرض «الشاشة بالكامل» (بدون خيار «تطبيق واحد» الذي كان يُنتج ملفًا فارغًا)
-            val intent = if (Build.VERSION.SDK_INT >= 34)
-                mgr.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
-            else mgr.createScreenCaptureIntent()
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, recordRequestCode)
-        } catch (e: Exception) {
-            pendingResults.remove(recordRequestCode)
-            recordingStarting = false
-            applyProtection()
-            result.success(false)
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != recordRequestCode) {
-            @Suppress("DEPRECATION")
-            super.onActivityResult(requestCode, resultCode, data)
-            return
-        }
-        val res = pendingResults.remove(requestCode)
-        if (res == null) { recordingStarting = false; applyProtection(); return }
-        if (resultCode != RESULT_OK || data == null) { recordingStarting = false; applyProtection(); res.success(false); return }
-        try {
-            val i = Intent(this, ScreenRecordService::class.java)
-                .putExtra(ScreenRecordService.EXTRA_RESULT_CODE, resultCode)
-                .putExtra(ScreenRecordService.EXTRA_DATA, data)
-                .putExtra(ScreenRecordService.EXTRA_PATH, pendingRecordPath)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-        } catch (e: Exception) { recordingStarting = false; applyProtection(); res.success(false); return }
-        // ننتظر حتى 4 ثوانٍ ليبدأ التسجيل فعليًا
-        val h = Handler(Looper.getMainLooper())
-        var tries = 0
-        val check = object : Runnable {
-            override fun run() {
-                tries++
-                if (ScreenRecordService.instance?.recording == true) { recordingStarting = false; res.success(true) }
-                else if (ScreenRecordService.lastError != null || tries > 20) { recordingStarting = false; applyProtection(); res.success(false) }
-                else h.postDelayed(this, 200)
-            }
-        }
-        h.postDelayed(check, 200)
-    }
-
     // ===== A-05: مفتاح خزنة التحميلات (AndroidKeyStore) =====
     /** مفتاح اللف في الـKeystore — بيتولد أول مرة وبيفضل مربوط بالجهاز والتطبيق. */
     private fun vaultKeystoreKey(): javax.crypto.SecretKey {
@@ -535,150 +424,5 @@ class MainActivity : FlutterActivity() {
             javax.crypto.spec.GCMParameterSpec(128, iv)
         )
         return cipher.doFinal(ct)
-    }
-
-    /** يدمج مسار الصوت (aac) مع فيديو الشاشة في mp4 واحد. لو فشل الصوت يُنتج الفيديو وحده. */
-    private fun muxAudioVideo(videoPath: String, audioPath: String?, outPath: String): Boolean {
-        val outFile = File(outPath)
-        if (outFile.exists()) outFile.delete()
-        val withAudio = audioPath != null && File(audioPath).let { it.exists() && it.length() > 2048 }
-        if (withAudio) {
-            try { if (doMux(videoPath, audioPath, outPath)) return true } catch (_: Exception) {}
-            if (outFile.exists()) outFile.delete()
-        }
-        return try { doMux(videoPath, null, outPath) } catch (_: Exception) { false }
-    }
-
-    private fun doMux(videoPath: String, audioPath: String?, outPath: String): Boolean {
-        val muxer = MediaMuxer(outPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val vEx = MediaExtractor()
-        var aEx: MediaExtractor? = null
-        try {
-            vEx.setDataSource(videoPath)
-            var vIdx = -1
-            for (i in 0 until vEx.trackCount) { if (vEx.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { vIdx = i; break } }
-            if (vIdx < 0) return false
-            vEx.selectTrack(vIdx)
-            val vOut = muxer.addTrack(vEx.getTrackFormat(vIdx))
-
-            var aOut = -1
-            if (audioPath != null) {
-                val ex = MediaExtractor()
-                ex.setDataSource(audioPath)
-                var aIdx = -1
-                for (i in 0 until ex.trackCount) { if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { aIdx = i; break } }
-                if (aIdx >= 0) { ex.selectTrack(aIdx); aOut = muxer.addTrack(ex.getTrackFormat(aIdx)); aEx = ex } else ex.release()
-            }
-            muxer.start()
-            val buf = ByteBuffer.allocate(1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-            fun copy(ex: MediaExtractor, track: Int) {
-                while (true) {
-                    buf.clear()
-                    val size = ex.readSampleData(buf, 0)
-                    if (size < 0) break
-                    info.offset = 0
-                    info.size = size
-                    info.presentationTimeUs = ex.sampleTime
-                    info.flags = if ((ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    muxer.writeSampleData(track, buf, info)
-                    ex.advance()
-                }
-            }
-            copy(vEx, vOut)
-            if (aEx != null && aOut >= 0) copy(aEx!!, aOut)
-            muxer.stop()
-            return File(outPath).length() > 1024
-        } finally {
-            try { vEx.release() } catch (_: Exception) {}
-            try { aEx?.release() } catch (_: Exception) {}
-            try { muxer.release() } catch (_: Exception) {}
-        }
-    }
-
-    private fun muxSegmentsWithFallback(segs: List<Pair<String, Long>>, audioPath: String?, outPath: String): Boolean {
-        val outFile = File(outPath)
-        if (outFile.exists()) outFile.delete()
-        val good = segs.filter { File(it.first).let { f -> f.exists() && f.length() > 1024 } }
-        if (good.isEmpty()) return false
-        val withAudio = audioPath != null && File(audioPath).let { it.exists() && it.length() > 2048 }
-        if (withAudio) {
-            try { if (doMuxSegments(good, audioPath, outPath)) return true } catch (_: Exception) {}
-            if (outFile.exists()) outFile.delete()
-        }
-        return try { doMuxSegments(good, null, outPath) } catch (_: Exception) { false }
-    }
-
-    /** يدمج أجزاء الفيديو (كل جزء يبدأ في وقته النسبي offsetMs) + مسار الصوت المتصل في mp4 واحد. */
-    private fun doMuxSegments(segs: List<Pair<String, Long>>, audioPath: String?, outPath: String): Boolean {
-        val muxer = MediaMuxer(outPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        var aEx: MediaExtractor? = null
-        try {
-            val first = MediaExtractor()
-            first.setDataSource(segs[0].first)
-            var fIdx = -1
-            for (i in 0 until first.trackCount) { if (first.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { fIdx = i; break } }
-            if (fIdx < 0) { first.release(); return false }
-            val vOut = muxer.addTrack(first.getTrackFormat(fIdx))
-            first.release()
-
-            var aOut = -1
-            if (audioPath != null) {
-                val ex = MediaExtractor()
-                ex.setDataSource(audioPath)
-                var aIdx = -1
-                for (i in 0 until ex.trackCount) { if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) { aIdx = i; break } }
-                if (aIdx >= 0) { ex.selectTrack(aIdx); aOut = muxer.addTrack(ex.getTrackFormat(aIdx)); aEx = ex } else ex.release()
-            }
-            muxer.start()
-            val buf = ByteBuffer.allocate(1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-            var lastPts = -1L
-            for ((path, offsetMs) in segs) {
-                val ex = MediaExtractor()
-                try {
-                    ex.setDataSource(path)
-                    var idx = -1
-                    for (i in 0 until ex.trackCount) { if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { idx = i; break } }
-                    if (idx < 0) continue
-                    ex.selectTrack(idx)
-                    val base = offsetMs * 1000L
-                    while (true) {
-                        buf.clear()
-                        val size = ex.readSampleData(buf, 0)
-                        if (size < 0) break
-                        var pts = ex.sampleTime + base
-                        if (pts <= lastPts) pts = lastPts + 1000
-                        info.offset = 0
-                        info.size = size
-                        info.presentationTimeUs = pts
-                        info.flags = if ((ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                        muxer.writeSampleData(vOut, buf, info)
-                        lastPts = pts
-                        ex.advance()
-                    }
-                } catch (_: Exception) {
-                } finally { try { ex.release() } catch (_: Exception) {} }
-            }
-            val ae = aEx
-            if (ae != null && aOut >= 0) {
-                while (true) {
-                    buf.clear()
-                    val size = ae.readSampleData(buf, 0)
-                    if (size < 0) break
-                    info.offset = 0
-                    info.size = size
-                    info.presentationTimeUs = ae.sampleTime
-                    info.flags = 0
-                    muxer.writeSampleData(aOut, buf, info)
-                    ae.advance()
-                }
-            }
-            muxer.stop()
-            return File(outPath).length() > 1024
-        } finally {
-            try { aEx?.release() } catch (_: Exception) {}
-            try { muxer.release() } catch (_: Exception) {}
-        }
     }
 }

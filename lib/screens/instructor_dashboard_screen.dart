@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../services/api_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -44,12 +45,36 @@ class _InstructorDashboardScreenState extends State<InstructorDashboardScreen> {
   /// «كورسات أنشأتها» من السيرفر (listInstructorCourses) — مش كل الكورسات.
   late Future<List<Course>> _myCourses;
 
+  /// A-12: أرباح المفهم — المحجوز والمتاح من getMyEarnings (السيرفر بيحسبها).
+  num? _held;
+  num? _available;
+  bool _earningsBusy = true;
+
   @override
   void initState() {
     super.initState();
     _myCourses = FirestoreService()
         .getMyInstructorCourses(FirebaseAuth.instance.currentUser?.uid ?? '');
+    _loadEarnings();
   }
+
+  Future<void> _loadEarnings() async {
+    try {
+      final r = await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('getMyEarnings')
+          .call<Map<String, dynamic>>();
+      if (!mounted) return;
+      setState(() {
+        _held = (r.data['held'] as num?) ?? 0;
+        _available = (r.data['available'] as num?) ?? 0;
+        _earningsBusy = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _earningsBusy = false);
+    }
+  }
+
+  String _money(num? v) => '${((v ?? 0) * 100).round() / 100} م.ج';
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -57,6 +82,26 @@ class _InstructorDashboardScreenState extends State<InstructorDashboardScreen> {
     body: ListView(
       padding: const EdgeInsets.all(18),
       children: [
+        // A-12: المحجوز (مستحق بعد فترة الاسترداد) والمتاح للسحب.
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                Column(children: [
+                  const Text('محجوز', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(_earningsBusy ? '...' : _money(_held), style: const TextStyle(fontWeight: FontWeight.w900)),
+                ]),
+                Column(children: [
+                  const Text('متاح', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(_earningsBusy ? '...' : _money(_available), style: const TextStyle(fontWeight: FontWeight.w900)),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         Card(
           child: ListTile(
             leading: const CircleAvatar(child: Icon(Icons.add)),

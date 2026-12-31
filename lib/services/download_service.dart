@@ -166,6 +166,16 @@ class DownloadService {
     final v = idx[key];
     if (v is! Map) return null;
     final item = DownloadItem.fromMap(v);
+    // A-13: تحميل صلاحيته خلصت بيتمسح ويرجع null (لازم تنزيل تاني).
+    if (item.expiresAtMs > 0 && DateTime.now().millisecondsSinceEpoch >= item.expiresAtMs) {
+      try {
+        final f = File(item.filePath);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+      idx.remove(key);
+      await _saveIndex(uid, idx);
+      return null;
+    }
     return await File(item.filePath).exists() ? item : null;
   }
 

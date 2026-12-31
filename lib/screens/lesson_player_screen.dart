@@ -9,6 +9,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import '../services/firestore_service.dart';
+import '../services/watch_service.dart';
 import '../services/api_functions.dart' show FirebaseFunctionsException;
 import '../services/course_extras_service.dart';
 import '../services/course_gate.dart';
@@ -33,7 +34,7 @@ class LessonPlayerScreen extends StatefulWidget {
   State<LessonPlayerScreen> createState() => _LessonPlayerScreenState();
 }
 
-class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
+class _LessonPlayerScreenState extends State<LessonPlayerScreen> with WidgetsBindingObserver {
   /// ملفات PDF المرتبطة بهذا الدرس (ملزمة الدرس)
   List<CourseFileItem> _lessonFiles = const [];
 
@@ -218,6 +219,7 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadLessonFiles();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     PipService.allow(true);
@@ -433,6 +435,8 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
         _controller = controller;
         _loading = false;
       });
+      // A-13: النبضة بتبدأ مع التشغيل الفعلي.
+      _startWatchHeartbeat();
 
       if (expiresAt != null) {
         final refreshIn = expiresAt.difference(DateTime.now()) - const Duration(seconds: 30);
@@ -698,6 +702,8 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
     final c = _controller;
     if (c == null) return;
     c.value.isPlaying ? c.pause() : c.play();
+    // A-13: النبضة بتقف/ترجع مع التشغيل.
+    WatchService.instance.setPlaying(!c.value.isPlaying);
     setState(() {});
     _pokeControls();
   }
@@ -907,7 +913,31 @@ class _LessonPlayerScreenState extends State<LessonPlayerScreen> {
   }
 
   @override
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    // A-13: التطبيق في الخلفية = النبضة تقف (مفيش ثواني مشاهدة محسوبة بلا مشاهدة).
+    final playing = s == AppLifecycleState.resumed && (_controller?.value.isPlaying ?? false);
+    WatchService.instance.setPlaying(playing);
+  }
+
+  /// A-13: تشغيل نبضة المشاهدة بعد ما الدرس يتحمّل.
+  Future<void> _startWatchHeartbeat() async {
+    try {
+      final sessionId = await DeviceLockService.sessionId();
+      WatchService.instance.start(
+        courseId: widget.courseId,
+        lessonId: widget.lessonId,
+        sessionId: sessionId,
+        position: () => _controller?.value.position.inSeconds ?? 0,
+        rate: _controller?.value.playbackSpeed ?? 1,
+        playing: _controller?.value.isPlaying ?? false,
+      );
+    } catch (_) {}
+  }
+
   void dispose() {
+    WatchService.instance.stop();
+    WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
     PipService.allow(false);
     if (!_handedOff) _saveProgress();
