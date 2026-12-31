@@ -7,6 +7,9 @@ class UserProfile {
   final DateTime? joinedAt;
   final String role;
   final String mode;
+  /// النوع كما هو في قاعدة البيانات (`accountType`) — الحقل الفعلي اللي بيفرّق
+  /// المفهم عن المستفهم في الويب.
+  final String accountType;
   final bool isAdmin;
   final String bio;
   final String gender;
@@ -24,6 +27,7 @@ class UserProfile {
     this.joinedAt,
     this.role = 'student',
     this.mode = 'mostafhem',
+    this.accountType = '',
     this.isAdmin = false,
     this.bio = '',
     this.gender = '',
@@ -33,7 +37,14 @@ class UserProfile {
     this.followingCount = 0,
   });
 
-  bool get isMofahhem => mode == 'mofahhem';
+  /// مفهم = `mode == 'mofahhem'` **أو** `accountType == 'mofahhem'` **أو**
+  /// `role == 'mufhem'` — الحقول دي هي اللي موجودة فعلًا في القاعدة
+  /// (مفيش حقل اسمه isMofahhem).
+  bool get isMofahhem =>
+      mode == 'mofahhem' ||
+      accountType == 'mofahhem' ||
+      role == 'mufhem' ||
+      role == 'mofahhem';
 
   factory UserProfile.fromMap(String uid, Map<String, dynamic> map) {
     final rawMode = (map['mode'] ?? map['accountType'] ?? 'mostafhem').toString();
@@ -46,6 +57,7 @@ class UserProfile {
       joinedAt: map['joinedAt']?.toDate(),
       role: (map['role'] ?? 'student').toString(),
       mode: rawMode == 'mofahhem' ? 'mofahhem' : 'mostafhem',
+      accountType: (map['accountType'] ?? '').toString(),
       isAdmin: map['isAdmin'] == true || (map['role'] ?? '').toString() == 'admin',
       bio: (map['bio'] ?? '').toString(),
       gender: (map['gender'] ?? '').toString(),
