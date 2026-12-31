@@ -1,5 +1,7 @@
 name: Build and Release Fahemt APK
 
+# إصدار واحد لكل نسخة ننشرها: مفيش بناء/نشر تلقائي على push.
+# كل نسخة تطلع بـworkflow_dispatch وبقرار صريح (publish_release).
 on:
   workflow_dispatch:
     inputs:
@@ -15,9 +17,6 @@ on:
         description: "اسم الإصدار في الـAPK (اختياري — افتراضيًا 1.1.<رقم البناء>)"
         type: string
         required: false
-  push:
-    branches:
-      - main
 
 permissions:
   contents: write
