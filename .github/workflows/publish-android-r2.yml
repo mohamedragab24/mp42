@@ -1,0 +1,95 @@
+name: Publish Android build to R2
+
+# نشر نسخة أندرويد مبنية بالفعل على R2 (APK للمعماريّتين + android/latest.json)
+# من غير إعادة بناء. بينزّل الملفات من release build-<build> ويرفعها بالتوكن X-Publish-Token.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "الإصدار، مثال 1.1.145"
+        required: true
+      build:
+        description: "رقم البناء، مثال 145 (الـtag: build-<build>)"
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APKs from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh release download "build-${{ inputs.build }}" \
+            --repo "${{ github.repository }}" \
+            --pattern 'fahemt-*-release.apk' --dir out
+          ls -l out
+
+      - name: Upload APKs + android/latest.json to R2
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          VER: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          set -euo pipefail
+          base='https://fahmny-r2.mohamedragabewiess.workers.dev'
+          if [ -z "${PUBLISH_TOKEN:-}" ]; then
+            echo "PUBLISH_TOKEN مش موجود في secrets" >&2
+            exit 1
+          fi
+          a64=out/fahemt-arm64-v8a-release.apk
+          a32=out/fahemt-armeabi-v7a-release.apk
+          [ -f "$a64" ] || { echo "مفيش APK arm64 في الإصدار" >&2; exit 1; }
+          [ -f "$a32" ] || { echo "مفيش APK armeabi في الإصدار" >&2; exit 1; }
+          s64=$(sha256sum "$a64" | awk '{print $1}'); z64=$(stat -c%s "$a64")
+          s32=$(sha256sum "$a32" | awk '{print $1}'); z32=$(stat -c%s "$a32")
+          u64="$base/apps/android/fahemt-$VER-arm64-v8a.apk"
+          u32="$base/apps/android/fahemt-$VER-armeabi-v7a.apk"
+          upload() {
+            curl -fsS -X PUT -H "X-Publish-Token: $PUBLISH_TOKEN" \
+              -H 'Content-Type: application/vnd.android.package-archive' \
+              --data-binary @"$1" "$2" -o /dev/null -w "upload $(basename "$1") -> $2 http %{http_code}\n"
+          }
+          upload "$a64" "$u64"
+          upload "$a32" "$u32"
+          # مسار التنزيل المباشر (/api/app-download?platform=android) بيحوّل على المفتاح ده
+          upload "$a64" "$base/apps/fahemt-android.apk"
+
+          jq -n \
+            --arg v "$VER" --argjson b "$BUILD" \
+            --arg u64 "$u64" --arg s64 "$s64" --argjson z64 "$z64" \
+            --arg u32 "$u32" --arg s32 "$s32" --argjson z32 "$z32" \
+            --arg note "تحديث فهمت $VER لأندرويد" \
+            '{versionName:$v,versionCode:$b,url:$u64,sha256:$s64,size:$z64,
+              notes:$note,mandatory:false,
+              apks:{"arm64-v8a":{url:$u64,size:$z64,sha256:$s64,name:"fahemt-arm64-v8a-release.apk"},"armeabi-v7a":{url:$u32,size:$z32,sha256:$s32,name:"fahemt-armeabi-v7a-release.apk"}}}' \
+            > android-latest.json
+          cat android-latest.json
+          curl -fsS -X PUT -H "X-Publish-Token: $PUBLISH_TOKEN" \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            --data-binary @android-latest.json "$base/android/latest.json" \
+            -o /dev/null -w 'manifest http %{http_code}\n'
+
+          echo '--- المنشور فعلاً:'
+          curl -fsS "$base/android/latest.json"; echo
+          got=$(curl -fsS "$base/android/latest.json" | jq -r '.versionCode')
+          gotSha=$(curl -fsS "$base/android/latest.json" | jq -r '.sha256')
+          if [ "$got" != "$BUILD" ] || [ "$gotSha" != "$s64" ]; then
+            echo "المانيفست المنشور مش مطابق: versionCode=$got (متوقع $BUILD) sha=$gotSha" >&2
+            exit 1
+          fi
+          echo "manifest published: versionCode=$BUILD arm64=$z64 bytes sha256=$s64"
+
+      - name: Verify the public download route points to this build
+        run: |
+          set -euo pipefail
+          hdr=$(curl -sS -o /dev/null -D - -m 30 "https://www.fahemt.online/api/app-download?platform=android")
+          echo "$hdr" | grep -iE '^(HTTP/|location:|x-app-)' || true
+          ver=$(echo "$hdr" | awk 'tolower($1)=="x-app-version:"{print $2}' | tr -d '\r')
+          sha=$(echo "$hdr" | awk 'tolower($1)=="x-app-sha256:"{print $2}' | tr -d '\r')
+          echo "route version=$ver sha=$sha"
+          if [ "$ver" != "${{ inputs.version }}" ]; then
+            echo "::warning::/api/app-download لسه بيقول $ver مش ${{ inputs.version }} — المانيفست على R2 اتحدّث، لكن مسار التنزيل المباشر بيقرا من مكان تاني."
+          fi
