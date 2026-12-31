@@ -1,5 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -40,30 +40,57 @@ class CoursesHubTab extends StatelessWidget {
   }
 }
 
-class _CreatedCourses extends StatelessWidget {
+/// «كورسات أنشأتها» — من دالة السيرفر `listInstructorCourses`، **مش** قراءة
+/// مباشرة لكوليكشن courses: القواعد المنشورة بتمنع الـlist من العميل، فالاستعلام
+/// المباشر كان بيرجّع permission-denied ويظهر «تعذر تحميل كورساتك».
+class _CreatedCourses extends StatefulWidget {
   final String uid;
   const _CreatedCourses({required this.uid});
 
   @override
+  State<_CreatedCourses> createState() => _CreatedCoursesState();
+}
+
+class _CreatedCoursesState extends State<_CreatedCourses> {
+  late Future<List<Course>> _f = FirestoreService().getMyInstructorCourses(widget.uid);
+
+  @override
   Widget build(BuildContext context) {
-    // «كورسات أنشأتها»: كورسات المستخدم المسجّل فقط (instructorId == uid)
-    final query = FirebaseFirestore.instance.collection('courses').where('instructorId', isEqualTo: uid);
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: query.snapshots(),
+    return FutureBuilder<List<Course>>(
+      future: _f,
       builder: (context, snap) {
-        if (snap.hasError) return const Center(child: Text('تعذر تحميل كورساتك'));
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final courses = snap.data!.docs.where((d) => d.data()['instructorId'] == uid).map((d) => Course.fromMap(d.id, d.data())).toList();
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          // تفاصيل الخطأ في وضع التطوير بس — للمستخدم رسالة قصيرة.
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                kDebugMode ? 'تعذر تحميل كورساتك\n${snap.error}' : 'تعذر تحميل كورساتك. اسحب للتحديث أو جرّب تاني.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+        final courses = snap.data ?? const <Course>[];
         return Column(children: [
           const Padding(padding: EdgeInsets.fromLTRB(18, 12, 18, 0), child: Align(alignment: Alignment.centerRight, child: AddCourseButton())),
           Expanded(
             child: courses.isEmpty
                 ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('لم تنشئ أي كورس بعد.', textAlign: TextAlign.center)))
-                : GridView.builder(
-                    padding: const EdgeInsets.all(18),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: .72),
-                    itemCount: courses.length,
-                    itemBuilder: (context, i) => CourseCard(course: courses[i], onTap: () => context.push('/course/${courses[i].id}')),
+                : RefreshIndicator(
+                    onRefresh: () async {
+                      setState(() => _f = FirestoreService().getMyInstructorCourses(widget.uid));
+                      await _f;
+                    },
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(18),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: .72),
+                      itemCount: courses.length,
+                      itemBuilder: (context, i) => CourseCard(course: courses[i], onTap: () => context.push('/course/${courses[i].id}')),
+                    ),
                   ),
           ),
         ]);

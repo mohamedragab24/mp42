@@ -244,6 +244,8 @@ class FirestoreService {
   /// «كورسات أنشأتها» من السيرفر: `listInstructorCourses` بترجّع كورسات صاحب الحساب بس.
   /// لو الدالة مش متاحة بنرجع لاستعلام Firestore على الحقلين (instructorId/ownerUid).
   Future<List<Course>> getMyInstructorCourses(String uid) async {
+    Object? callError;
+    Object? fallbackError;
     try {
       final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('listInstructorCourses')
@@ -269,16 +271,28 @@ class FirestoreService {
       debugPrint('listInstructorCourses: الرد مفيهوش courses/items — ${res.data.keys.toList()}');
     } catch (e) {
       debugPrint('listInstructorCourses فشل: $e');
+      callError = e;
     }
+    // احتياطي: استعلام مباشر (القواعد المنشورة بترفض الـlist، فالنتيجة غالبًا فاضية).
     final merged = <String, Course>{};
     for (final field in const ['instructorId', 'ownerUid']) {
       try {
         final snap = await _db.collection('courses').where(field, isEqualTo: uid).get();
         for (final d in snap.docs) {
-          merged[d.id] = Course.fromMap(d.id, d.data());
+          try {
+            merged[d.id] = Course.fromMap(d.id, d.data());
+          } catch (_) {}
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('استعلام $field فشل: $e');
+        fallbackError ??= e;
+      }
     }
+    if (merged.isEmpty && callError != null) {
+      // مفيش داتا ومفيش احتياطي ناجح: نطلّع الخطأ الحقيقي بدل «مفيش كورسات».
+      throw callError;
+    }
+    if (merged.isEmpty && fallbackError != null) throw fallbackError;
     return merged.values.toList();
   }
 
