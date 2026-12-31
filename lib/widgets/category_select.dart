@@ -28,7 +28,7 @@ class CategorySelect extends StatefulWidget {
 }
 
 class _CategorySelectState extends State<CategorySelect> {
-  CategoriesBundle? _bundle;
+  CategoriesCatalog? _bundle;
   bool _loading = true;
   bool _failed = false;
   late final TextEditingController _other = TextEditingController(text: widget.value.otherText);
@@ -67,7 +67,7 @@ class _CategorySelectState extends State<CategorySelect> {
     });
   }
 
-  CategoryOption? get _selected => _bundle?.optionOf(widget.value.optionId);
+  CategoryOption? get _selected => _bundle?.optionById(widget.value.optionId);
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +112,7 @@ class _CategorySelectState extends State<CategorySelect> {
             if (v == null || v.startsWith('g:')) return;
             final id = v.substring(2);
             final groupId = _bundle!.groupIdOfOption(id) ?? '';
-            final opt = _bundle!.optionOf(id);
+            final opt = _bundle!.optionById(id);
             if (opt == null) return;
             _other.text = '';
             widget.onChanged(widget.value.withOption(groupId: groupId, option: opt));
