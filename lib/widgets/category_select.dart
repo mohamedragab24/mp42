@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+// التصدير مقصود: كل الشاشات بتستخدم CategorySelection وبتستورد الودجت ده بس.
+export '../services/categories_service.dart';
 import '../services/categories_service.dart';
 import '../theme/app_theme.dart';
 
