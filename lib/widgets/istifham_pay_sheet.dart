@@ -50,7 +50,6 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
   List<Map<String, dynamic>> _methods = const <Map<String, dynamic>>[];
   // SHR-41: مفيش محفظة على الموبايل.
   String _method = kShowWalletPayments ? 'balance' : '';
-  double _balance = 0;
   bool _loading = true;
   bool _busy = false;
   String? _msg;
@@ -91,14 +90,6 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       final ms = await FirebaseFirestore.instance.collection('paymentMethods').where('active', isEqualTo: true).get();
       _methods = ms.docs.map((d) => <String, dynamic>{'id': d.id, ...d.data()}).toList();
     } catch (_) {}
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null) {
-      try {
-        final w = await FirebaseFirestore.instance.collection('wallets').doc(uid).get();
-        final b = w.data()?['balance'];
-        if (b is num) _balance = b.toDouble();
-      } catch (_) {}
-    }
     if (!kShowWalletPayments && _methods.isNotEmpty && (_method.isEmpty || _method == 'balance')) {
       _method = (_methods.first['id'] ?? '').toString();
     }
@@ -408,15 +399,6 @@ class _IstifhamPaySheetState extends State<_IstifhamPaySheet> {
       Text('سعر الاستفهام: ${_money(_price)} ج.م', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
       const SizedBox(height: 4),
       const SizedBox(height: 12),
-      if (kShowWalletPayments)
-        RadioListTile<String>(
-          contentPadding: EdgeInsets.zero,
-          value: 'balance',
-          groupValue: _method,
-          onChanged: _busy ? null : (v) => setState(() { _method = v!; _msg = null; }),
-          title: const Text('رصيد المحفظة'),
-          subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
-        ),
       const SizedBox(height: 4),
       const Text('أو ادفع عبر بوابة الدفع', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
       const SizedBox(height: 8),

@@ -35,7 +35,6 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
   List<Map<String, dynamic>> _methods = [];
   // SHR-41: مفيش محفظة على الموبايل — أول وسيلة دفع مفعّلة هي الافتراضي.
   String _method = kShowWalletPayments ? 'balance' : '';
-  double _balance = 0;
   bool _loading = true;
   bool _busy = false;
   String? _msg;
@@ -65,13 +64,6 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
         _method = (_methods.first['id'] ?? '').toString();
       }
     } catch (_) {}
-    if (uid != null) {
-      try {
-        final w = await db.collection('wallets').doc(uid).get();
-        final b = w.data()?['balance'];
-        if (b is num) _balance = b.toDouble();
-      } catch (_) {}
-    }
     if (mounted) setState(() => _loading = false);
   }
 
@@ -162,15 +154,6 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
                   const SizedBox(height: 4),
                   Text('صلاحية الكورس: ${courseValidityLabel(widget.course.raw)}', style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 12),
-                  if (kShowWalletPayments)
-                    RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      value: 'balance',
-                      groupValue: _method,
-                      onChanged: (v) => setState(() { _method = v!; _paymentId = null; _receipt = null; _msg = null; }),
-                      title: const Text('رصيد المحفظة'),
-                      subtitle: Text('رصيدك: ${_balance.toStringAsFixed(2)} جنيه'),
-                    ),
                   if (_methods.isEmpty && !kShowWalletPayments)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),

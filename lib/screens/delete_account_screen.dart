@@ -30,7 +30,6 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   bool _canDelete = false;
   List<Map<String, dynamic>> _blockers = const [];
   List<String> _warnings = const [];
-  double _balance = 0;
 
   // طلب حذف قائم بالفعل
   bool _pending = false;
@@ -106,7 +105,6 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           .where((m) => (m['message'] as String).trim().isNotEmpty)
           .toList();
       _warnings = (p['warnings'] is List) ? (p['warnings'] as List).map((e) => e.toString()).toList() : const [];
-      _balance = _toDouble(p['balance']);
       _canDelete = p['canDelete'] == true && _blockers.isEmpty;
       _pending = false;
     } catch (e) {
@@ -307,9 +305,6 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             ]),
           ),
         ),
-      ],
-      if (_balance > 0) ...[
-        const SizedBox(height: 10),
       ],
       if (_warnings.isNotEmpty) ...[
         const SizedBox(height: 12),

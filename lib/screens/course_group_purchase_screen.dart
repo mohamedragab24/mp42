@@ -37,7 +37,6 @@ class _CourseGroupPurchaseScreenState extends State<CourseGroupPurchaseScreen> {
 
   List<Map<String, dynamic>> _methods = [];
   String _method = 'balance';
-  double _balance = 0;
   bool _loading = true;
   bool _busy = false;
   String? _msg;
@@ -72,9 +71,6 @@ class _CourseGroupPurchaseScreenState extends State<CourseGroupPurchaseScreen> {
         final u = await db.collection('users').doc(uid).get();
         final pid = (u.data()?['publicId'] ?? '').toString();
         if (pid.isNotEmpty) _buyerPublicId = pid;
-        final w = await db.collection('wallets').doc(uid).get();
-        final b = w.data()?['balance'];
-        if (b is num) _balance = b.toDouble();
       } catch (_) {}
     }
     try {

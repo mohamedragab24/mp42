@@ -147,21 +147,6 @@ class PaymentCheckoutService {
     }
   }
 
-  /// رصيد المحفظة من `getMyWallet` (بيرجع null لو الخدمة مش متاحة).
-  Future<num?> walletBalance() async {
-    try {
-      final res = await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable(walletCallable)
-          .call<Map<String, dynamic>>({});
-      final d = res.data;
-      final b = d['balance'] ?? (d['wallet'] is Map ? (d['wallet'] as Map)['balance'] : null);
-      return b is num ? b : (b == null ? null : num.tryParse(b.toString()));
-    } catch (e) {
-      debugPrint('wallet balance failed: $e');
-      return null;
-    }
-  }
-
   /// شحن المحفظة عبر باي موب: `createWalletTopup {amount}` -> checkoutUrl.
   Future<WalletTopup> createWalletTopup(num amount) async {
     try {
