@@ -46,7 +46,7 @@ class _AccountPaymentsScreenState extends State<AccountPaymentsScreen> {
         body: TabBarView(
           children: [
             _LedgerList(future: _payments, empty: 'مفيش عمليات دفع على حسابك'),
-            _LedgerList(future: _earnings, empty: 'مفيش مستحقات على حسابك', totals: true),
+            _LedgerList(future: _earnings, empty: 'مفيش مستحقات على حسابك', totals: true, earnings: true),
           ],
         ),
       ),
@@ -54,11 +54,33 @@ class _AccountPaymentsScreenState extends State<AccountPaymentsScreen> {
   }
 }
 
+/// A-09: قائمة الدفتر مقسّمة بأقسام واضحة بالحالة (مش قائمة مسطّحة)،
+/// وكل قسم فيه مجموع مبالغه — مطابق لتقسيم محمد: معلقة/خالصة/مستردة للمدفوعات،
+/// ومحجوزة/متاحة/مصروفة للمستحقات.
 class _LedgerList extends StatelessWidget {
   final Future<List<LedgerRow>> future;
   final String empty;
   final bool totals;
-  const _LedgerList({required this.future, required this.empty, this.totals = false});
+  /// لو true دي «مستحقاتي» (تقسيم المستحقات)، وإلا «مدفوعاتي».
+  final bool earnings;
+  const _LedgerList({required this.future, required this.empty, this.totals = false, this.earnings = false});
+
+  /// ترتيب الأقسام واسمها بالعربي حسب نوع الدفتر.
+  List<({String title, List<String> statuses})> get _sections => earnings
+      ? const [
+          (title: 'محجوزة', statuses: ['محجوز', 'pending']),
+          (title: 'متاحة', statuses: ['متاح', 'available']),
+          (title: 'مصروفة', statuses: ['مدفوع', 'paid', 'مصروف']),
+          (title: 'مرفوضة', statuses: ['مرفوض', 'rejected']),
+        ]
+      : const [
+          (title: 'معلقة', statuses: ['محجوز', 'pending']),
+          (title: 'خالصة', statuses: ['مدفوع', 'paid', 'خالص']),
+          (title: 'مستردة', statuses: ['مسترد', 'refunded']),
+          (title: 'مرفوضة', statuses: ['مرفوض', 'rejected']),
+        ];
+
+  static String _money(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 
   @override
   Widget build(BuildContext context) {
@@ -72,33 +94,54 @@ class _LedgerList extends StatelessWidget {
         if (rows.isEmpty) {
           return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(empty, textAlign: TextAlign.center)));
         }
-        // AND-07: «محجوز» و«متاح» ظاهرين كأرقام من السيرفر (حالات getMyLedger).
+        // الأقسام المعروفة + أي حالة تانية متجمّعة تحت «أخرى» (مفيش سطر بيضيع).
+        final known = _sections.expand((e) => e.statuses).toSet();
+        final groups = <({String title, List<LedgerRow> rows})>[];
+        for (final sec in _sections) {
+          final list = rows.where((r) => sec.statuses.contains(r.status)).toList();
+          if (list.isNotEmpty) groups.add((title: sec.title, rows: list));
+        }
+        final other = rows.where((r) => !known.contains(r.status)).toList();
+        if (other.isNotEmpty) groups.add((title: 'أخرى', rows: other));
+
         final held = rows.where((r) => r.status == 'محجوز').fold<num>(0, (a, r) => a + r.amount);
         final available = rows.where((r) => r.status == 'متاح').fold<num>(0, (a, r) => a + r.amount);
-        return ListView.separated(
+
+        return ListView(
           padding: const EdgeInsets.all(14),
-          itemCount: rows.length + (totals ? 1 : 0),
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            if (totals && i == 0) {
-              String money(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
-              return Container(
+          children: [
+            if (totals)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(color: AppColors.accentLight, borderRadius: BorderRadius.circular(14)),
                 child: Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Text('متاح', style: TextStyle(fontWeight: FontWeight.w800)),
-                    Text('${money(available)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                    Text('${_money(available)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   ])),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Text('محجوز', style: TextStyle(fontWeight: FontWeight.w800)),
-                    Text('${money(held)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                    Text('${_money(held)} جنيه', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   ])),
                 ]),
-              );
-            }
-            return LedgerCard(row: rows[i - (totals ? 1 : 0)]);
-          },
+              ),
+            for (final g in groups) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, top: 4),
+                child: Row(children: [
+                  Text(g.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                  const SizedBox(width: 8),
+                  Text('(${g.rows.length})', style: const TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                  const Spacer(),
+                  Text('${_money(g.rows.fold<num>(0, (a, r) => a + r.amount))} جنيه',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: AppColors.primaryDark)),
+                ]),
+              ),
+              for (final r in g.rows)
+                Padding(padding: const EdgeInsets.only(bottom: 10), child: LedgerCard(row: r)),
+            ],
+          ],
         );
       },
     );
@@ -110,6 +153,14 @@ class _LedgerList extends StatelessWidget {
 class LedgerCard extends StatelessWidget {
   final LedgerRow row;
   const LedgerCard({super.key, required this.row});
+
+  /// الحساب البنكي مقنّع (آخر ٤ أرقام بس) — زي ما محمد طلب.
+  static String _maskAccount(String raw) {
+    final t = raw.trim();
+    if (t.length <= 4) return t;
+    final last4 = t.substring(t.length - 4);
+    return '**** **** $last4';
+  }
 
   String get _amountText {
     final v = row.amount;
@@ -126,8 +177,8 @@ class LedgerCard extends StatelessWidget {
       if (row.reference.isNotEmpty) 'المرجع: ${row.reference}',
       if (row.date.isNotEmpty) 'التاريخ: ${row.date}',
       if (row.paidDate.isNotEmpty) 'تاريخ الصرف: ${row.paidDate}',
-      if (row.account.isNotEmpty) 'الحساب: ${row.account}',
-      if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
+      if (row.account.isNotEmpty) 'الحساب: ${_maskAccount(row.account)}',
+      if (row.note.isNotEmpty) '${row.status == 'مرفوض' ? 'سبب الرفض' : 'ملاحظة'}: ${row.note}',
     ];
     return Card(
       elevation: 0,

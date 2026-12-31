@@ -106,11 +106,33 @@ class _AccountWithdrawalsScreenState extends State<AccountWithdrawalsScreen> {
           if (rows.isEmpty) {
             return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('مفيش طلبات سحب على حسابك', textAlign: TextAlign.center)));
           }
-          return ListView.separated(
+          // A-09: طلبات السحب مقسّمة بالحالة (معلقة / تم الصرف / مرفوضة) مع سبب الرفض
+          // والحساب البنكي المقنّع (آخر ٤ أرقام) في كل سطر.
+          const sections = <({String title, List<String> statuses})>[
+            (title: 'معلقة', statuses: ['محجوز', 'pending', 'معلقة']),
+            (title: 'تم الصرف', statuses: ['مدفوع', 'paid', 'مصروف']),
+            (title: 'مرفوضة', statuses: ['مرفوض', 'rejected']),
+          ];
+          final known = sections.expand((e) => e.statuses).toSet();
+          final groups = <({String title, List<LedgerRow> rows})>[];
+          for (final sec in sections) {
+            final list = rows.where((r) => sec.statuses.contains(r.status)).toList();
+            if (list.isNotEmpty) groups.add((title: sec.title, rows: list));
+          }
+          final other = rows.where((r) => !known.contains(r.status)).toList();
+          if (other.isNotEmpty) groups.add((title: 'أخرى', rows: other));
+          return ListView(
             padding: const EdgeInsets.all(14),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, i) => LedgerCard(row: rows[i]),
+            children: [
+              for (final g in groups) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8, top: 4),
+                  child: Text('${g.title} (${g.rows.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                ),
+                for (final r in g.rows)
+                  Padding(padding: const EdgeInsets.only(bottom: 10), child: LedgerCard(row: r)),
+              ],
+            ],
           );
         },
       ),
