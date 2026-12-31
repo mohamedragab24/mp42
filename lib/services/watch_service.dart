@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cloud_functions/cloud_functions.dart';
+import 'api_functions.dart';
 
 /// A-13: نبضة مشاهدة كل ٣٠ ثانية أثناء تشغيل الدرس.
 ///

@@ -1,4 +1,4 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import '../services/api_functions.dart';
 import 'package:flutter/material.dart';
 
 /// A-10: عدّاد حجم ومدة محتوى الكورس — **أرقام السيرفر** بعد ما المسودة تتحفظ.
