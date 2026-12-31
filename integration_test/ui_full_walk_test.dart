@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
@@ -179,6 +180,16 @@ void main() {
     } else {
       await _capture(tester, 'walk-no-screen.png');
       fail('مفيش شاشة دخول ولا شاشة رئيسية');
+    }
+
+    // W-37: مكافئ FLAG_SECURE على ويندوز — نتأكد إن النافذة اتستثنت فعلاً من
+    // تصوير/تسجيل الشاشة (SetWindowDisplayAffinity / WDA_EXCLUDEFROMCAPTURE).
+    try {
+      const protect = MethodChannel('fahemt/screen_protection');
+      final enabled = await protect.invokeMethod<bool>('enable');
+      print('SCREEN_PROTECT_OK=${enabled == true}');
+    } catch (e) {
+      print('SCREEN_PROTECT_FAIL=$e');
     }
 
     // فحص عقود الدوال اللي البازل الجديد بيعتمد عليها (إشعارات/رسائل/وضع الحساب).

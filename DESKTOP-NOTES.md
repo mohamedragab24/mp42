@@ -19,10 +19,12 @@
 
 ## ٢. اللي ملف ٣ لسه ناقصه
 
-- **§4.2 تسجيل الشاشة/الجلسة الأصلي (native) مش متنفّذ.** الموجود: عقد التسجيل في Dart
-  (`lib/core/capture/session_recorder.dart`) والعلامة المائية (`session_watermark.dart`)،
-  والـ runner بيضمّ `session_recorder.cpp` لو موجود. الناقص: تنفيذ COM / Media Foundation
-  اللي بيسجّل الشاشة فعليًا.
+- **§4.2 تسجيل الشاشة اتشال بالكامل (أمر A-01).** الجلسات بتتسجل من «بوت فهمت» على
+  السيرفر. اتشال من ويندوز: `lib/core/capture/session_recorder.dart`،
+  `session_watermark.dart`، `windows/runner/session_recorder.cpp`، وقناة
+  `fahemt/session_recorder` في الـworkflow. مفيش أي التقاط شاشة أو مايك من جهاز المستخدم.
+  مكافئ `FLAG_SECURE` على ويندوز شغال: `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`
+  عبر `windows/runner/screen_protection_channel.cpp` (W-37).
 - **المثبّت غير موقّع.** التوقيع (`signtool`) والتوقيع EdDSA بيحصلوا بس لو الأسرار
   (`WINDOWS_CERT_*` / `UPDATE_PRIVATE_KEY`) موجودة. من غيرها Windows بيطلع تحذير SmartScreen
   للمستخدم أول مرة.
