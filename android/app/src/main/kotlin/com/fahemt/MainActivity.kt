@@ -35,6 +35,10 @@ class MainActivity : FlutterActivity() {
     private val firebaseChannelName = "masar_app/firebase"
     private val audioProtectionChannelName = "masar_app/audio_protection"
 
+    /** A-05: تغليف مفتاح خزنة التحميلات بمفتاح AES جوه AndroidKeyStore. */
+    private val vaultChannelName = "fahmt/vault_key"
+    private val vaultKeyAlias = "fahmt_media_vault_wrap_v1"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -214,6 +218,21 @@ class MainActivity : FlutterActivity() {
                 }
             } catch (e: Throwable) {
                 result.error("UPDATE_FAILED", e.message, null)
+            }
+        }
+
+        // A-05: مفتاح خزنة التحميلات — كل ملف له مفتاح عشوائي، والمفتاح ده بيتغلّف
+        // بمفتاح AES-256 جوه AndroidKeyStore (مش بيتخرج من الـKeystore أبدًا).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, vaultChannelName).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "available" -> result.success(true)
+                    "wrap" -> result.success(vaultWrap(call.argument<ByteArray>("data") ?: ByteArray(0)))
+                    "unwrap" -> result.success(vaultUnwrap(call.argument<ByteArray>("data") ?: ByteArray(0)))
+                    else -> result.notImplemented()
+                }
+            } catch (e: Throwable) {
+                result.error("VAULT_KEY_FAILED", e.message, null)
             }
         }
 
@@ -471,6 +490,51 @@ class MainActivity : FlutterActivity() {
             }
         }
         h.postDelayed(check, 200)
+    }
+
+    // ===== A-05: مفتاح خزنة التحميلات (AndroidKeyStore) =====
+    /** مفتاح اللف في الـKeystore — بيتولد أول مرة وبيفضل مربوط بالجهاز والتطبيق. */
+    private fun vaultKeystoreKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getEntry(vaultKeyAlias, null) as? java.security.KeyStore.SecretKeyEntry
+        if (existing != null) return existing.secretKey
+        val gen = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                vaultKeyAlias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    /** الناتج: [طول الـIV][IV][نص مشفّر + MAC]. */
+    private fun vaultWrap(plain: ByteArray): ByteArray {
+        if (plain.isEmpty()) throw IllegalArgumentException("empty key")
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, vaultKeystoreKey())
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plain)
+        return byteArrayOf(iv.size.toByte()) + iv + ct
+    }
+
+    private fun vaultUnwrap(wrapped: ByteArray): ByteArray {
+        if (wrapped.size < 3) throw IllegalArgumentException("bad wrapped key")
+        val ivLen = wrapped[0].toInt() and 0xFF
+        if (ivLen <= 0 || wrapped.size <= 1 + ivLen) throw IllegalArgumentException("bad wrapped key")
+        val iv = wrapped.copyOfRange(1, 1 + ivLen)
+        val ct = wrapped.copyOfRange(1 + ivLen, wrapped.size)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            vaultKeystoreKey(),
+            javax.crypto.spec.GCMParameterSpec(128, iv)
+        )
+        return cipher.doFinal(ct)
     }
 
     /** يدمج مسار الصوت (aac) مع فيديو الشاشة في mp4 واحد. لو فشل الصوت يُنتج الفيديو وحده. */

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/media_vault.dart';
 import '../services/screen_protection_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/moving_watermark.dart';
@@ -22,6 +23,8 @@ class LocalVideoScreen extends StatefulWidget {
 class _LocalVideoScreenState extends State<LocalVideoScreen> {
   final _protection = ScreenProtectionService();
   VideoPlayerController? _c;
+  /// نسخة التشغيل المفكوكة (A-05) — بتتمسح مع قفل الشاشة.
+  File? _plainCopy;
   String? _error;
   bool _fullscreen = false;
   bool _showControls = true;
@@ -38,8 +41,20 @@ class _LocalVideoScreenState extends State<LocalVideoScreen> {
 
   Future<void> _load() async {
     try {
-      final f = File(widget.filePath);
-      if (!await f.exists()) throw Exception('الملف غير موجود على الجهاز');
+      var path = widget.filePath;
+      final raw = File(path);
+      if (!await raw.exists()) throw Exception('الملف غير موجود على الجهاز');
+      // A-05: التحميلات بقت مشفّرة على الجهاز (.fhm). بنفكّها لنسخة مؤقتة
+      // وقت التشغيل بس، والنسخة دي بتتمسح أول ما نسيب الشاشة.
+      if (MediaVault.isVaultPath(path)) {
+        final dir = await MediaVault.playbackDir();
+        final out = File('${dir.path}/local_${path.hashCode.abs()}.mp4');
+        if (await out.exists()) await out.delete();
+        final opened = await MediaVault.open(vault: raw, target: out);
+        path = opened.path;
+        _plainCopy = opened;
+      }
+      final f = File(path);
       final c = VideoPlayerController.file(f);
       await c.initialize();
       await c.setPlaybackSpeed(_speed);
@@ -112,6 +127,12 @@ class _LocalVideoScreenState extends State<LocalVideoScreen> {
   void dispose() {
     _hideTimer?.cancel();
     _c?.dispose();
+    final plain = _plainCopy;
+    _plainCopy = null;
+    if (plain != null) {
+      plain.delete().then((_) {}, onError: (_) {});
+      MediaVault.clearPlaybackCache();
+    }
     _protection.disable();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'dpapi.dart';
+import 'vault_key_wrap.dart';
 
 /// خطأ في الخزنة المشفّرة.
 class MediaVaultException implements Exception {
@@ -18,8 +18,8 @@ class MediaVaultException implements Exception {
 /// الخزنة المشفّرة لملفات التحميل (ملف ٣ — DSK-02).
 ///
 /// التصميم زي ما الملف بيقول:
-///  - مفتاح عشوائي ٣٢ بايت **لكل ملف**، مغلّف بـDPAPI (مربوط بحساب ويندوز
-///    على الجهاز ده) ومخزّن في رأس الملف.
+///  - مفتاح عشوائي ٣٢ بايت **لكل ملف**، مغلّف بمفتاح الجهاز (DPAPI على ويندوز،
+///    AndroidKeyStore على أندرويد) ومخزّن في رأس الملف.
 ///  - المحتوى مشفّر AES-256-GCM، وكل جزء (٤ ميجا) له nonce عشوائي ١٢ بايت
 ///    و MAC ١٦ بايت.
 ///  - امتداد الملف `.fmv`، ومفيش أي علامة MP4.
@@ -49,7 +49,10 @@ class MediaVault {
 
   static final AesGcm _aead = AesGcm.with256bits();
 
-  static bool get supported => Platform.isWindows && Dpapi.isAvailable;
+  /// A-05: التشفير متاح على ويندوز (DPAPI) وأندرويد (AndroidKeyStore).
+  static final VaultKeyWrap _wrap = vaultKeyWrap;
+
+  static bool get supported => _wrap.available;
 
   static bool isVaultPath(String path) {
     final p = path.toLowerCase();
@@ -73,8 +76,8 @@ class MediaVault {
     }
     final keyBytes = await _newKeyBytes();
     final key = SecretKey(keyBytes);
-    // المفتاح بيتخزّن مغلّف بـDPAPI في رأس الملف.
-    final wrappedKey = Dpapi.protect(keyBytes);
+    // المفتاح بيتخزّن مغلّف بمفتاح الجهاز (DPAPI على ويندوز، Keystore على أندرويد) في رأس الملف.
+    final wrappedKey = await _wrap.wrap(keyBytes);
     final rnd = Random.secure();
 
     final out = await target.open(mode: FileMode.write);
@@ -138,7 +141,7 @@ class MediaVault {
       if (keyLen == 0 || keyLen > 8192) throw const MediaVaultException('الملف المشفّر تالف.');
       final wrappedKey = await raf.read(keyLen);
       if (wrappedKey.length != keyLen) throw const MediaVaultException('الملف المشفّر تالف.');
-      final keyBytes = Dpapi.unprotect(wrappedKey);
+      final keyBytes = await _wrap.unwrap(wrappedKey);
       if (keyBytes == null) {
         throw const MediaVaultException(
           'الملف المشفّر مش بيتفك على الجهاز أو الحساب ده. نزّل الدرس تاني من التطبيق.',
