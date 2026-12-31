@@ -34,6 +34,57 @@ Future<void> _startAdminView(BuildContext context, AdminViewMode mode) async {
   );
 }
 
+/// مدخل «لوحة التحكم»: يظهر للمفهم، أو لأي حد عنده كورس واحد على الأقل أنشأه
+/// (بيتأكد من `listInstructorCourses` مرة واحدة وبيحفظ النتيجة).
+class _DashboardTile extends StatefulWidget {
+  final UserProfile? profile;
+  final bool isMofahhem;
+  const _DashboardTile({required this.profile, required this.isMofahhem});
+
+  @override
+  State<_DashboardTile> createState() => _DashboardTileState();
+}
+
+class _DashboardTileState extends State<_DashboardTile> {
+  bool _ownsCourse = false;
+  bool _checked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.isMofahhem) _check();
+  }
+
+  Future<void> _check() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final mine = await FirestoreService().getMyInstructorCourses(uid);
+      if (!mounted) return;
+      setState(() {
+        _ownsCourse = mine.isNotEmpty;
+        _checked = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _checked = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final show = widget.isMofahhem || _ownsCourse;
+    if (!show) return const SizedBox.shrink();
+    final p = widget.profile;
+    return ListTile(
+      leading: const Icon(Icons.dashboard_outlined),
+      title: const Text('لوحة التحكم'),
+      subtitle: widget.isMofahhem ? null : const Text('كورساتك اللي أنشأتها'),
+      trailing: const Icon(Icons.chevron_left),
+      onTap: p == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => InstructorDashboardScreen(profile: p))),
+    );
+  }
+}
+
 class AccountTab extends StatelessWidget {
   const AccountTab({super.key});
 
@@ -91,13 +142,9 @@ class AccountTab extends StatelessWidget {
               const _OwnerNameTile(),
               // فحص التحديث يدويًا: بيشتغل حتى لو المستخدم كان «تخطى» التحديث قبل كده.
               const _CheckUpdateTile(),
-              if (isMofahhem)
-                ListTile(
-                  leading: const Icon(Icons.dashboard_outlined),
-                  title: const Text('لوحة التحكم'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: profile == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => InstructorDashboardScreen(profile: profile))),
-                ),
+              // مدخل «لوحة التحكم» بيظهر لو المستخدم مفهم **أو** عنده كورس واحد أنشأه،
+              // عشان حد مايقفلش عليه بابه بسبب فلاج البروفايل.
+              _DashboardTile(profile: profile, isMofahhem: isMofahhem),
               // حساب الإدارة: الدخول للوحة التحكم، أو التصفح في وضع رؤية «مفهم»/«مستفهم» بدون تنفيذ.
               if (profile?.isAdmin == true) ...[
                 ListTile(
