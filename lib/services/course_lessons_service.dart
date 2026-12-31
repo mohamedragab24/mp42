@@ -1,5 +1,6 @@
 import 'api_functions.dart';
 import 'device_binding_service.dart';
+import 'device_lock_service.dart';
 import 'video_service.dart';
 
 /// قفل درس بسبب اختبار نصفي غير مُجتاز (بيجي من السيرفر في getCourseLessons.blockedBy).
@@ -96,12 +97,20 @@ class CourseLessonsService {
     String? deviceId,
   }) async {
     try {
+      // A-06: معرّف الجهاز ومعرّف الجلسة بيتبعتوا دايمًا (مش اختياري) —
+      // السيرفر بيسجل جلسة مشاهدة واحدة لكل حساب.
+      final devId = (deviceId != null && deviceId.isNotEmpty)
+          ? deviceId
+          : await DeviceLockService.deviceId();
+      final sesId = (sessionId != null && sessionId.isNotEmpty)
+          ? sessionId
+          : await DeviceLockService.sessionId();
       final res = await _fn.httpsCallable('getLessonPlayback').call<Map<String, dynamic>>({
         'courseId': courseId,
         'lessonId': lessonId,
         // AND-14: جلسة مشاهدة واحدة لكل جهاز — السيرفر بيرفض التانية بـsession-conflict.
-        if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
-        if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
+        'sessionId': sesId,
+        'deviceId': devId,
         // قسم 6: المنصة جزء من قرار مفتاح التشغيل (playback_policy).
         'platform': await DeviceBindingService.platform(),
       });

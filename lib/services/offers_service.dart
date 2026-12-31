@@ -19,6 +19,7 @@ class OffersService {
     required String sessionType,
     required int sessionDuration,
     String? details,
+    String? desktopPlayback,
   }) async {
     // sessionFloor مش بتتبعت: السيرفر هو اللي بيحسبها.
     final d = await _call('submitOffer', {
@@ -28,6 +29,8 @@ class OffersService {
       'sessionDuration': sessionDuration,
       'readyAt': readyAt,
       'source': 'app',
+      // A-07: سطح التشغيل اللي صاحب العرض اختاره.
+      if (desktopPlayback != null && desktopPlayback.isNotEmpty) 'desktop_playback': desktopPlayback,
       if (details != null && details.trim().isNotEmpty) 'details': details.trim(),
     });
     return SubmitOfferResult(

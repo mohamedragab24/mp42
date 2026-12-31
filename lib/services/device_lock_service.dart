@@ -42,6 +42,21 @@ class DeviceLockService {
   /// معرّف الجهاز للاستخدام العام (جلسة تشغيل الفيديو على سطح المكتب مربوطة بيه).
   static Future<String> deviceId() => _deviceId();
 
+  static const _kSession = 'fahmt_session_id';
+
+  /// A-06: معرّف جلسة المشاهدة — ثابت لكل تثبيت، بيتولد أول مرة، وبيتبعت مع كل
+  /// نداء تشغيل عشان السيرفر يسمح بجلسة واحدة لكل جهاز.
+  static Future<String> sessionId() async {
+    final sp = await SharedPreferences.getInstance();
+    var id = sp.getString(_kSession);
+    if (id == null || id.isEmpty) {
+      final r = Random.secure();
+      id = List.generate(24, (_) => r.nextInt(16).toRadixString(16)).join();
+      await sp.setString(_kSession, id);
+    }
+    return id;
+  }
+
   /// كود قصير ثابت للجهاز (من معرّفه المحفوظ) يظهر في العلامة المائية لتتبع أي تسريب لجهاز بعينه.
   static Future<String> shortCode() async => (await _deviceId()).substring(0, 6).toUpperCase();
 

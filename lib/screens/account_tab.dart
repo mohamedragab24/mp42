@@ -149,6 +149,18 @@ class AccountTab extends StatelessWidget {
                 onTap: () => context.push('/account-security'),
               ),
               const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('عمليات الدفع الخاصة بي'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/my-payments'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.payments_outlined),
+                title: const Text('عمليات السحب الخاصة بي'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/my-withdrawals'),
+              ),
               ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('كورساتي والمفضلة'), trailing: const Icon(Icons.chevron_left), onTap: () => DefaultTabController.of(context)?.animateTo(0)),
               ListTile(leading: const Icon(Icons.info_outline), title: const Text('من نحن'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _InfoPage(title: 'من نحن', body: 'Fahimt منصة تعليمية لعرض الكورسات والمحاضرات ومتابعة التعلم من خلال التطبيق والمنصة.')))),
               ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('سياسة الخصوصية'), trailing: const Icon(Icons.chevron_left), onTap: () => openWebPage(context, '/privacy')),

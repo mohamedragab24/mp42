@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../services/media_vault.dart';
+import '../services/vault_stream_server.dart';
 import '../services/screen_protection_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/moving_watermark.dart';
@@ -25,6 +26,8 @@ class _LocalVideoScreenState extends State<LocalVideoScreen> {
   VideoPlayerController? _c;
   /// نسخة التشغيل المفكوكة (A-05) — بتتمسح مع قفل الشاشة.
   File? _plainCopy;
+  /// اتشغّل من البث المحلي (A-05) — لازم السيرفر يتقفل مع الشاشة.
+  bool _streamed = false;
   String? _error;
   bool _fullscreen = false;
   bool _showControls = true;
@@ -41,21 +44,27 @@ class _LocalVideoScreenState extends State<LocalVideoScreen> {
 
   Future<void> _load() async {
     try {
-      var path = widget.filePath;
-      final raw = File(path);
+      final raw = File(widget.filePath);
       if (!await raw.exists()) throw Exception('الملف غير موجود على الجهاز');
-      // A-05: التحميلات بقت مشفّرة على الجهاز (.fhm). بنفكّها لنسخة مؤقتة
-      // وقت التشغيل بس، والنسخة دي بتتمسح أول ما نسيب الشاشة.
-      if (MediaVault.isVaultPath(path)) {
-        final dir = await MediaVault.playbackDir();
-        final out = File('${dir.path}/local_${path.hashCode.abs()}.mp4');
-        if (await out.exists()) await out.delete();
-        final opened = await MediaVault.open(vault: raw, target: out);
-        path = opened.path;
-        _plainCopy = opened;
+      VideoPlayerController c;
+      // A-05: التحميلات مشفّرة (.fhm). على أندرويد بنبثّ المحتوى المفكوك على
+      // 127.0.0.1 من غير أي نسخة صالحة على القرص (المرحلة التانية).
+      if (MediaVault.isVaultPath(widget.filePath)) {
+        if (Platform.isAndroid) {
+          final uri = await VaultStreamServer.instance.serve(raw);
+          _streamed = true;
+          c = VideoPlayerController.networkUrl(uri);
+        } else {
+          final dir = await MediaVault.playbackDir();
+          final out = File('${dir.path}/local_${widget.filePath.hashCode.abs()}.mp4');
+          if (await out.exists()) await out.delete();
+          final opened = await MediaVault.open(vault: raw, target: out);
+          _plainCopy = opened;
+          c = VideoPlayerController.file(opened);
+        }
+      } else {
+        c = VideoPlayerController.file(raw);
       }
-      final f = File(path);
-      final c = VideoPlayerController.file(f);
       await c.initialize();
       await c.setPlaybackSpeed(_speed);
       await c.play();
@@ -127,6 +136,10 @@ class _LocalVideoScreenState extends State<LocalVideoScreen> {
   void dispose() {
     _hideTimer?.cancel();
     _c?.dispose();
+    if (_streamed) {
+      _streamed = false;
+      VaultStreamServer.instance.release();
+    }
     final plain = _plainCopy;
     _plainCopy = null;
     if (plain != null) {

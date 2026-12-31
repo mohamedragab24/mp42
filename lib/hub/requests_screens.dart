@@ -13,6 +13,7 @@ import '../services/offers_service.dart';
 import '../services/pricing_service.dart';
 import '../widgets/session_choice_fields.dart';
 import '../theme/app_theme.dart';
+import '../widgets/desktop_playback_key.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/rating_prompt_card.dart';
@@ -666,6 +667,8 @@ class MakeOfferScreen extends StatefulWidget {
 }
 
 class _MakeOfferScreenState extends State<MakeOfferScreen> {
+  /// A-07: سطح التشغيل — بيتحفظ على مستند العرض (`desktop_playback`).
+  PlaybackPolicy _playback = PlaybackPolicy.mobileTablet;
   final _details = TextEditingController();
   final _price = TextEditingController();
   DateTime? _readyAt;
@@ -824,6 +827,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
       final res = await OffersService.instance.submit(
         requestId: widget.requestId,
         amount: price,
+        desktopPlayback: playbackPolicyValue(_playback),
         sessionType: sessionType,
         sessionDuration: sessionDuration,
         readyAt: webDateTime(_readyAt!),
@@ -946,6 +950,13 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
                   const SizedBox(height: 6),
                   TextField(controller: _details, maxLines: 6, maxLength: 1000, decoration: const InputDecoration(hintText: 'اشرح كيف ستساعد المستفهم...')),
                   const SizedBox(height: 20),
+                  // A-07: مفتاح تشغيل الفيديو — بيتحفظ مع العرض.
+                  DesktopPlaybackKey(
+                    scope: DesktopKeyScope.offer,
+                    value: _playback,
+                    onChanged: (v) => setState(() => _playback = v),
+                  ),
+                  const SizedBox(height: 14),
                   ElevatedButton(
                     onPressed: (_saving || _restriction.isActive) ? null : _submit,
                     child: Text(_saving
@@ -972,6 +983,8 @@ class CreateRequestScreen extends StatefulWidget {
 }
 
 class _CreateRequestScreenState extends State<CreateRequestScreen> {
+  /// A-07: سطح التشغيل — بيتحفظ على مستند الاستفهام (`desktop_playback`).
+  PlaybackPolicy _playback = PlaybackPolicy.mobileTablet;
   /// SHR-38: معرّف المسودة بعد أول حفظ.
   String _draftId = '';
   final _title = TextEditingController();
@@ -1089,6 +1102,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         },
         'title': _title.text.trim(),
         'description': _desc.text.trim(),
+        'desktop_playback': playbackPolicyValue(_playback),
         'goal': _goal.text.trim(),
         ..._choice.toFields(),
         // السيرفر بيقرا القسم المخصص باسم categoryOther (والويب بيكتبه كده).
@@ -1209,6 +1223,13 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
           label: Text(_when == null ? 'اختر التاريخ والوقت' : prettyDateTime(_when!.toIso8601String())),
         ),
         const SizedBox(height: 20),
+        // A-07: مفتاح تشغيل الفيديو — بيتحفظ مع الاستفهام.
+        DesktopPlaybackKey(
+          scope: DesktopKeyScope.request,
+          value: _playback,
+          onChanged: (v) => setState(() => _playback = v),
+        ),
+        const SizedBox(height: 14),
         // SHR-38: مسودة أو إرسال للمراجعة (pending_approval).
         Row(children: [
           Expanded(

@@ -197,3 +197,113 @@ class MediaVault {
     } catch (_) {}
   }
 }
+
+/// A-05 مرحلة تانية: جزء من الملف المشفّر (بعد فكّه).
+class VaultChunk {
+  const VaultChunk({required this.fileOffset, required this.cipherLen, required this.plainStart});
+  final int fileOffset;
+  final int cipherLen;
+  final int plainStart;
+}
+
+/// قارئ عشوائي للخزنة: بيرجّع نطاق بايتات من المحتوى **المفكوك** من غير ما
+/// يكتب نسخة صالحة على القرص — ده اللي بيغذّي البث على 127.0.0.1.
+class VaultReader {
+  VaultReader._(this._raf, this._key, this.chunks, this.length);
+
+  final RandomAccessFile _raf;
+  final SecretKey _key;
+  final List<VaultChunk> chunks;
+  final int length;
+
+  static Future<VaultReader> openFile(File vault) async {
+    final raf = await vault.open();
+    try {
+      final head = await raf.read(MediaVault.magic.length + 1);
+      if (head.length < MediaVault.magic.length + 1) {
+        throw const MediaVaultException('الملف المشفّر تالف.');
+      }
+      for (var i = 0; i < MediaVault.magic.length; i++) {
+        if (head[i] != MediaVault.magic[i]) throw const MediaVaultException('الملف المشفّر تالف.');
+      }
+      if (head[MediaVault.magic.length] != MediaVault.formatVersion) {
+        throw const MediaVaultException('نسخة ملف مشفّر قديمة — نزّل الدرس تاني من التطبيق.');
+      }
+      final keyHeader = await raf.read(4);
+      if (keyHeader.length < 4) throw const MediaVaultException('الملف المشفّر تالف.');
+      final keyLen = ByteData.sublistView(keyHeader).getUint32(0, Endian.little);
+      if (keyLen == 0 || keyLen > 8192) throw const MediaVaultException('الملف المشفّر تالف.');
+      final wrapped = await raf.read(keyLen);
+      if (wrapped.length != keyLen) throw const MediaVaultException('الملف المشفّر تالف.');
+      final keyBytes = await MediaVault._wrap.unwrap(wrapped);
+      if (keyBytes == null) {
+        throw const MediaVaultException(
+          'الملف المشفّر مش بيتفك على الجهاز أو الحساب ده. نزّل الدرس تاني من التطبيق.',
+        );
+      }
+      final total = await raf.length();
+      final chunks = <VaultChunk>[];
+      var plainStart = 0;
+      while (true) {
+        final pos = await raf.position();
+        if (pos >= total) break;
+        final nonce = await raf.read(MediaVault.nonceLength);
+        if (nonce.length < MediaVault.nonceLength) break;
+        final h = await raf.read(4);
+        if (h.length < 4) throw const MediaVaultException('الملف المشفّر تالف.');
+        final len = ByteData.sublistView(h).getUint32(0, Endian.little);
+        if (len == 0 || len > MediaVault.chunkSize + 4096) {
+          throw const MediaVaultException('الملف المشفّر تالف.');
+        }
+        chunks.add(VaultChunk(fileOffset: pos, cipherLen: len, plainStart: plainStart));
+        plainStart += len;
+        await raf.setPosition(pos + MediaVault.nonceLength + 4 + len + MediaVault.macLength);
+      }
+      return VaultReader._(raf, SecretKey(keyBytes), chunks, plainStart);
+    } catch (_) {
+      await raf.close();
+      rethrow;
+    }
+  }
+
+  /// بيرجّع البايتات المفكوكة من [start] لـ[end] (شاملة).
+  Future<List<int>> read(int start, int end) async {
+    final from = start < 0 ? 0 : start;
+    final to = end > length - 1 ? length - 1 : end;
+    if (to < from) return const <int>[];
+    final out = BytesBuilder(copy: false);
+    for (final c in chunks) {
+      final chunkEnd = c.plainStart + c.cipherLen - 1;
+      if (chunkEnd < from) continue;
+      if (c.plainStart > to) break;
+      await _raf.setPosition(c.fileOffset);
+      final nonce = await _raf.read(MediaVault.nonceLength);
+      final h = await _raf.read(4);
+      if (h.length < 4) throw const MediaVaultException('الملف المشفّر تالف.');
+      final len = ByteData.sublistView(h).getUint32(0, Endian.little);
+      if (len != c.cipherLen) throw const MediaVaultException('الملف المشفّر تالف.');
+      final cipher = await _raf.read(len);
+      final mac = await _raf.read(MediaVault.macLength);
+      if (cipher.length != len || mac.length != MediaVault.macLength) {
+        throw const MediaVaultException('الملف المشفّر تالف.');
+      }
+      List<int> plain;
+      try {
+        plain = await MediaVault._aead
+            .decrypt(SecretBox(cipher, nonce: nonce, mac: Mac(mac)), secretKey: _key);
+      } catch (_) {
+        throw const MediaVaultException('الملف المشفّر تالف أو اتعدّل.');
+      }
+      final a = from > c.plainStart ? from - c.plainStart : 0;
+      final b = to < chunkEnd ? to - c.plainStart : c.cipherLen - 1;
+      if (b >= a) out.add(plain.sublist(a, b + 1));
+    }
+    return out.takeBytes();
+  }
+
+  Future<void> close() async {
+    try {
+      await _raf.close();
+    } catch (_) {}
+  }
+}

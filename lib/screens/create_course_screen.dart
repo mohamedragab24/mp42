@@ -12,6 +12,7 @@ import '../services/admin_view_mode.dart';
 import '../services/pricing_service.dart';
 import '../services/r2_upload.dart';
 import '../theme/app_theme.dart';
+import '../widgets/course_content_stats.dart';
 import '../widgets/desktop_playback_key.dart';
 import '../widgets/category_picker.dart';
 import '../widgets/quiz_editor.dart';
@@ -617,7 +618,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                       ),
                   ]),
                 ),
-                // A-07: مفتاح تشغيل الفيديو — نفس البلوك والنص، والقيمة بتتحفظ مع الكورس.
+                // A-10: بعد ما المسودة تتحفظ، الأرقام اللي بتتعرض جاية من السيرفر.
+                if (_courseId != null) ...[
+                  CourseContentStats(courseId: _courseId!),
+                  const SizedBox(height: 14),
+                ],
+                // A-07: مفتاح تشغيل الفيديو — نفس البلوك ونفس النص، والقيمة بتتحفظ مع الكورس.
                 DesktopPlaybackKey(
                   scope: DesktopKeyScope.course,
                   value: _playback,
