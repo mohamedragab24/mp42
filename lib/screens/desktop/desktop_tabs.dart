@@ -14,9 +14,8 @@ import '../../services/auth_state.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
 import '../../services/r2_worker_service.dart';
-import '../../services/taxonomy_service.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/taxonomy_filter_bar.dart';
+import 'desktop_category_select.dart';
 
 /// هل الكورس ده بتاع صاحب الحساب؟ لو الرد مفيهوش حقل الملكية بنسيب السيرفر
 /// يحكم (القايمة جاية من getMyTeachingCourses أصلًا).
@@ -632,9 +631,9 @@ class DesktopCategoryList extends StatefulWidget {
 
 class _DesktopCategoryListState extends State<DesktopCategoryList> {
   final _api = DesktopApiService();
-  Taxonomy _taxonomy = Taxonomy.empty;
-  Map<String, int> _counts = const {};
-  String _selected = '';
+  // تصنيفات `getCategories`: الفلترة بالمعرّفات.
+  String _groupId = '';
+  String _optionId = '';
   List<DesktopItem> _items = const [];
   bool _loading = true;
   String? _error;
@@ -644,7 +643,6 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
   @override
   void initState() {
     super.initState();
-    _loadCategories();
     _loadItems();
     // W-54: نفس التحديث الصامت كل ٣٠ ثانية.
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => _loadItems(silent: true));
@@ -654,18 +652,6 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
   void dispose() {
     _poll?.cancel();
     super.dispose();
-  }
-
-  Future<void> _loadCategories() async {
-    if (!widget.taxonomyFilter) return;
-    try {
-      final b = await _api.taxonomyBundle();
-      if (!mounted) return;
-      setState(() {
-        _taxonomy = b.taxonomy;
-        _counts = b.counts;
-      });
-    } catch (_) {}
   }
 
   Future<void> _loadItems({bool silent = false}) async {
@@ -681,7 +667,11 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
       });
     }
     try {
-      final data = await _api.feed(section: widget.section, categorySub: _selected);
+      final data = await _api.feed(
+        section: widget.section,
+        categoryGroupId: _groupId,
+        categoryOptionId: _optionId,
+      );
       if (!mounted) return;
       final fresh = _itemsOf(data[widget.itemsKey]);
       if (silent && fresh.length == _items.length) {
@@ -739,16 +729,18 @@ class _DesktopCategoryListState extends State<DesktopCategoryList> {
                   ),
                 ]),
               ),
-            if (widget.taxonomyFilter && !_taxonomy.isEmpty)
+            if (widget.taxonomyFilter)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: TaxonomyFilterBar(
-                  taxonomy: _taxonomy,
-                  selected: _selected,
-                  counts: _counts,
-                  showCounts: widget.showTaxonomyCounts,
-                  onChanged: (v) {
-                    setState(() => _selected = v);
+                child: DesktopCategoryFilter(
+                  keyPrefix: '${widget.keyPrefix}-filter',
+                  groupId: _groupId,
+                  optionId: _optionId,
+                  onChanged: (g, o) {
+                    setState(() {
+                      _groupId = g;
+                      _optionId = o;
+                    });
                     _loadItems();
                   },
                 ),

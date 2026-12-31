@@ -9,7 +9,7 @@ import '../../services/auth_state.dart';
 import '../../services/desktop_api_service.dart';
 import '../../desktop/istifham_restriction.dart';
 import '../../services/desktop_actions_service.dart';
-import '../../widgets/category_picker.dart';
+import 'desktop_category_select.dart';
 
 /// جدول أسعار الجلسات كما يرجعه السيرفر (بدون أي حساب محلي).
 class _Pricing {
@@ -81,7 +81,7 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
   bool _loading = true;
   bool _saving = false;
   String? _error;
-  CategoryChoice _choice = const CategoryChoice();
+  DesktopCategoryValue _choice = const DesktopCategoryValue();
   DateTime? _when;
   String _type = '';
   int? _duration;
@@ -170,7 +170,7 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
         _desc.text.trim().isEmpty ||
         _goal.text.trim().isEmpty ||
         _choice.isEmpty ||
-        (isOtherNode(_choice.main, _choice.sub, _choice.opt) && _choice.custom.isEmpty) ||
+        (_choice.path.isEmpty) ||
         _when == null) {
       _snack('يرجى تعبئة كافة الحقول المطلوبة');
       return;
@@ -192,7 +192,6 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
       'description': _desc.text.trim(),
       'goal': _goal.text.trim(),
       ..._choice.toFields(),
-      if (_choice.custom.trim().isNotEmpty) 'categoryOther': _choice.custom.trim(),
       'meetingTime': _webDateTime(_when!),
       'originalAmount': price,
       'amount': price,
@@ -266,7 +265,11 @@ class _DesktopNewIstifhamScreenState extends State<DesktopNewIstifhamScreen> {
             const SizedBox(height: 12),
             const Text('القسم', style: TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 6),
-            CategoryPicker(value: _choice, onChanged: (v) => setState(() => _choice = v)),
+            DesktopCategorySelect(
+              keyPrefix: 'desktop-istifham-category',
+              value: _choice,
+              onChanged: (v) => setState(() => _choice = v),
+            ),
             const SizedBox(height: 16),
             Row(children: [
               Expanded(

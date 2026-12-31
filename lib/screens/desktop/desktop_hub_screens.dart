@@ -13,6 +13,8 @@ import '../../services/device_lock_service.dart';
 import '../../desktop/desktop_video_surface.dart';
 import '../../services/desktop_actions_service.dart';
 import '../../services/desktop_api_service.dart';
+import '../../services/categories_service.dart';
+import 'desktop_category_select.dart';
 import '../../services/download_service.dart';
 import '../../services/auth_state.dart';
 import '../../theme/app_theme.dart';
@@ -57,6 +59,11 @@ class DesktopGroupsScreen extends StatefulWidget {
 
 class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
   String _uid = '';
+  // تصنيفات `getCategories` للفلترة بالمعرّفات.
+  String _groupId = '';
+  String _optionId = '';
+  int _reload = 0;
+  bool _creating = false;
 
   @override
   void initState() {
@@ -64,6 +71,108 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
     _myUid().then((v) {
       if (mounted) setState(() => _uid = v);
     });
+  }
+
+  /// إنشاء مجموعة جديدة: الاسم + الوصف + التصنيف من `getCategories`، والإنشاء
+  /// عبر `DesktopActionsService` (مفيش Firebase على ويندوز).
+  Future<void> _createGroup() async {
+    final nameC = TextEditingController();
+    final descC = TextEditingController();
+    var choice = const DesktopCategoryValue();
+    var busy = false;
+    String? error;
+    setState(() => _creating = true);
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          key: const ValueKey('desktop-create-group-dialog'),
+          title: const Text('إنشاء مجموعة جديدة'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  key: const ValueKey('desktop-group-name'),
+                  controller: nameC,
+                  maxLength: 80,
+                  decoration: const InputDecoration(labelText: 'اسم المجموعة *', border: OutlineInputBorder()),
+                ),
+                TextField(
+                  key: const ValueKey('desktop-group-desc'),
+                  controller: descC,
+                  maxLength: 500,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'وصف (اختياري)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 10),
+                DesktopCategorySelect(
+                  keyPrefix: 'desktop-group-category',
+                  value: choice,
+                  onChanged: (v) => setS(() => choice = v),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(error!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
+                  ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(
+              key: const ValueKey('desktop-create-group-submit'),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (nameC.text.trim().length < 3) {
+                        setS(() => error = 'اسم المجموعة 3 أحرف على الأقل');
+                        return;
+                      }
+                      if (choice.isEmpty || choice.path.isEmpty) {
+                        setS(() => error = 'اختر تصنيف المجموعة');
+                        return;
+                      }
+                      final opt = CategoriesService.instance.cached.option(choice.groupId, choice.optionId);
+                      if (opt?.freeText == true && choice.otherText.trim().isEmpty) {
+                        setS(() => error = 'اكتب التصنيف في الخانة المخصصة');
+                        return;
+                      }
+                      setS(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        final r = await DesktopActionsService.instance.call('createGroup', {
+                          'name': nameC.text.trim(),
+                          'description': descC.text.trim(),
+                          ...choice.toFields(),
+                        });
+                        final id = (r['groupId'] ?? r['id'] ?? '').toString();
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        if (!mounted) return;
+                        setState(() => _reload++);
+                        if (id.isNotEmpty) context.push('/desktop-group/$id');
+                      } catch (e) {
+                        setS(() {
+                          busy = false;
+                          error = e is DesktopApiException ? e.message : 'تعذّر إنشاء المجموعة: $e';
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('إنشاء'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameC.dispose();
+    descC.dispose();
+    if (mounted) setState(() => _creating = false);
   }
 
   @override
@@ -81,19 +190,45 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
               icon: const Icon(Icons.mark_email_unread_outlined),
               onPressed: () => context.push('/desktop-group-invites'),
             ),
+            IconButton(
+              key: const ValueKey('desktop-new-group'),
+              tooltip: 'مجموعة جديدة',
+              icon: const Icon(Icons.add_circle_outline),
+              onPressed: _creating ? null : _createGroup,
+            ),
             ...desktopAppBarActions(context),
           ],
           bottom: const TabBar(tabs: [Tab(text: 'مجموعات أنشأتها'), Tab(text: 'مجموعات انضممت لها')]),
         ),
-        body: TabBarView(children: [
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: DesktopCategoryFilter(
+              keyPrefix: 'desktop-groups-filter',
+              groupId: _groupId,
+              optionId: _optionId,
+              onChanged: (g, o) => setState(() {
+                _groupId = g;
+                _optionId = o;
+                _reload++;
+              }),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(children: [
           DesktopList(
             keyPrefix: 'desktop-groups-owned',
             embedded: true,
             title: 'مجموعات أنشأتها',
             emptyText: 'معملتش مجموعة لسه.',
             onTapItem: (item) => context.push('/desktop-group/${item.id}'),
+            key: ValueKey('desktop-groups-owned-$_reload'),
             load: () async {
-              final all = await DesktopApiService().feed(section: 'groups');
+              final all = await DesktopApiService().feed(
+                section: 'groups',
+                categoryGroupId: _groupId,
+                categoryOptionId: _optionId,
+              );
               return _items(all['groups']).where((i) => _ownedBy(i.raw, _uid)).toList();
             },
           ),
@@ -103,10 +238,17 @@ class _DesktopGroupsScreenState extends State<DesktopGroupsScreen> {
             title: 'مجموعات انضممت لها',
             emptyText: 'مش عضو في مجموعة لسه. الدعوات بتظهر في «دعواتي».',
             onTapItem: (item) => context.push('/desktop-group/${item.id}'),
+            key: ValueKey('desktop-groups-joined-$_reload'),
             load: () async {
-              final all = await DesktopApiService().feed(section: 'groups');
+              final all = await DesktopApiService().feed(
+                section: 'groups',
+                categoryGroupId: _groupId,
+                categoryOptionId: _optionId,
+              );
               return _items(all['groups']).where((i) => !_ownedBy(i.raw, _uid)).toList();
             },
+          ),
+            ]),
           ),
         ]),
       ),
@@ -123,6 +265,10 @@ class DesktopIstifhamsScreen extends StatefulWidget {
 
 class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
   String _uid = '';
+  // تصنيفات `getCategories` لفلترة الاستفهامات بالمعرّفات.
+  String _groupId = '';
+  String _optionId = '';
+  int _reload = 0;
 
   @override
   void initState() {
@@ -143,21 +289,45 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
           actions: desktopAppBarActions(context),
           bottom: const TabBar(tabs: [Tab(text: 'استفهامات طرحتها'), Tab(text: 'جميع الاستفهامات')]),
         ),
-        body: TabBarView(children: [
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: DesktopCategoryFilter(
+              keyPrefix: 'desktop-istifhams-filter',
+              groupId: _groupId,
+              optionId: _optionId,
+              onChanged: (g, o) => setState(() {
+                _groupId = g;
+                _optionId = o;
+                _reload++;
+              }),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(children: [
           DesktopList(
             keyPrefix: 'desktop-istifhams-mine',
             embedded: true,
             title: 'استفهامات طرحتها',
             emptyText: 'مفيش استفهامات طرحتها لسه.',
             onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
+            key: ValueKey('desktop-istifhams-mine-$_reload'),
             load: () async {
               // W-62/W-64: «طرحتها» بتيجي من قسم myRequests على السيرفر (كل الحالات،
               // مش المنشور بس). لو القسم لسه مش منشور بنرجع للفلترة على العميل.
               try {
-                final mine = await DesktopApiService().feed(section: 'myRequests');
+                final mine = await DesktopApiService().feed(
+                  section: 'myRequests',
+                  categoryGroupId: _groupId,
+                  categoryOptionId: _optionId,
+                );
                 return _items(mine['myRequests'] ?? mine['items']);
               } catch (_) {
-                final all = await DesktopApiService().feed(section: 'istifhams');
+                final all = await DesktopApiService().feed(
+                  section: 'istifhams',
+                  categoryGroupId: _groupId,
+                  categoryOptionId: _optionId,
+                );
                 return _items(all['istifhams']).where((i) => _ownedBy(i.raw, _uid)).toList();
               }
             },
@@ -168,7 +338,14 @@ class _DesktopIstifhamsScreenState extends State<DesktopIstifhamsScreen> {
             title: 'جميع الاستفهامات',
             emptyText: 'مفيش استفهامات متاحة دلوقتي.',
             onTapItem: (item) => context.push('/desktop-istifham/${item.id}'),
-            load: () async => _items((await DesktopApiService().feed(section: 'openRequests'))['openRequests']),
+            key: ValueKey('desktop-istifhams-all-$_reload'),
+            load: () async => _items((await DesktopApiService().feed(
+              section: 'openRequests',
+              categoryGroupId: _groupId,
+              categoryOptionId: _optionId,
+            ))['openRequests']),
+          ),
+            ]),
           ),
         ]),
       ),

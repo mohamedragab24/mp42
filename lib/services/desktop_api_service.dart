@@ -146,13 +146,21 @@ class DesktopApiService {
   }
 
   /// بيانات تابات سطح المكتب: courses / groups / istifhams (أو all).
-  Future<Map<String, dynamic>> feed({String section = 'all', String category = '', String categorySub = ''}) async =>
+  Future<Map<String, dynamic>> feed({
+    String section = 'all',
+    String category = '',
+    String categorySub = '',
+    String categoryGroupId = '',
+    String categoryOptionId = '',
+  }) async =>
       _call('desktopFeed', await token(), {
         'section': section,
         if (category.isNotEmpty) 'category': category,
-        // W-57: الفلترة الموحدة بالشجرة (معرّف فرع أو جذر). `category` القديم
-        // بيفضل زي ما هو لحد ما الترحيل يخلص.
+        // الشجرة القديمة (W-57) — بتفضل مدعومة لحد ما الترحيل يخلص.
         if (categorySub.isNotEmpty) 'categorySub': categorySub,
+        // تصنيفات `getCategories` الجديدة: الفلترة بالمعرّفات مش بالنص.
+        if (categoryGroupId.isNotEmpty) 'categoryGroupId': categoryGroupId,
+        if (categoryOptionId.isNotEmpty) 'categoryOptionId': categoryOptionId,
       });
 
   /// W-56/W-57: شجرة التصنيفات + أعداد كل تصنيف من نفس رد الـfeed (عشان الكاش
