@@ -358,12 +358,15 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         });
       }
       setState(() => _status = 'حفظ الكورس...');
+      // لو الشرائح مكانتش متاحة قبل الحفظ، منكتبش شريحة غلط — السيرفر بيحددها
+      // من المحتوى بعد الحفظ (تحت) ونكتبها على المسودة.
+      Map<String, dynamic> tierFields = const {};
+      if (tier != null) tierFields = {'capacityTier': tier.id, 'capacityGb': tier.gb};
       await ref.set({
         'title': _title.text.trim(),
         'description': _desc.text.trim(),
         'price': price,
-        'capacityTier': tier.id,
-        'capacityGb': tier.gb,
+        ...tierFields,
         // مفيش «مدى الحياة»: أقصى مدة 24 شهرًا، والوحدة شهر دايمًا.
         'lifetime': false,
         'validityValue': vv,
@@ -405,6 +408,18 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         if (!mounted) return;
         context.pop();
         return;
+      }
+      // A-10: السيرفر هو مصدر شريحة السعة. لو اخترناها قبل الحفظ خلاص، ولو
+      // مكانتش متاحة (الشرائح بتتطلب courseId) بناخدها من رد السيرفر ونكتبها.
+      if (tier == null) {
+        final cap = _serverStats?['capacityTier'];
+        if (cap is Map && (cap['id'] ?? '').toString().isNotEmpty) {
+          await ref.update({
+            'capacityTier': cap['id'].toString(),
+            'capacityGb': cap['gb'],
+          });
+          if (mounted) setState(() => _tierId = cap['id'].toString());
+        }
       }
 
       String lessonDocId(int i) => 'lesson_${(i + 1).toString().padLeft(2, '0')}';
