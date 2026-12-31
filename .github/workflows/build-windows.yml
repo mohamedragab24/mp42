@@ -2,6 +2,8 @@ name: Build Fahemt Desktop (Windows)
 
 # ملف ٣ §2 و§7.4 و§11: بناء ويندوز من نفس كود Flutter + تغليف Inno Setup.
 # التوقيع (signtool) والتوقيع EdDSA بيحصلوا بس لو الأسرار موجودة — مفيش توقيع تلقائي.
+# إصدار واحد لكل نسخة ننشرها: مفيش بناء/نشر تلقائي على push.
+# كل نسخة تطلع بـworkflow_dispatch وبقرار صريح.
 on:
   workflow_dispatch:
     inputs:
@@ -9,13 +11,6 @@ on:
         description: "نشر مانيفست ويندوز (أطفيها لبناء تشخيصي مايلمسش التحديث المنشور)"
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths:
-      - 'windows/**'
-      - 'lib/**'
-      - 'pubspec.yaml'
-      - '.github/workflows/build-windows.yml'
 
 jobs:
   windows:
