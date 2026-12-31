@@ -20,14 +20,15 @@ class MyCoursesTab extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('كورساتي'), centerTitle: true),
       body: DefaultTabController(
-        length: 2,
+        length: 3,
         child: Column(
           children: [
-            const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'المفضلة')]),
+            const TabBar(tabs: [Tab(text: 'كورساتي'), Tab(text: 'أنشأتها'), Tab(text: 'المفضلة')]),
             Expanded(
               child: TabBarView(
                 children: [
                   PurchasedCoursesList(userId: user.uid, service: service),
+                  CreatedCoursesList(userId: user.uid, service: service),
                   _FavoriteCourses(userId: user.uid, service: service),
                 ],
               ),
@@ -186,6 +187,92 @@ class _FavoriteCourses extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// «أنشأتها»: كورسات المستخدم اللي أنشأها هو — بكل الحالات (مسودة/قيد المراجعة/منشور)،
+/// من `listInstructorCourses` على السيرفر (مفيش أي فلترة حالة في التطبيق).
+class CreatedCoursesList extends StatefulWidget {
+  final String userId;
+  final FirestoreService service;
+  const CreatedCoursesList({super.key, required this.userId, required this.service});
+
+  @override
+  State<CreatedCoursesList> createState() => _CreatedCoursesListState();
+}
+
+class _CreatedCoursesListState extends State<CreatedCoursesList> {
+  late Future<List<Course>> _f = widget.service.getMyInstructorCourses(widget.userId);
+
+  static String _state(Map<String, dynamic> d) {
+    final s = (d['reviewStatus'] ?? d['status'] ?? '').toString().trim();
+    return s.isEmpty ? 'pending' : s;
+  }
+
+  static String _label(String s) => switch (s) {
+        'published' => 'منشور',
+        'pending' => 'قيد المراجعة',
+        'draft' => 'مسودة',
+        'rejected' => 'مرفوض',
+        'stopped' => 'موقوف',
+        _ => s,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () async {
+        setState(() => _f = widget.service.getMyInstructorCourses(widget.userId));
+        await _f;
+      },
+      child: FutureBuilder<List<Course>>(
+        future: _f,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(child: Text('تعذر تحميل كورساتك: ${snap.error}', textAlign: TextAlign.center));
+          }
+          final courses = snap.data ?? const <Course>[];
+          if (courses.isEmpty) {
+            return ListView(
+              padding: const EdgeInsets.all(24),
+              children: const [
+                SizedBox(height: 60),
+                Icon(Icons.menu_book_outlined, size: 72, color: AppColors.muted),
+                SizedBox(height: 16),
+                Text('ما أنشأت أي كورس بعد', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                SizedBox(height: 8),
+                Text('كورساتك هتظهر هنا بكل حالاتها: مسودة، قيد المراجعة، ومنشور', textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
+              ],
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: courses.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final c = courses[i];
+              final st = _state(c.raw);
+              return Card(
+                child: ListTile(
+                  leading: SizedBox(
+                    width: 64,
+                    height: 48,
+                    child: SmartImage(c.thumbnailUrl, fit: BoxFit.cover, error: const Icon(Icons.menu_book)),
+                  ),
+                  title: Text(c.title.isEmpty ? 'كورس بدون عنوان' : c.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text('${_label(st)} · ${c.lessonsCount} درس'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => context.push('/course/${c.id}'),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

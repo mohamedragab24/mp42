@@ -121,6 +121,13 @@ class _InstructorDashboardScreenState extends State<InstructorDashboardScreen> {
         FutureBuilder<List<Course>>(
           future: _myCourses,
           builder: (context, snap) {
+            // خطأ في التحميل مايخليش الشاشة تلف للأبد (كانت بتفضل spinner لو الـfuture رمى).
+            if (snap.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text('تعذر تحميل كورساتك: ${snap.error}', textAlign: TextAlign.center),
+              );
+            }
             if (!snap.hasData) {
               return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
             }

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'dart:convert';
 import 'admin_view_mode.dart';
 import 'api_functions.dart';
@@ -255,11 +256,20 @@ class FirestoreService {
           final map = Map<String, dynamic>.from(m);
           final id = (map['id'] ?? map['courseId'] ?? '').toString();
           if (id.isEmpty) continue;
-          out.add(Course.fromMap(id, map));
+          // كورس واحد فيه بيانات غريبة مايوقعش القائمة كلها.
+          try {
+            out.add(Course.fromMap(id, map));
+          } catch (e) {
+            debugPrint('listInstructorCourses: كورس $id اتجاهل — $e');
+          }
         }
+        debugPrint('listInstructorCourses: رجع ${raw.length} كورس، اتقرا ${out.length}');
         return out;
       }
-    } catch (_) {}
+      debugPrint('listInstructorCourses: الرد مفيهوش courses/items — ${res.data.keys.toList()}');
+    } catch (e) {
+      debugPrint('listInstructorCourses فشل: $e');
+    }
     final merged = <String, Course>{};
     for (final field in const ['instructorId', 'ownerUid']) {
       try {
