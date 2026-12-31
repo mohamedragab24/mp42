@@ -192,6 +192,26 @@ void main() {
       fail('مفيش شاشة دخول ولا شاشة رئيسية');
     }
 
+    // فلترة التصنيفات الجديدة: نداء حقيقي بـcategoryGroupId/categoryOptionId.
+    // بنقارن عدد العناصر مع النداء غير المفلتر — لو السيرفر بيرمي البارامترات
+    // الأرقام هتطلع زي بعضها بالظبط وده اللي بنكشفه.
+    for (final sec in const ['courses', 'openRequests', 'groups']) {
+      try {
+        final all = await DesktopApiService().feed(section: sec);
+        final key = sec == 'openRequests' ? 'openRequests' : sec;
+        final allCount = ((all[key] as List?) ?? const []).length;
+        final filtered = await DesktopApiService().feed(
+          section: sec,
+          categoryGroupId: 'academic',
+          categoryOptionId: 'primary',
+        );
+        final fCount = ((filtered[key] as List?) ?? const []).length;
+        print('WALK_CATEGORY $sec all=$allCount filtered=$fCount');
+      } catch (e) {
+        print('WALK_CATEGORY $sec error=$e');
+      }
+    }
+
     // فحص عقود الدوال اللي البازل الجديد بيعتمد عليها (إشعارات/رسائل/وضع الحساب).
     try {
       final feed = await DesktopApiService().feed(section: 'notifications');
