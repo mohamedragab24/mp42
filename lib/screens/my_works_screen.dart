@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../data/categories_tree.dart';
+import '../services/categories_service.dart';
 import '../services/taxonomy_service.dart';
 import '../hub/hub_common.dart';
 import '../theme/app_theme.dart';
@@ -142,7 +142,7 @@ class _MyWorksScreenState extends State<MyWorksScreen> {
     final reason = _reason(d);
     final title = (d['title'] ?? '').toString().trim();
     final thumb = (d['thumbnailUrl'] ?? '').toString();
-    final category = prettyCategory(CategoryChoice.fromMap(d));
+    final category = categoryDisplayOf(d);
     final when = _date(d['createdAt']);
     final color = _statusColor(status);
 

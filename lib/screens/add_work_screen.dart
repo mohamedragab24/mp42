@@ -6,7 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../data/categories_tree.dart';
+import '../widgets/category_select.dart';
 import '../services/admin_view_mode.dart';
 import '../services/media_upload.dart';
 import '../theme/app_theme.dart';
@@ -25,7 +25,7 @@ class AddWorkScreen extends StatefulWidget {
 class _AddWorkScreenState extends State<AddWorkScreen> {
   final _title = TextEditingController();
   final _desc = TextEditingController();
-  CategoryChoice _choice = const CategoryChoice();
+  CategorySelection _choice = const CategorySelection();
   File? _video, _thumb;
   String _videoName = '', _thumbName = '';
   String _existingVideoUrl = '', _existingThumbUrl = '';
@@ -65,7 +65,7 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
       setState(() {
         _title.text = (d['title'] ?? '').toString();
         _desc.text = (d['description'] ?? '').toString();
-        _choice = CategoryChoice.fromMap(d);
+        _choice = CategorySelection.fromMap(d);
         _existingVideoUrl = (d['mediaUrl'] ?? '').toString();
         _existingThumbUrl = (d['thumbnailUrl'] ?? '').toString();
         _existingVideoKey = (d['mediaKey'] ?? '').toString();
@@ -100,7 +100,7 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     if (_title.text.trim().length < 3) return _toast('اكتب عنوان العمل');
-    if (_choice.isEmpty || (isOtherNode(_choice.main, _choice.sub, _choice.opt) && _choice.custom.isEmpty)) return _toast('اختر قسم العمل');
+    if (!_choice.isComplete) return _toast('اختر قسم العمل');
     // في التعديل الوسائط القديمة تعتبر موجودة؛ الإضافة لازم فيديو وصورة.
     if (_video == null && _existingVideoUrl.isEmpty) return _toast('اختر فيديو الشرح');
     if (_thumb == null && _existingThumbUrl.isEmpty) return _toast('اختر الصورة المصغّرة');
@@ -215,7 +215,7 @@ class _AddWorkScreenState extends State<AddWorkScreen> {
                   const SizedBox(height: 12),
                   TextField(controller: _desc, maxLines: 3, decoration: const InputDecoration(labelText: 'وصف العمل (اختياري)')),
                   const SizedBox(height: 12),
-                  CategoryPicker(value: _choice, onChanged: (c) => setState(() => _choice = c)),
+                  CategorySelect(value: _choice, onChanged: (c) => setState(() => _choice = c)),
                   OutlinedButton.icon(
                     onPressed: () => _pick(true),
                     icon: const Icon(Icons.video_file_outlined),

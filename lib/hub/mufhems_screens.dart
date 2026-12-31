@@ -7,10 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
-import '../data/categories_tree.dart';
 import '../services/taxonomy_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/category_picker.dart';
+import '../widgets/category_select.dart';
 import '../widgets/user_avatar.dart';
 import '../services/api_functions.dart';
 import '../services/public_profiles_service.dart';
@@ -239,7 +238,7 @@ class PortfolioScreen extends StatefulWidget {
 }
 
 class _PortfolioScreenState extends State<PortfolioScreen> {
-  CategoryChoice _cat = const CategoryChoice();
+  CategorySelection _cat = const CategorySelection();
   Viewer? _viewer;
   Map<String, String> _genders = const {};
 
@@ -325,7 +324,7 @@ class _WorksGrid extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text((w['title'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 2),
-                  Text(prettyCategory(CategoryChoice.fromMap(w)), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                  Text(categoryDisplayOf(w), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                 ]),
               ),
             ]),
@@ -409,7 +408,7 @@ class _PortfolioDetailScreenState extends State<PortfolioDetailScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text((w['title'] ?? '').toString(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
-                if ((w['category'] ?? '').toString().isNotEmpty) Chip(label: Text(CategoryChoice.fromMap(w).label), backgroundColor: AppColors.primaryLight),
+                if (categoryDisplayOf(w).isNotEmpty) Chip(label: Text(categoryDisplayOf(w)), backgroundColor: AppColors.primaryLight),
                 const SizedBox(height: 8),
                 Text((w['description'] ?? '').toString(), style: const TextStyle(height: 1.7)),
                 const SizedBox(height: 16),

@@ -3,7 +3,6 @@ import 'dart:io' show Platform;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../data/categories_tree.dart';
 import 'api_functions.dart';
 import 'desktop_actions_service.dart';
 
@@ -298,7 +297,12 @@ String categoryDisplayOf(Map<String, dynamic> m) {
     final other = (m['categoryOtherText'] ?? '').toString().trim();
     return other.isEmpty ? path : '$path › $other';
   }
-  final legacy = CategoryChoice.fromMap(m).label;
-  if (legacy.isNotEmpty) return legacy;
-  return (m['category'] ?? '').toString();
+  // بيانات قديمة لسه ما اترحلتش: نجمع الحقول القديمة زي ما هي (من غير شجرة).
+  final parts = <String>[
+    (m['category'] ?? '').toString(),
+    (m['categorySub'] ?? '').toString(),
+    (m['categoryOpt'] ?? '').toString(),
+    (m['categoryCustom'] ?? '').toString(),
+  ].where((e) => e.trim().isNotEmpty).toList();
+  return parts.join(' › ');
 }
