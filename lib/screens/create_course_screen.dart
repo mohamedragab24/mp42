@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -92,7 +93,8 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
         _pricing = p;
         _pricingLoading = false;
       });
-    } catch (_) {
+    } catch (e) {
+      debugPrint('getCoursePricing (بدون courseId) فشل: $e');
       if (mounted) setState(() => _pricingLoading = false);
     }
   }
@@ -175,11 +177,13 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
       }
       return true;
     } on FirebaseFunctionsException catch (e) {
+      debugPrint('getCoursePricing (بعد حفظ المسودة) فشل: ${e.code} ${e.message}');
       if (mounted) _toast('اتحفظت المسودة، لكن قراءة الأرقام من السيرفر فشلت: ${e.message ?? e.code}');
-      return false;
+      return true; // المسودة اتحفظت — منمنعش الإرسال بسبب قراءة الأرقام
     } catch (e) {
+      debugPrint('getCoursePricing (بعد حفظ المسودة) فشل: $e');
       if (mounted) _toast('اتحفظت المسودة، لكن قراءة الأرقام من السيرفر فشلت: $e');
-      return false;
+      return true;
     } finally {
       if (mounted) setState(() => _statsBusy = false);
     }
@@ -309,14 +313,16 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     if (_title.text.trim().length < 4) return _toast('اكتب عنوان الكورس');
     if (_desc.text.trim().length < 10) return _toast('اكتب وصفًا للكورس');
     if (price == null || price < 0) return _toast('السعر غير صحيح');
+    // الشرائح بتيجي من `getCoursePricing` وبتتطلب `courseId`، والكورس لسه مش
+    // موجود قبل الحفظ. فلو مش متاحة هنا بنكمّل، والسيرفر هو اللي يتحقق من
+    // الشريحة وأقل سعر بعد ما المسودة تتحفظ (تحت في _fetchServerStats).
     final pricing = _pricing;
-    if (pricing == null) return _toast('جدول أسعار الكورسات لم يتحمل بعد. ارجع وجرّب تاني.');
     final tier = _tier;
-    if (tier == null) return _toast(pricing.tierRequired);
-    if (price < tier.floor) {
+    if (pricing != null && tier != null && price < tier.floor) {
       // نص السيرفر الجاهز بالرقم اللي جاي من جدول الأسعار
       return _toast(pricing.text('belowFloor').replaceAll('{price}', '${tier.floor}'));
     }
+    if (price <= 0) return _toast('اكتب سعر الكورس');
     final vv = int.tryParse(_validityValue.text.trim());
     if (vv == null || vv < 1 || vv > kMaxValidityMonths) return _toast('مدة الصلاحية من 1 إلى 24 شهرًا');
     if (!_ipAccepted) return _toast('لازم توافق على إقرار الملكية الفكرية قبل الإرسال');
@@ -509,7 +515,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
                 else if (_pricing == null)
                   Row(children: [
-                    const Expanded(child: Text('تعذر تحميل شرائح سعة الكورس', style: TextStyle(color: Colors.red, fontSize: 12.5))),
+                    const Expanded(
+                      child: Text(
+                        'شرائح السعة وأقل سعر بيتحددوا من السيرفر بعد حفظ المسودة — كمّل عادي.',
+                        style: TextStyle(color: AppColors.muted, fontSize: 12.5),
+                      ),
+                    ),
                     TextButton(onPressed: _loadPricing, child: const Text('إعادة المحاولة')),
                   ])
                 else ...[
