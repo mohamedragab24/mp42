@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $cmake = "windows/runner/CMakeLists.txt"
-          $names = @("display_affinity.cpp", "screen_protection_channel.cpp", "session_recorder.cpp")
+          $names = @("display_affinity.cpp", "screen_protection_channel.cpp")
           $present = @()
           foreach ($f in $names) {
             if (Test-Path "windows/runner/$f") { $present += "`"$f`"" }
@@ -107,23 +107,8 @@ jobs:
           Set-Content -Path $f -Value $c -NoNewline
           Select-String -Path $f -Pattern 'screen_protection_channel|RegisterScreenProtectionChannel'
 
-      # §6: قناة تسجيل الجلسة (fahemt/session_recorder). بتتسجّل بعد RegisterPlugins
-      # زي قناة منع تصوير الشاشة، والملف نفسه بيتضاف للـCMake من الخطوة اللي فوق.
-      - name: Register the fahemt/session_recorder channel
-        shell: pwsh
-        run: |
-          $f = "windows/runner/flutter_window.cpp"
-          $c = Get-Content $f -Raw
-          if ($c -match 'session_recorder') {
-            Write-Host "session recorder channel already registered"
-            exit 0
-          }
-          $inc = '#include "flutter_window.h"' + [Environment]::NewLine + '#include "session_recorder.h"'
-          $c = $c -replace '#include "flutter_window.h"', $inc
-          $reg = '$1' + [Environment]::NewLine + '  RegisterSessionRecorderChannel(flutter_controller_->engine(), GetHandle());'
-          $c = $c -replace '(RegisterScreenProtectionChannel\(flutter_controller_->engine\(\), GetHandle\(\)\);)', $reg
-          Set-Content -Path $f -Value $c -NoNewline
-          Select-String -Path $f -Pattern 'session_recorder|RegisterSessionRecorderChannel'
+      # A-01 (قرار محمد): تسجيل الشاشة اتشال من ويندوز — قناة
+      # fahemt/session_recorder وملفاتها الـnative اتشالوا خلاص.
 
       - name: Diagnose Visual Studio
         shell: pwsh
@@ -295,6 +280,12 @@ jobs:
             Write-Host 'WALK_DONE confirmed'
           } else {
             Write-Host '::warning::walk did not finish'
+          }
+          # W-37: إثبات إن نافذة التطبيق مستثناة من تصوير/تسجيل الشاشة.
+          if (Select-String -Path ui-walk.log -Pattern 'SCREEN_PROTECT_OK=true' -Quiet) {
+            Write-Host 'SCREEN_PROTECT_OK confirmed (WDA_EXCLUDEFROMCAPTURE)'
+          } else {
+            Write-Host '::warning::SCREEN_PROTECT_OK not confirmed'
           }
 
       - name: Upload UI login proof
