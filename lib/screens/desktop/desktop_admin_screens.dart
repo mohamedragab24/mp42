@@ -326,7 +326,8 @@ class _DesktopAdminUsersScreenState extends State<DesktopAdminUsersScreen> {
       final q = _search.text.trim();
       final r = await _actions.call(
         search && q.isNotEmpty ? 'adminSearchUsers' : 'adminListUsers',
-        {if (search && q.isNotEmpty) 'query': q},
+        // adminSearchUsers بيقرا `q` (مش `query`)، وبيرفض أقل من ٣ حروف.
+        {if (search && q.isNotEmpty) 'q': q},
       );
       final list = _list(r['users'] ?? r['items']);
       if (!mounted) return;
