@@ -20,7 +20,7 @@ import '../../theme/app_theme.dart';
 /// categorySub, categoryOpt, status, reviewStatus, coverUrl, mediaUrl, mediaType,
 /// desktopPlayback, rejectReason, views, createdAtMs}]}` — كل أعمال صاحب التوكن
 /// بأي حالة (مش المعتمد بس). الحذف بـ`deletePortfolioMedia {id}` (بيقرا المفاتيح
-/// من المستند على السيرفر)، والاحتياطي القديم `desktopFeed(section:"my-works")`
+/// من المستند على السيرفر)، والاحتياطي القديم `desktopFeed(section:"myWorks")`
 /// لو الدالة مش منشورة.
 class DesktopMyWorksUploadScreen extends StatefulWidget {
   const DesktopMyWorksUploadScreen({super.key});
@@ -61,10 +61,20 @@ class _DesktopMyWorksUploadScreenState extends State<DesktopMyWorksUploadScreen>
         final r = await _actions.call('listMyWorks', const {});
         items = (r['works'] ?? r['items'] ?? const []).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       } catch (_) {
-        final r = await _api.feed(section: 'my-works');
-        items = (r['items'] ?? r['works'] ?? r['myWorks'] ?? const [])
+        // احتياطي لما `listMyWorks` مش منشورة: قسم `desktopFeed` الصحيح `myWorks` (مش `my-works`)،
+        // وشكله مختلف ({id,title,subtitle,imageUrl,meta})، فبنوحّد مفاتيحه على شكل listMyWorks.
+        final r = await _api.feed(section: 'myWorks');
+        final raw = r['myWorks'] ?? r['items'] ?? r['works'];
+        items = (raw is List ? raw : const [])
             .whereType<Map>()
-            .map((e) => e.cast<String, dynamic>())
+            .map((e) {
+              final m = Map<String, dynamic>.from(e);
+              return <String, dynamic>{
+                ...m,
+                'status': (m['status'] ?? m['meta'] ?? '').toString(),
+                'coverUrl': (m['coverUrl'] ?? m['imageUrl'] ?? '').toString(),
+              };
+            })
             .toList();
       }
       if (!mounted) return;

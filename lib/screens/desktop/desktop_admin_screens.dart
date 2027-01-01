@@ -147,6 +147,15 @@ List<Map<String, dynamic>> _list(dynamic raw) => (raw is List ? raw : const [])
     .map((e) => e.cast<String, dynamic>())
     .toList();
 
+/// التاريخ من مللي ثانية (أو نص/طابع زمني) بصيغة مقروءة. فاضي لو القيمة مش صالحة.
+String _fmtMs(dynamic v) {
+  final ms = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+  if (ms == null || ms <= 0) return '';
+  final d = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.year}/${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+}
+
 /// مراجعة المحتوى: كورسات/أعمال/استفهامات + قبول/رفض بنداء reviewDecision.
 class DesktopAdminReviewScreen extends StatefulWidget {
   const DesktopAdminReviewScreen({super.key});
@@ -648,16 +657,26 @@ class DesktopAdminStatsScreen extends StatelessWidget {
           _safe(() => actions.call('adminListFraudLog')),
         ]);
         final stats = results[0] is Map ? (results[0] as Map).cast<String, dynamic>() : <String, dynamic>{};
-        final sessions = _list((results[1] is Map) ? (results[1] as Map)['items'] ?? (results[1] as Map)['logs'] : null);
-        final approvals = _list((results[2] is Map) ? (results[2] as Map)['items'] ?? (results[2] as Map)['logs'] : null);
-        final fraud = _list((results[3] is Map) ? (results[3] as Map)['items'] ?? (results[3] as Map)['logs'] : null);
+        Map<String, dynamic> mapOf(dynamic v) => v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
+        final sessionsMap = mapOf(results[1]);
+        final approvalsMap = mapOf(results[2]);
+        final fraudMap = mapOf(results[3]);
+        // أسماء السيرفر الرسمية: rows لسجل الجلسات، items لسجل القرارات، entries لسجل الاشتباه.
+        final sessions = _list(sessionsMap['rows'] ?? sessionsMap['items'] ?? sessionsMap['logs']);
+        final approvals = _list(approvalsMap['items'] ?? approvalsMap['logs']);
+        final fraud = _list(fraudMap['entries'] ?? fraudMap['items'] ?? fraudMap['logs']);
+        final summary = mapOf(sessionsMap['summary']);
 
-        Widget section(String title, List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) line) => Card(
+        Widget section(String title, List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) line, {String note = ''}) => Card(
               margin: const EdgeInsets.only(bottom: 12),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+                  if (note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(note, style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+                  ],
                   const SizedBox(height: 6),
                   if (rows.isEmpty)
                     const Text('مفيش بيانات.', style: TextStyle(color: AppColors.muted, fontSize: 12.5))
@@ -685,21 +704,32 @@ class DesktopAdminStatsScreen extends StatelessWidget {
                 child: Text(kv(stats).isEmpty ? 'مفيش إحصائيات.' : kv(stats), style: const TextStyle(height: 1.6)),
               ),
             ),
-          section('سجل الجلسات', sessions, (r) => [
-                (r['createdAt'] ?? r['at'] ?? '').toString(),
-                (r['userName'] ?? r['name'] ?? r['uid'] ?? '').toString(),
-                (r['device'] ?? r['platform'] ?? '').toString(),
-              ].where((e) => e.isNotEmpty).join(' · ')),
+          section(
+            'سجل الجلسات',
+            sessions,
+            (r) => [
+              _fmtMs(r['startedAt'] ?? r['createdAt']),
+              (r['statusLabel'] ?? r['status'] ?? '').toString(),
+              (r['title'] ?? '').toString(),
+              if ((r['groupName'] ?? '').toString().isNotEmpty) (r['groupName']).toString(),
+              if (r['attendedCount'] is num) '${r['attendedCount']} حاضر',
+            ].where((e) => e.isNotEmpty).join(' · '),
+            note: summary.isEmpty
+                ? ''
+                : 'الإجمالي: ${summary['total'] ?? 0} · جارية: ${summary['live'] ?? 0} · منتهية: ${summary['ended'] ?? 0} · لم تبدأ: ${summary['notStarted'] ?? 0}',
+          ),
           section('سجل قرارات المراجعة', approvals, (r) => [
-                (r['at'] ?? r['createdAt'] ?? '').toString(),
-                (r['kind'] ?? '').toString(),
-                (r['decision'] ?? r['action'] ?? '').toString(),
-                (r['by'] ?? r['adminName'] ?? '').toString(),
+                _fmtMs(r['decidedAtMs']),
+                (r['kindLabel'] ?? '').toString(),
+                (r['title'] ?? '').toString(),
+                (r['byName'] ?? '').toString(),
               ].where((e) => e.isNotEmpty).join(' · ')),
           section('سجل الاشتباه', fraud, (r) => [
-                (r['at'] ?? r['createdAt'] ?? '').toString(),
-                (r['type'] ?? r['reason'] ?? '').toString(),
-                (r['uid'] ?? '').toString(),
+                _fmtMs(r['lastAttemptAtMs'] ?? r['createdAtMs']),
+                (r['lastAttemptKind'] ?? '').toString(),
+                (r['ref'] ?? '').toString(),
+                if (r['attempts'] is num) '${r['attempts']} محاولة',
+                if (r['phones'] is num && (r['phones'] as num) > 0) '${r['phones']} هاتف',
               ].where((e) => e.isNotEmpty).join(' · ')),
         ];
       },

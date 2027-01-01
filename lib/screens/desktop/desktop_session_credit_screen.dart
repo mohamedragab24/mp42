@@ -5,7 +5,11 @@ import '../../theme/app_theme.dart';
 
 /// رصيد الجلسات المباشرة للمجموعة على ويندوز (W-16).
 ///
-/// getLiveSessionCredit (الرصيد والحركة) + bookLiveSession (حجز) + endLiveSession (إنهاء بتسوية).
+/// العقد مع السيرفر:
+/// - `getLiveSessionCredit {groupId}` → `{credit:{available,reserved,review}, movements[], bookings[], texts}`
+/// - `bookLiveSession {groupId, type:'audio'|'video', recording, hours}` → `{bookingId, cost, attendees, beforeStartText}`
+/// - `endLiveSession {groupId, bookingId, attendeesActual, endedEarly, fullDuration}` → `{refund, charged, reason}`
+/// التسوية محتاجة `bookingId` و`attendeesActual`؛ من غيرهم السيرفر بيرفض أو بيحسب غلط.
 class DesktopSessionCreditScreen extends StatefulWidget {
   const DesktopSessionCreditScreen({super.key, required this.groupId});
   final String groupId;
@@ -17,9 +21,12 @@ class DesktopSessionCreditScreen extends StatefulWidget {
 class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen> {
   final _api = DesktopApiService();
 
+  /// الرصيد زي ما السيرفر بيرجّعه جوه `credit`: {available, reserved, review} بالجنيه.
   Map<String, dynamic> _credit = const {};
-  List<Map<String, dynamic>> _history = const [];
-  List<Map<String, dynamic>> _sessions = const [];
+  /// حركة الرصيد: `movements` في الرد الرسمي، و`log` احتياطي.
+  List<Map<String, dynamic>> _movements = const [];
+  /// حجوزات المجموعة: `bookings`.
+  List<Map<String, dynamic>> _bookings = const [];
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -27,7 +34,11 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
 
   int _hours = 1;
   bool _recording = false;
-  String _type = 'group';
+  /// النوع المسموح على السيرفر: audio | video (أي قيمة تانية بترجع bad_type).
+  String _type = 'audio';
+  /// آخر حجز اتعمل من الشاشة — التسوية بتحتاج معرّفه وعدد الحاضرين.
+  String? _bookingId;
+  int? _bookingAttendees;
 
   @override
   void initState() {
@@ -44,16 +55,22 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
     });
     try {
       Map<String, dynamic> credit = const {};
+      String? loadError;
       try {
         credit = await _api.call('getLiveSessionCredit', {'groupId': widget.groupId});
-      } catch (_) {}
+      } catch (e) {
+        // مانعرضش «٠» كأنه رصيد حقيقي: لو الدالة مش منشورة أو النداء فشل، بنقول كده.
+        loadError = e is DesktopApiException ? e.message : '$e';
+      }
       List<Map<String, dynamic>> list(dynamic raw) =>
           raw is List ? raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : const [];
       if (!mounted) return;
+      final rawCredit = credit['credit'];
       setState(() {
-        _credit = credit;
-        _history = list(credit['history'] ?? credit['transactions'] ?? credit['movements']);
-        _sessions = list(credit['sessions'] ?? credit['bookings']);
+        _credit = rawCredit is Map ? Map<String, dynamic>.from(rawCredit) : const <String, dynamic>{};
+        _movements = list(credit['movements'] ?? credit['log']);
+        _bookings = list(credit['bookings']);
+        _error = loadError == null ? null : 'تعذّر تحميل الرصيد: $loadError';
         _loading = false;
       });
     } catch (e) {
@@ -81,9 +98,15 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
       if (!mounted) return;
       setState(() {
         _busy = false;
+        if (ok) {
+          final id = (r['bookingId'] ?? '').toString().trim();
+          if (id.isNotEmpty) _bookingId = id;
+          final a = r['attendees'];
+          _bookingAttendees = a is num ? a.toInt() : int.tryParse('${a ?? ''}');
+        }
         _msg = ok
             ? 'تم حجز الجلسة${_numOf(r['cost']) > 0 ? ' بتكلفة ${_numOf(r['cost']).toStringAsFixed(0)} ج.م' : ''}.'
-            : ((r['message'] ?? 'مش قادر يحجز الجلسة').toString());
+            : ((r['message'] ?? r['code'] ?? 'مش قادر يحجز الجلسة').toString());
       });
       if (ok) await _load();
     } catch (e) {
@@ -96,16 +119,48 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
   }
 
   Future<void> _endSession() async {
+    // التسوية محتاجة معرّف الحجز: آخر حجز من الشاشة، وإلا آخر حجز «محجوز» في القايمة.
+    final reserved = _bookings.firstWhere(
+      (b) => (b['status'] ?? '').toString() == 'reserved',
+      orElse: () => const <String, dynamic>{},
+    );
+    final mine = (_bookingId ?? '').trim();
+    final bookingId = mine.isNotEmpty ? mine : (reserved['id'] ?? '').toString().trim();
+    if (bookingId.isEmpty) {
+      setState(() => _msg = 'مفيش حجز مفتوح تسوّيه. احجز جلسة الأول.');
+      return;
+    }
+    // عدد الحاضرين الفعلي لازم يتبعت ويبقى صح: السيرفر بيحسب التكلفة بنسبته، ولو وصل صفر بيرجّع الرصيد كله.
+    final booked = reserved['attendees'];
+    final planned = _bookingAttendees ?? (booked is num ? booked.toInt() : int.tryParse('${booked ?? ''}'));
+    if (planned == null || planned <= 0) {
+      setState(() => _msg = 'مش قادر أحدد عدد حاضرين الحجز، فمش هعمل تسوية من غير الرقم الصح.');
+      return;
+    }
+    // بنسأل صاحب المجموعة عن العدد اللي حضر فعلًا، عشان التسوية ماتتحسبش على رقم افتراضي.
+    final attendees = await _askAttendees(planned);
+    if (attendees == null || !mounted) return;
     setState(() {
       _busy = true;
       _msg = null;
     });
     try {
-      final r = await _api.call('endLiveSession', {'groupId': widget.groupId});
+      final r = await _api.call('endLiveSession', {
+        'groupId': widget.groupId,
+        'bookingId': bookingId,
+        'attendeesActual': attendees,
+        'endedEarly': false,
+        'fullDuration': true,
+      });
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _msg = (r['message'] ?? 'تم إنهاء الجلسة بتسوية الرصيد.').toString();
+        final refund = _numOf(r['refund']);
+        _msg = refund > 0
+            ? 'تم إنهاء الجلسة. رجع للرصيد ${refund.toStringAsFixed(0)} ج.م.'
+            : (r['message'] ?? 'تم إنهاء الجلسة بتسوية الرصيد.').toString();
+        _bookingId = null;
+        _bookingAttendees = null;
       });
       await _load();
     } catch (e) {
@@ -117,9 +172,85 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
     }
   }
 
+  /// عدد الحاضرين الفعلي للتسوية. بيرجع null لو المستخدم لغى.
+  Future<int?> _askAttendees(int planned) async {
+    final ctl = TextEditingController(text: '$planned');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تسوية الجلسة'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('الحجز على $planned حاضر. اكتب عدد الطلاب اللي حضروا فعلًا، والتكلفة بتتحسب بنسبتهم والباقي بيرجع للرصيد.',
+              style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('session-credit-attendees'),
+            controller: ctl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'عدد الحاضرين', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تم')),
+        ],
+      ),
+    );
+    final value = int.tryParse(ctl.text.trim());
+    ctl.dispose();
+    if (!mounted) return null;
+    if (ok != true) return null;
+    if (value == null || value < 0 || value > planned) {
+      setState(() => _msg = 'عدد الحاضرين لازم يكون بين ٠ و$planned.');
+      return null;
+    }
+    return value;
+  }
+
+  String _fmtMs(dynamic v) {
+    final ms = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    if (ms == null || ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}/${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  String _statusLabel(String s) => switch (s) {
+        'reserved' => 'محجوز',
+        'completed' => 'منتهية',
+        'in_review' => 'قيد المراجعة',
+        'canceled' || 'cancelled' => 'ملغية',
+        _ => s,
+      };
+
+  String _bookingTitle(Map<String, dynamic> b) {
+    final type = (b['type'] ?? '').toString();
+    final label = type == 'video' ? 'جلسة فيديو' : (type == 'audio' ? 'جلسة صوتية' : 'جلسة');
+    final hours = _numOf(b['hours']).toStringAsFixed(0);
+    return '$label · $hours ساعة${b['recording'] == true ? ' · مع تسجيل' : ''}';
+  }
+
+  String _bookingSubtitle(Map<String, dynamic> b) => [
+        _statusLabel((b['status'] ?? '').toString()),
+        if (_numOf(b['cost']) > 0) '${_numOf(b['cost']).toStringAsFixed(0)} ج.م',
+        if (_numOf(b['refund']) > 0) 'مرتجع ${_numOf(b['refund']).toStringAsFixed(0)} ج.م',
+      ].where((e) => e.isNotEmpty).join(' · ');
+
+  String _movementLabel(Map<String, dynamic> m) => switch ((m['kind'] ?? '').toString()) {
+        'topup' => 'شحن رصيد${(m['orderNumber'] ?? '').toString().isEmpty ? '' : ' · ${m['orderNumber']}'}',
+        'reserve' => 'حجز جلسة',
+        'refund' => 'مرتجع جلسة',
+        'spend' => 'خصم جلسة',
+        final other => other,
+      };
+
   @override
   Widget build(BuildContext context) {
-    final balance = _numOf(_credit['remainingMinutes'] ?? _credit['minutes'] ?? _credit['balance']);
+    // كل الأرقام من `credit` زي ما السيرفر بيرجّعها (بالجنيه، مش بالدقايق).
+    final available = _numOf(_credit['available']);
+    final reservedTotal = _numOf(_credit['reserved']);
+    final reviewTotal = _numOf(_credit['review']);
     return Scaffold(
       appBar: AppBar(title: const Text('رصيد الجلسات المباشرة'), centerTitle: true),
       body: _loading
@@ -138,16 +269,35 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(18),
-                        child: Row(children: [
-                          const Icon(Icons.timer_outlined, color: AppColors.primaryDark),
-                          const SizedBox(width: 10),
-                          Text('الرصيد الحالي: ${balance.toStringAsFixed(0)} دقيقة',
-                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primaryDark),
+                            const SizedBox(width: 10),
+                            Text('الرصيد المتاح: ${available.toStringAsFixed(0)} ج.م',
+                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                          ]),
+                          const SizedBox(height: 6),
+                          Text('المحجوز: ${reservedTotal.toStringAsFixed(0)} ج.م · قيد المراجعة: ${reviewTotal.toStringAsFixed(0)} ج.م',
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
                         ]),
                       ),
                     ),
                     const SizedBox(height: 18),
                     const Text('احجز جلسة', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      const Text('النوع: '),
+                      const SizedBox(width: 8),
+                      DropdownButton<String>(
+                        key: const ValueKey('session-credit-type'),
+                        value: _type,
+                        items: const [
+                          DropdownMenuItem(value: 'audio', child: Text('جلسة صوتية')),
+                          DropdownMenuItem(value: 'video', child: Text('جلسة فيديو')),
+                        ],
+                        onChanged: _busy ? null : (v) => setState(() => _type = v ?? 'audio'),
+                      ),
+                    ]),
                     const SizedBox(height: 8),
                     Row(children: [
                       const Text('المدة: '),
@@ -187,24 +337,24 @@ class _DesktopSessionCreditScreenState extends State<DesktopSessionCreditScreen>
                       const SizedBox(height: 12),
                       Text(_msg!, style: const TextStyle(fontWeight: FontWeight.w700)),
                     ],
-                    if (_sessions.isNotEmpty) ...[
+                    if (_bookings.isNotEmpty) ...[
                       const SizedBox(height: 20),
                       const Text('الجلسات', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                      ..._sessions.take(10).map((s) => ListTile(
+                      ..._bookings.take(10).map((s) => ListTile(
                             leading: const Icon(Icons.videocam_outlined),
-                            title: Text((s['title'] ?? s['type'] ?? 'جلسة').toString()),
-                            subtitle: Text((s['status'] ?? '').toString()),
-                            trailing: Text((s['startAt'] ?? s['date'] ?? '').toString()),
+                            title: Text(_bookingTitle(s)),
+                            subtitle: Text(_bookingSubtitle(s)),
+                            trailing: Text(_fmtMs(s['createdAtMs'])),
                           )),
                     ],
-                    if (_history.isNotEmpty) ...[
+                    if (_movements.isNotEmpty) ...[
                       const SizedBox(height: 20),
                       const Text('حركة الرصيد', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                      ..._history.take(20).map((h) => ListTile(
+                      ..._movements.take(20).map((h) => ListTile(
                             leading: const Icon(Icons.swap_vert),
-                            title: Text('${_numOf(h['minutes']).toStringAsFixed(0)} دقيقة'),
-                            subtitle: Text((h['reason'] ?? h['note'] ?? '').toString()),
-                            trailing: Text((h['createdAt'] ?? '').toString()),
+                            title: Text('${_numOf(h['amount']).toStringAsFixed(0)} ج.م'),
+                            subtitle: Text(_movementLabel(h)),
+                            trailing: Text(_fmtMs(h['atMs'])),
                           )),
                     ],
                   ],
